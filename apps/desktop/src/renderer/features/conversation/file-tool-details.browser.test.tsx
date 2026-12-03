@@ -32,6 +32,12 @@ afterEach(async () => {
   await page.viewport(viewport.width, viewport.height)
 })
 
+// 29600adc 起每个工具外包一层默认展开的 process-tool-step 披露，名称同样含工具名；详情开关是 tool-card 内的行标题。
+async function openToolCard(name: RegExp) {
+  await expect.poll(() => document.querySelector('[data-slot="tool-card"]')).not.toBeNull()
+  await page.elementLocator(document.querySelector('[data-slot="tool-card"]')!).getByRole('button', { name }).click()
+}
+
 async function open(entries: SessionEntryRecord[], theme: 'light' | 'dark' = 'light', locale: 'zh' | 'en' = 'en') {
   const fixture = createFixtureChat({ entries: { 's-1': entries } })
   const appearance = createAppearanceStore({ theme, locale })
@@ -58,7 +64,7 @@ it('actual App: read keeps actual offset, raw copy and recovery locator; eight-l
     call(1, 'read', 'read', { path: 'src/原文.ts', offset: 21, limit: 12 }),
     result(2, 'read', 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\n\n[5 more lines in file. Use offset=33 to continue.]'),
   ])
-  await page.getByRole('button', { name: /Read/ }).click()
+  await openToolCard(/Read/)
   const card = document.querySelector('[data-file-detail="read"]')!
   expect(card).not.toBeNull()
   expect(card.textContent).toContain('21')
@@ -142,7 +148,7 @@ it('actual App: edit preserves actual multi-hunk numbered diff and counts; missi
 it.each(['light', 'dark'] as const)('actual App: %s file details keep long paths, local scrolling and keyboard actions at 390px', async (theme) => {
   await page.viewport(390, 800)
   await open([call(1, 'r', 'read', { path: '目录/'.repeat(20) + 'long.ts' }), result(2, 'r', 'const unchanged = "' + 'x'.repeat(250) + '";')], theme)
-  await page.getByRole('button', { name: /Read/ }).click()
+  await openToolCard(/Read/)
   const card = document.querySelector<HTMLElement>('[data-file-detail]')!
   const code = card.querySelector<HTMLElement>('[role="region"]')!
   expect(card.getBoundingClientRect().right).toBeLessThanOrEqual(390)
@@ -166,7 +172,7 @@ it('actual App: a settled live read keeps its disclosure, selection and scrollin
     runId: 'run-1',
     event: { type: 'tool_end', toolCallId: 'live', toolName: 'read', result: value, isError: false },
   })
-  await page.getByRole('button', { name: /Read/ }).click()
+  await openToolCard(/Read/)
   const body = document.querySelector('[data-slot="tool-card-body"]')!
   const code = body.querySelector<HTMLElement>('[role="region"]')!
   const text = code.querySelector('[data-user-content]')!
@@ -223,7 +229,7 @@ it('actual App: selecting the initial read text survives lazy syntax coloring an
   const args = { path: 'original.py' }
   const raw = 'def original(value):\n    return "original"\n' + 'long_original_value = 1234567890; '.repeat(40)
   fixture.sendServer({ type: 'progress', sessionId: 's-1', runId: 'run-1', event: { type: 'tool_start', toolCallId: 'lazy', toolName: 'read', args } })
-  await page.getByRole('button', { name: /Read/ }).click()
+  await openToolCard(/Read/)
   let initialCode: HTMLElement | null = null
   let selectedBeforeColoring = false
   // Act on the actual plain-text DOM before the asynchronous grammar finishes;
