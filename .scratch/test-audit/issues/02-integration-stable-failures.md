@@ -50,6 +50,7 @@
 验证：
 - 修改前（load 32.6 起步）：7 个文件 8 例失败、29 通过（`sidecar-recovery` 已先改，其失败见实测记录：`expected 13 to be 11`）。
 - 修改后：`lockf …/e2e.lock pnpm exec vitest run <上述 7 个文件>` 连续 3 次，每次 7 个文件、37 例全部通过，耗时 41.6 s / 23.3 s / 23.3 s。起步 load 分别为 18.5、41.3、34.9（有其他子代理并行，非空闲）。
+- 合入集成分支 `053007f1` 后（带入的改动不涉及集成测试与 Sidecar 代码）再跑一次：7 个文件、37 例全部通过，18.8 s。
 - `pnpm run typecheck`、`pnpm run lint` 通过；改动的 7 个文件 `oxfmt --check` 通过。`pnpm run format:check` 全仓仍失败于基线的 6 个文件（`process-timeline.css` 与 `docs/ui/*.html` 5 个），与本票无关。
 - 共享笔记：`02-integration-stale-sequences.md`（三类过时原因，供其他集成用例参照）。
 
