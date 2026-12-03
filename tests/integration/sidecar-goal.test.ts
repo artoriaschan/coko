@@ -15,6 +15,10 @@ type Goal = { id: string; revision: number; phase: string; reason?: { code: stri
 const call = (name: string, id: string, args: Record<string, unknown>) => ({ type: 'toolCall', name, id, arguments: args })
 const createGoal = (criteria: string[], extra: Record<string, unknown> = {}) => call('create_goal', 'cg', { objective: 'fix the tests', criteria, ...extra })
 
+/** 受控的命令：测试创建 path 之前一直运行（代替固定 sleep：Run 或 Job 在测试完成交叠操作之后才结束）。 */
+const gate = (path: string) => `until [ -f '${path}' ]; do sleep 0.05; done`
+const release = (path: string) => writeFile(path, '')
+
 async function boot(responses: unknown[]) {
   const root = await tempDir()
   const workspaceDir = join(root, 'ws')
@@ -371,12 +375,13 @@ describe('Goal', { timeout: 120_000 }, () => {
   })
 
   it('用户提交的 Run 中调用 wait_input：Run 结束后 Goal 仍为 waiting-input、不开始 Goal Round；用户再提交后回到 running 并推进', async () => {
+    const b1 = join(await tempDir(), 'b1')
     const { sidecar, api, stream, workspaceId } = await boot([
       { content: [createGoal(['done'], { budget: { max_rounds: 1 } })] },
       { content: 'set' },
       { content: 'r1' },
       // 用户的 Run（Goal 为 budget-exhausted 时开始）：执行期间用户调高上限并恢复，之后模型调用 wait_input。
-      { content: [call('bash', 'b1', { command: 'sleep 2' })] },
+      { content: [call('bash', 'b1', { command: gate(b1) })] },
       { content: [call('update_goal', 'wi', { goal_id: 'goal-1', revision: 4, action: 'wait_input', reason: 'which database?' })] },
       { content: 'which database should I use?' },
       // 用户回答之后的 Run 与 Goal Round 2。
@@ -393,6 +398,7 @@ describe('Goal', { timeout: 120_000 }, () => {
     await stream.waitFor(() => of(stream, sessionId, 'tool_exec').length >= 2, 30_000)
     // Run 进行中恢复：Goal 回到 running，推进等这个 Run 结束后再判定。
     expect((await action(api, sessionId, { action: 'resume', revision: 3 })).body.goal).toMatchObject({ phase: 'running', revision: 4 })
+    await release(b1)
     await waitGoal(stream, sessionId, (g) => g.phase === 'waiting-input')
     await stream.waitFor(() => of(stream, sessionId, 'run_end').length >= 3, 30_000)
     // 推进的判定在 run_end 之后、同一把锁内：经 Goal 的动作接口排在它之后（revision 不符的 pause 返回 409），再看没有新的 Run。
@@ -437,10 +443,11 @@ describe('Goal', { timeout: 120_000 }, () => {
   })
 
   it('wait_jobs：Goal 进入 waiting-external，等待的 Job 结束后下一轮开始（通知合并在 <goal_round> 之前）；job_start 带 goalId', async () => {
+    const build = join(await tempDir(), 'build')
     const { sidecar, api, stream, workspaceId, requests } = await boot([
       { content: [createGoal(['build succeeds'])] },
       { content: 'set' },
-      { content: [call('bash', 'bg1', { command: 'sleep 3; echo built', run_in_background: true })] },
+      { content: [call('bash', 'bg1', { command: `${gate(build)}; echo built`, run_in_background: true })] },
       { content: [call('update_goal', 'wj', { goal_id: 'goal-1', revision: 1, action: 'wait_jobs', job_ids: ['$LAST_JOB_ID'], reason: 'build running' })] },
       { content: 'waiting for the build' },
       {
@@ -461,6 +468,7 @@ describe('Goal', { timeout: 120_000 }, () => {
     const jobId = (of(stream, sessionId, 'job_start')[0]!.payload as { jobId: string; goalId?: string }).jobId
     expect(of(stream, sessionId, 'job_start')[0]!.payload).toMatchObject({ goalId: 'goal-1' })
     expect(goals(stream, sessionId).at(-1)).toMatchObject({ waitingFor: { jobIds: [jobId] }, reason: { code: 'waiting-jobs', message: 'build running' } })
+    await release(build)
     await waitGoal(stream, sessionId, (g) => g.phase === 'complete')
 
     expect(phases(stream, sessionId)).toEqual(['running', 'waiting-external', 'running', 'complete'])
@@ -531,10 +539,11 @@ describe('Goal', { timeout: 120_000 }, () => {
   })
 
   it('/goal pause 与 /goal cancel 在 Run 进行中可用；/goal resume 继续；/goal <目标> 请模型调用 create_goal', async () => {
+    const b1 = join(await tempDir(), 'b1')
     const { sidecar, api, stream, workspaceId, requests } = await boot([
       { content: [createGoal(['done'])] },
       { content: 'set' },
-      { content: [call('bash', 'b1', { command: 'sleep 2' })] },
+      { content: [call('bash', 'b1', { command: gate(b1) })] },
       // /goal resume 之后的第二轮。
       { content: [call('bash', 'b2', { command: 'sleep 30' })] },
       // /goal <目标>。
@@ -548,6 +557,7 @@ describe('Goal', { timeout: 120_000 }, () => {
     await stream.waitFor(() => of(stream, sessionId, 'tool_exec').length >= 2, 30_000)
     expect((await api.post(apiPaths.sessionMessages(sessionId), { text: '/goal pause' })).status).toBe(204)
     expect(goals(stream, sessionId).at(-1)).toMatchObject({ phase: 'paused', reason: { code: 'user-paused' }, revision: 2 })
+    await release(b1)
     await stream.waitFor(() => of(stream, sessionId, 'run_end').length >= 2, 30_000)
     expect(of(stream, sessionId, 'run_end').at(-1)!.payload).toMatchObject({ status: 'paused' })
 
