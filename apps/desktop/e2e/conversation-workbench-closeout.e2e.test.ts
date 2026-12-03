@@ -80,7 +80,7 @@ it('closeout: image-only first send contributes image estimate to the visible pr
   const card = page.locator('[data-slot="context-card"]')
   await expect.poll(() => card.locator('[data-part-value="prompt"]').textContent()).toContain(new Intl.NumberFormat('en-US').format(usage.breakdown.prompt))
   expect(await card.locator('dt').count()).toBe(5)
-  await page.screenshot({ path: '/tmp/coko-cw23-image-context.png' })
+  await page.screenshot({ path: join(root, 'cw23-image-context.png') })
   await page.keyboard.press('Escape')
   await card.waitFor({ state: 'detached' })
   expect(await page.locator('[data-context-ring]').evaluate((element) => element === document.activeElement)).toBe(true)
@@ -186,7 +186,7 @@ it('CW-23/42/43: final five actions from standalone, project, pinned and search 
 })
 
 it('CW-43/44: current Electron workbench geometry, long-list search, both themes and reduced motion at narrow main width', async () => {
-  const { folder, app, page } = await fixture()
+  const { root, folder, app, page } = await fixture()
   await page.evaluate(async (path) => {
     const workspace = await (
       await fetch('/api/workspaces', { method: 'POST', body: JSON.stringify({ path, name: 'Example project with a deliberately long neutral display name' }) })
@@ -239,7 +239,7 @@ it('CW-43/44: current Electron workbench geometry, long-list search, both themes
   for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: theme === 'dark' ? 'dark' : 'light', reducedMotion: 'reduce' })
     await page.evaluate((theme) => document.documentElement.classList.toggle('dark', theme === 'dark'), theme)
-    await page.screenshot({ path: `/tmp/coko-cw23-workbench-${theme}.png` })
+    await page.screenshot({ path: join(root, `cw23-workbench-${theme}.png`) })
     await page.getByRole('button', { name: /^(Search|搜索)$/ }).click()
     const dialog = search(page)
     await dialog.getByRole('combobox').fill('Example conversation')
@@ -252,7 +252,7 @@ it('CW-43/44: current Electron workbench geometry, long-list search, both themes
       })),
     ).toEqual({ width: 640, height: 432, radius: '28px' })
     await dialog.getByRole('combobox').press('End')
-    await page.screenshot({ path: `/tmp/coko-cw23-search-${theme}.png` })
+    await page.screenshot({ path: join(root, `cw23-search-${theme}.png`) })
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'detached' })
   }
@@ -261,11 +261,11 @@ it('CW-43/44: current Electron workbench geometry, long-list search, both themes
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(520)
   await expect.poll(() => page.locator('[data-slot="app-frame-main"]').evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(390)
   await expect.poll(() => page.locator('[data-slot="composer"]').evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
-  await page.screenshot({ path: '/tmp/coko-cw23-narrow-dark-reduced.png' })
+  await page.screenshot({ path: join(root, 'cw23-narrow-dark-reduced.png') })
 })
 
 it('CW-66/88: an existing Session combines shared composer, planning, context warning and automatic compaction', { timeout: 120_000 }, async () => {
-  const { folder, page } = await fixture({
+  const { root, folder, page } = await fixture({
     contextWindow: 65_000,
     maxTokens: 4_000,
     responses: Array.from({ length: 10 }, () => ({ content: '## Goal\nExample retained context\n\n## Next Step\nContinue the example.' })),
@@ -295,7 +295,7 @@ it('CW-66/88: an existing Session combines shared composer, planning, context wa
   await page.locator('[data-context-ring]').click()
   const card = page.locator('[data-slot="context-card"]')
   await expect.poll(() => card.locator('dt').count()).toBe(5)
-  await page.screenshot({ path: '/tmp/coko-cw23-plan-context.png' })
+  await page.screenshot({ path: join(root, 'cw23-plan-context.png') })
   await page.keyboard.press('Escape')
   await card.waitFor({ state: 'detached' })
   await editor(page).fill('d'.repeat(60_000))

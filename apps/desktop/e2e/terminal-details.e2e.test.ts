@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, processExists } from './harness.ts'
+import { createProjectDraft, launchApp, processExists, stubClipboard } from './harness.ts'
 
 it('terminal command input, continuous output, error, raw copy and real Background Job entry work through Electron', { timeout: 120_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'coko-terminal-details-'))
@@ -55,24 +55,20 @@ it('terminal command input, continuous output, error, raw copy and real Backgrou
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   expect(await app.window.evaluate(() => document.hasFocus())).toBe(true)
 
-  const before = await app.app.evaluate(({ clipboard }) => clipboard.readText())
-  try {
-    await row.locator('.conversation-terminal-copy').click()
-    await expect.poll(() => app.app.evaluate(({ clipboard }) => clipboard.readText())).toBe('\u001b[31mfirst output\u001b[0m\n')
-    expect(await row.locator('.conversation-terminal-copy').textContent()).toMatch(/Copied|复制成功/)
-    expect(
-      await app.window.evaluate(async () => {
-        try {
-          await navigator.clipboard.readText()
-          return 'allowed'
-        } catch (error) {
-          return error instanceof DOMException ? error.name : String(error)
-        }
-      }),
-    ).toBe('NotAllowedError')
-  } finally {
-    await app.app.evaluate(({ clipboard }, text) => clipboard.writeText(text), before)
-  }
+  const copied = await stubClipboard(app.window)
+  await row.locator('.conversation-terminal-copy').click()
+  await expect.poll(copied).toBe('\u001b[31mfirst output\u001b[0m\n')
+  expect(await row.locator('.conversation-terminal-copy').textContent()).toMatch(/Copied|复制成功/)
+  expect(
+    await app.window.evaluate(async () => {
+      try {
+        await navigator.clipboard.readText()
+        return 'allowed'
+      } catch (error) {
+        return error instanceof DOMException ? error.name : String(error)
+      }
+    }),
+  ).toBe('NotAllowedError')
   await writeFile(join(workspace, 'release'), '1')
   await expect.poll(() => app.window.locator('[data-slot="assistant-message-body"]').last().textContent(), { timeout: 30_000 }).toBe('Foreground ended.')
   expect(await output.textContent()).toContain('second output')
