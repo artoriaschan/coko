@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp } from './harness.ts'
+import { createProjectDraft, launchApp, stubClipboard } from './harness.ts'
 
 it('real Electron and Sidecar: grep/find show recorded original results, empty and error outputs remain inspectable', async () => {
   const root = await mkdtemp(join(tmpdir(), 'coko-search-detail-'))
@@ -46,17 +46,13 @@ it('real Electron and Sidecar: grep/find show recorded original results, empty a
   await grep.getByRole('button', { name: /Expand 4 more result lines|展开其余 4 行结果/ }).focus()
   await app.window.keyboard.press('Enter')
   expect(await grep.locator('.search-detail-body').textContent()).toContain('const original5 = 5')
-  const clipboardBefore = await app.app.evaluate(({ clipboard }) => clipboard.readText())
-  try {
-    await grep.getByRole('button', { name: /^(Copy|复制)$/ }).click()
-    await expect
-      .poll(() => app.app.evaluate(({ clipboard }) => clipboard.readText()))
-      .toBe(
-        'original.ts:1: const original1 = 1\noriginal.ts:2: const original2 = 2\noriginal.ts:3: const original3 = 3\noriginal.ts:4: const original4 = 4\noriginal.ts:5: const original5 = 5\noriginal.ts:6: const original6 = 6\noriginal.ts:7: const original7 = 7\noriginal.ts:8: const original8 = 8\noriginal.ts:9: const original9 = 9\noriginal.ts:10: const original10 = 10\noriginal.ts:11: const original11 = 11\noriginal.ts:12: const original12 = 12',
-      )
-  } finally {
-    await app.app.evaluate(({ clipboard }, text) => clipboard.writeText(text), clipboardBefore)
-  }
+  const copied = await stubClipboard(app.window)
+  await grep.getByRole('button', { name: /^(Copy|复制)$/ }).click()
+  await expect
+    .poll(copied)
+    .toBe(
+      'original.ts:1: const original1 = 1\noriginal.ts:2: const original2 = 2\noriginal.ts:3: const original3 = 3\noriginal.ts:4: const original4 = 4\noriginal.ts:5: const original5 = 5\noriginal.ts:6: const original6 = 6\noriginal.ts:7: const original7 = 7\noriginal.ts:8: const original8 = 8\noriginal.ts:9: const original9 = 9\noriginal.ts:10: const original10 = 10\noriginal.ts:11: const original11 = 11\noriginal.ts:12: const original12 = 12',
+    )
   await grep.locator('.structured-original summary').click()
   expect(await grep.locator('.tool-io-card').textContent()).toContain('"pattern": "const original"')
   expect(await rows.nth(1).locator('[data-search-detail]').textContent()).toContain('original.ts')

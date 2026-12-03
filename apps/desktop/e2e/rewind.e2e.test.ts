@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, stubClipboard, type LaunchedApp } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -88,13 +88,9 @@ describe('回退与分叉', () => {
     }
     await second.hover()
     await expect.poll(() => opacity(footer)).toBe('1')
-    const clipboardBefore = await app.app.evaluate(({ clipboard }) => clipboard.readText())
-    try {
-      await actions.locator('[data-action="copy-message"]').click()
-      await expect.poll(() => app.app.evaluate(({ clipboard }) => clipboard.readText())).toBe('second change')
-    } finally {
-      await app.app.evaluate(({ clipboard }, text) => clipboard.writeText(text), clipboardBefore)
-    }
+    const copied = await stubClipboard(app.window)
+    await actions.locator('[data-action="copy-message"]').click()
+    await expect.poll(copied).toBe('second change')
     expect(await second.locator('time').getAttribute('datetime')).toMatch(/^\d{4}-\d{2}-\d{2}T/)
     await actions.locator('[data-action="rewind"]').click()
 
