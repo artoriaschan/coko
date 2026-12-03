@@ -138,6 +138,7 @@ it('a slow model cancellation fails without deleting the project; admission is r
       { match: 'SLOW-CANCEL', delayMs: 60_000, abortDelayMs: 20_000, content: 'late' },
       { match: 'FAST-CANCEL', delayMs: 60_000, content: 'fast' },
       { match: 'RETRY-AFTER-FAILURE', content: 'ready again' },
+      { match: 'AFTER-RESTART', content: 'continued after restart' },
     ],
   })
   const dirs = await sidecarDirs()
@@ -178,4 +179,15 @@ it('a slow model cancellation fails without deleting the project; admission is r
   const after = (await api.get(apiPaths.session(session.id))).body
   expect(after.session.projectId).toBeNull()
   expect(after.entries.filter((entry: { kind: string }) => entry.kind === 'run_end')).toHaveLength(2)
+  // 移除项目后重启，原对话仍可继续发送（原 project-delete.e2e 的重启后续聊）。
+  await sidecar.stop()
+  const restarted = await startSidecar({ dirs, env: { COKO_FAUX_SCRIPT: script, COKO_TEST_CLOCK: '1' } })
+  const again = client(restarted, await exchange(restarted))
+  expect((await again.get(API_ROUTES.projects)).body.projects).toEqual([])
+  expect((await again.post(apiPaths.sessionMessages(session.id), { text: 'AFTER-RESTART' })).status).toBe(202)
+  await expect.poll(async () => (await again.get(apiPaths.session(session.id))).body.session.running).toBe(false)
+  const continued = (await again.get(apiPaths.session(session.id))).body
+  expect(continued.session.projectId).toBeNull()
+  expect(continued.entries.filter((entry: { kind: string }) => entry.kind === 'run_end')).toHaveLength(3)
+  expect(await readFile(requests, 'utf8')).toContain('AFTER-RESTART')
 })

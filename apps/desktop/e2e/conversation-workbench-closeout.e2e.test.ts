@@ -82,6 +82,8 @@ it('closeout: image-only first send contributes image estimate to the visible pr
   const share = ((usage.breakdown.prompt / usage.tokens) * 100).toFixed(2)
   await expect.poll(() => card.locator('[data-part-value="prompt"]').textContent()).toBe(`${Math.round(usage.breakdown.prompt / 1000)}K · ${share}%`)
   expect(await card.locator('dt').count()).toBe(5)
+  // 卡片里的当前模型名来自真实设置（原 context.e2e 的断言；Browser Mode 的环用例没有挂会话列表与设置）。
+  expect(await card.textContent()).toContain('Faux')
   await page.screenshot({ path: join(root, 'cw23-image-context.png') })
   await page.keyboard.press('Escape')
   await card.waitFor({ state: 'detached' })

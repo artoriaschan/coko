@@ -72,13 +72,13 @@ tab 条按手动激活的 WAI-ARIA tabs 模式工作：左右方向键与 Home/E
 
 方向键移动当前结果，Enter 或点击通过工作台导航打开同一个已有 Session，保留其项目和置顶状态。输入法组合期间不确认且不刷新匹配，组合结束后更新。Escape 与外部点击关闭浮层，未选择时原内容不变，焦点返回搜索入口；再次打开没有旧关键词。搜索框保持焦点时，ContextMenu 或 Shift+F10 为当前结果打开同一菜单，以结果行左下角定位并沿用窗口避让；关闭后返回搜索框。子菜单先关闭子层，删除取消和行内改名完成后保留查询并归还焦点。组合输入期间这些菜单命令不触发。右键复用会话菜单的鼠标定位和边缘避让，菜单动作保留目标身份，重命名、置顶、归档、移入移出项目和删除沿用同一套操作；归档成功从当前结果移除，失败保留查询与结果并反馈原因。删除确认使用共享会话删除弹窗并叠在搜索之上，取消后保留关键词与结果。
 
-验证：[搜索 Browser Mode](../../apps/desktop/src/renderer/features/sidebar/conversation-search.browser.test.tsx)、[工作台入口 Browser Mode](../../apps/desktop/src/renderer/app/app.browser.test.tsx)、[真实 Electron 会话身份](../../apps/desktop/e2e/conversation-search.e2e.test.ts)。
+验证：[搜索 Browser Mode](../../apps/desktop/src/renderer/features/sidebar/conversation-search.browser.test.tsx)、[工作台入口 Browser Mode](../../apps/desktop/src/renderer/app/app.browser.test.tsx)。
 
 ## 对话消息与思考
 
-[启动入口](../../apps/desktop/src/renderer/main.tsx)等待工作台异步模块及其 Markdown/CSS 依赖完成后才显示会话，期间沿用品牌启动屏。[Markdown 正文](../../apps/desktop/src/renderer/features/conversation/markdown.tsx)直接渲染，不再在加载阶段显示原始 Markdown 文本；初次恢复历史和切换会话的第一棵正文 DOM 已包含标题、列表、强调等结构及其样式。重型插件保留在工作台异步依赖中，不进入启动入口 chunk。[首次正文浏览器测试](../../apps/desktop/src/renderer/features/conversation/markdown-loading.browser.test.tsx)和[原生启动回归](../../apps/desktop/e2e/markdown-startup.e2e.test.ts)逐次观察正文首次提交，避免只检查最终排版而漏掉中间的无样式显示。
+[启动入口](../../apps/desktop/src/renderer/main.tsx)等待工作台异步模块及其 Markdown/CSS 依赖完成后才显示会话，期间沿用品牌启动屏。[Markdown 正文](../../apps/desktop/src/renderer/features/conversation/markdown.tsx)直接渲染，不再在加载阶段显示原始 Markdown 文本；初次恢复历史和切换会话的第一棵正文 DOM 已包含标题、列表、强调等结构及其样式。重型插件保留在工作台异步依赖中，不进入启动入口 chunk。[首次正文浏览器测试](../../apps/desktop/src/renderer/features/conversation/markdown-loading.browser.test.tsx)逐次观察正文首次提交，避免只检查最终排版而漏掉中间的无样式显示。
 
-会话表格通过共享渲染器的 `tableMaxHeight={0}` 使用自然行高，移除 Streamdown 默认 300px 纵向限高；纵向由会话消息区滚动，横向溢出仍在表格内部滚动。表格离开视口后调整窗口、再滚回时，容器随实际行高重排，不保留独立纵向滚动位置。复制、下载和全屏入口继续保留。对应[明暗主题与离屏缩放浏览器用例](../../apps/desktop/src/renderer/features/conversation/markdown-table-resize.browser.test.tsx)和[真实窗口缩放用例](../../apps/desktop/e2e/markdown-table-resize.e2e.test.ts)使用长行内代码夹在短行之间的表格，检查容器高度、行内空白、全页横溢及实际捕获。
+会话表格通过共享渲染器的 `tableMaxHeight={0}` 使用自然行高，移除 Streamdown 默认 300px 纵向限高；纵向由会话消息区滚动，横向溢出仍在表格内部滚动。表格离开视口后调整窗口、再滚回时，容器随实际行高重排，不保留独立纵向滚动位置。复制、下载和全屏入口继续保留。对应的[明暗主题与离屏缩放浏览器用例](../../apps/desktop/src/renderer/features/conversation/markdown-table-resize.browser.test.tsx)使用长行内代码夹在短行之间的表格，检查容器高度、行内空白、全页横溢及实际捕获。
 
 [消息时间线](../../apps/desktop/src/renderer/features/conversation/timeline-view.tsx)保持原始用户文本、命令调用和展开全文、文件引用、有效图片附件与回退操作。用户气泡为 14px/22px、10px/16px 内边距、R20，最大宽度取聊天列的 70.2% 与当前可用列的 82% 中较小者；消息区左右各留 32px。附件引用显示完整路径并可换行，不伪造文件尺寸或其他元数据。
 
@@ -166,7 +166,7 @@ renderer 提交期间禁止重复首次发送，失败时保留文字与配置�
 
 标题请求写为 `purpose: title`、`runId: null` 的 `model_request`，会话费用增加一次该请求的用量与总费用；Run 费用及普通回复的汇总口径不变。日志只记录耗时、用量与结果状态，不记录生成标题或消息正文。追踪的 Session 合计与 Run 列表的区别见[追踪](tracing.md#追踪)。
 
-验证：[标题协议与失败路径](../../tests/integration/sidecar-titles.test.ts)、[标题秘密总闸](../../tests/integration/secrets-gate-titles.test.ts)、[列表与详情 Browser Mode](../../apps/desktop/src/renderer/features/sidebar/session-menu.browser.test.tsx)、[费用 Browser Mode](../../apps/desktop/src/renderer/features/conversation/session-cost.browser.test.tsx)、[真实 Electron 标题更新](../../apps/desktop/e2e/titles.e2e.test.ts)。
+验证：[标题协议与失败路径](../../tests/integration/sidecar-titles.test.ts)、[标题秘密总闸](../../tests/integration/secrets-gate-titles.test.ts)、[列表与详情 Browser Mode](../../apps/desktop/src/renderer/features/sidebar/session-menu.browser.test.tsx)、[费用 Browser Mode](../../apps/desktop/src/renderer/features/conversation/session-cost.browser.test.tsx)。
 
 ## 新对话归属栏
 
@@ -290,10 +290,9 @@ Artifact 以 `directory/outputs/` 的磁盘内容为唯一事实源，不写 Ses
 
 - [工作台浏览器测试](../../apps/desktop/src/renderer/app/app.browser.test.tsx)：导航项几何、历史、无效会话跳过、设置返回、草稿保留及四角裁剪。
 - [AppFrame 浏览器测试](../../packages/ui/src/app-frame/app-frame.browser.test.tsx)：侧栏宽度、窄窗口抽屉、右栏开合中间帧、快速反向与拖拽打断、右栏调整与空间不足时收起、保留正文和底层列宽的全屏；[真实 App 分栏偏好](../../apps/desktop/src/renderer/app/frame-widths.browser.test.tsx)覆盖真实鼠标拖动、重新挂载恢复、Session 切换、窗口适配与损坏记录。
-- [工作台 Electron E2E](../../apps/desktop/e2e/workbench.e2e.test.ts)：真实 Sidecar 中两个会话与插件、定时任务之间的前进后退，以及设置返回后的草稿和列表。
 
 - [模型选择 Browser Mode](../../apps/desktop/src/renderer/features/conversation/model-picker.browser.test.tsx)：互斥菜单、拖动预览、键盘与粒子生命周期。
-- [模型选择 Electron E2E](../../apps/desktop/e2e/model-picker.e2e.test.ts)：更换供应商和档位后读回 Sidecar。
+- [界面接线 Electron E2E](../../apps/desktop/e2e/ui-wiring.e2e.test.ts)：更换供应商和档位后读回 Sidecar。
 - [输入区 Browser Mode](../../apps/desktop/src/renderer/features/conversation/composer.browser.test.tsx)：布局、文件选择/粘贴/拖入、运行控制与草稿。
 - [文件与草稿 Electron E2E](../../apps/desktop/e2e/references-drafts.e2e.test.ts)：原生文件选择到持久化引用与模型请求。
 - [权限判定与审批](permissions.md#界面)、[计划模式](plan-mode.md#界面)：权限选择、计划胶囊、计划卡与右栏 Plan 页（含已完成计划的完成报告；没有右栏可开时计划卡展开后显示）。

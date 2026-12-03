@@ -88,7 +88,7 @@ MCP Server 的配置另有可选布尔值 `alwaysLoad`（缺省 false），适�
 
 ## 验证
 
-- `tests/integration/sidecar-storage-paths.test.ts`：真实 Sidecar 的覆盖路径、只读路由与设置隔离；`apps/desktop/src/renderer/features/settings/storage-card.browser.test.tsx`：路径展示、目录按钮、读取/打开失败与重试、窄窗口长路径、中英文和明暗主题；`apps/desktop/e2e/storage-paths.e2e.test.ts`：后台 Electron 的实际路径及原生目录打开失败提示。
+- `tests/integration/sidecar-storage-paths.test.ts`：真实 Sidecar 的覆盖路径、只读路由与设置隔离；`apps/desktop/src/renderer/features/settings/storage-card.browser.test.tsx`：路径展示、目录按钮、读取/打开失败与重试、窄窗口长路径、中英文和明暗主题；`apps/desktop/e2e/ui-wiring.e2e.test.ts`：后台 Electron 的实际路径及原生目录打开失败提示。
 
 - `packages/agent/src/config/merge.test.ts`：合并（默认 / 全局 / 项目、项目 true 不打开全局 false、列表并集）与诊断（`project-cannot-grant`、`unknown-key`、`invalid-value` 且其余键照常、`invalid-json` 整文件忽略）。
 - `tests/integration/sidecar-config.test.ts`：真实 Sidecar 上的 `GET / PUT /api/config`、409、通用设置接口 400、改文件后下一次 GET 与下一个 Run 读到新值、项目 deny 在 full-access 下拒绝、项目 allow 不放行。

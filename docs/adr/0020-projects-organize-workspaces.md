@@ -64,7 +64,7 @@ category: architecture
 - 独立/项目首次发送与可重试原子性：[首次发送协议](../../tests/integration/sidecar-first-send.test.ts)、[新对话交互](../../apps/desktop/src/renderer/features/conversation/new-chat.browser.test.tsx)、[真实 Electron 首次发送和重启](../../apps/desktop/e2e/first-send.e2e.test.ts)、[创建到模型标题的跨功能链路](../../apps/desktop/e2e/conversation-workbench-closeout.e2e.test.ts)。Worktree 入口与失败清理见 [ADR 0021](0021-new-chat-worktree-base-branch.md#实施记录)。
 - 归属与执行目录分离：[移动协议](../../tests/integration/sidecar-session-move.test.ts)、[移入/移出交互](../../apps/desktop/src/renderer/features/sidebar/session-move.browser.test.tsx)、[真实 Electron 移动并重启](../../apps/desktop/e2e/session-move.e2e.test.ts)。
 - 权限快照、附加目录、拒绝与保护路径、符号链接及真实 Seatbelt 写入：[项目权限协议](../../tests/integration/sidecar-project-permissions.test.ts)。
-- 删除项目停止与保留、直接删除会话保留专属目录：[项目删除协议](../../tests/integration/sidecar-delete-project.test.ts)、[会话删除协议](../../tests/integration/sidecar-delete-session.test.ts)、[真实 Electron 项目删除并重启](../../apps/desktop/e2e/project-delete.e2e.test.ts)；后继决定的完整证据继续由 [ADR 0022](0022-project-removal-preserves-sessions.md#后果与验证) 维护。
+- 删除项目停止与保留、直接删除会话保留专属目录：[项目删除协议](../../tests/integration/sidecar-delete-project.test.ts)、[会话删除协议](../../tests/integration/sidecar-delete-session.test.ts)、[真实 Electron 界面接线](../../apps/desktop/e2e/ui-wiring.e2e.test.ts)；后继决定的完整证据继续由 [ADR 0022](0022-project-removal-preserves-sessions.md#后果与验证) 维护。
 
 ## 来源与后继
 
@@ -80,4 +80,4 @@ category: architecture
 
 直接删除会话时，仅在托管根除 `work/outputs` 外无内容且两者均为空、没有保留会话继续引用该目录时，才以空目录操作清理；含内容、额外项、符号链接或共享引用时保留。清理成功后只删除没有其他引用的 Workspace 登记。项目源目录和旧的无 directory 会话目录不受此清理规则影响。附件与工具结果是 Session 私有数据，随记录删除；分叉先取得独立副本。归档与删除项目保留会话的语义不变。
 
-此修订仅替代原“目录就是 cwd”及“直接删除后目录总保留”的范围，其余项目映射、归属与固定目录决定继续有效。当前行为及失败保证见[项目与会话列表](../subsystems/projects.md#永久删除对话)。证据为[真实 Sidecar 清理](../../tests/integration/sidecar-session-cleanup.test.ts)、[联合数据根验收](../../tests/integration/sidecar-system-data-root.test.ts)和[删除确认 Electron](../../apps/desktop/e2e/session-delete.e2e.test.ts)。
+此修订仅替代原“目录就是 cwd”及“直接删除后目录总保留”的范围，其余项目映射、归属与固定目录决定继续有效。当前行为及失败保证见[项目与会话列表](../subsystems/projects.md#永久删除对话)。证据为[真实 Sidecar 清理](../../tests/integration/sidecar-session-cleanup.test.ts)、[联合数据根验收](../../tests/integration/sidecar-system-data-root.test.ts)、[删除确认 Browser Mode](../../apps/desktop/src/renderer/features/sidebar/session-delete-dialog.browser.test.tsx)和[真实 Electron 界面接线](../../apps/desktop/e2e/ui-wiring.e2e.test.ts)。
