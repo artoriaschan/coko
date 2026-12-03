@@ -4,7 +4,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { _electron, type ElectronApplication, type Page } from 'playwright'
+import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright'
 import { expect, inject } from 'vitest'
 import { createFixtureDir, electronPath, placeholderSidecarEntry, processExists, readFixtureEvents } from '../tests/sidecar-fixture.ts'
 
@@ -219,9 +219,9 @@ export async function waitConnected(window: Page): Promise<void> {
 
 /**
  * 助手消息正文。助手 article 里正文之后还有页脚（用量、时间、操作按钮），整条 article 的 textContent 会把页脚文字
- * 拼在正文后面（如 'first replyUsage unavailable16:50'）；读取回复文字一律经由这里，只取正文。
+ * 拼在正文后面（如 'first replyUsage unavailable16:50'）；读取回复文字一律经由这里，只取正文。`scope` 可以是页面或其中的区域（如回退折叠区）。
  */
-export const assistantBodies = (page: Page) => page.getByRole('article', { name: 'Coko' }).locator('[data-slot="assistant-message-body"]')
+export const assistantBodies = (scope: Page | Locator) => scope.getByRole('article', { name: 'Coko' }).locator('[data-slot="assistant-message-body"]')
 
 /** 最后一条助手消息的正文文字（不含页脚）。 */
 export const lastReply = (page: Page) => assistantBodies(page).last().textContent()
@@ -236,7 +236,7 @@ export async function expandRunProcess(page: Page): Promise<void> {
 }
 
 /** 用户消息气泡（不含页脚的时间与操作按钮）；同理，不读整条用户 article 的文字。 */
-export const userBubbles = (page: Page) => page.locator('[data-slot="user-message"] [data-slot="user-bubble"]')
+export const userBubbles = (scope: Page | Locator) => scope.locator('[data-slot="user-message"] [data-slot="user-bubble"]')
 
 /** 替换目录选择对话框：依次返回给定路径。 */
 export async function stubDirectoryPicker(app: ElectronApplication, paths: string[]): Promise<void> {

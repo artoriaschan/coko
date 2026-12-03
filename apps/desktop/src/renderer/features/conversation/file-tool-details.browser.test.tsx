@@ -9,6 +9,7 @@ import { createConnectionStore } from '../../app/connection-store.ts'
 import { createPreferences } from '../../app/preferences.ts'
 import { createSettingsPageStore } from '../../app/settings-page-store.ts'
 import { createFixtureChat } from '../../testing/fixture-chat.ts'
+import { openToolCard } from '../../testing/tool-card.ts'
 
 const entry = (seq: number, kind: string, payload: unknown): SessionEntryRecord => ({
   sessionId: 's-1',
@@ -31,12 +32,6 @@ beforeEach(() => {
 afterEach(async () => {
   await page.viewport(viewport.width, viewport.height)
 })
-
-// 29600adc 起每个工具外包一层默认展开的 process-tool-step 披露，名称同样含工具名；详情开关是 tool-card 内的行标题。
-async function openToolCard(name: RegExp) {
-  await expect.poll(() => document.querySelector('[data-slot="tool-card"]')).not.toBeNull()
-  await page.elementLocator(document.querySelector('[data-slot="tool-card"]')!).getByRole('button', { name }).click()
-}
 
 async function open(entries: SessionEntryRecord[], theme: 'light' | 'dark' = 'light', locale: 'zh' | 'en' = 'en') {
   const fixture = createFixtureChat({ entries: { 's-1': entries } })

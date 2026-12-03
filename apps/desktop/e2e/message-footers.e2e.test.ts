@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, stubClipboard, type LaunchedApp } from './harness.ts'
+import { assistantBodies, createProjectDraft, launchApp, stubClipboard, type LaunchedApp } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -36,7 +36,7 @@ it('completed assistant footers copy raw Markdown and keep usage accessible afte
   for (const [index, text] of ['first prompt', 'second prompt'].entries()) {
     await composer.fill(text)
     await composer.press('Enter')
-    await page.locator('[data-slot="assistant-message-body"]').nth(index).waitFor({ timeout: 30_000 })
+    await assistantBodies(page).nth(index).waitFor({ timeout: 30_000 })
     await page.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
     await expect.poll(() => page.locator('[data-slot="assistant-footer"]').count()).toBe(index + 1)
   }
@@ -108,7 +108,7 @@ it('keyboard assistant branch opens empty target, keeps source draft/records/cur
   for (const [index, prompt] of ['first instruction', 'later instruction'].entries()) {
     await composer.fill(prompt)
     await composer.press('Enter')
-    await page.locator('[data-slot="assistant-message-body"]').nth(index).waitFor({ timeout: 30_000 })
+    await assistantBodies(page).nth(index).waitFor({ timeout: 30_000 })
     await page.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
     await expect.poll(() => page.locator('[data-slot="assistant-footer"]').count()).toBe(index + 1)
   }
@@ -129,7 +129,7 @@ it('keyboard assistant branch opens empty target, keeps source draft/records/cur
   expect(target.session.projectId).toBe(source.session.projectId)
   expect(target.session.model).toEqual(source.session.model)
   expect(target.entries[0].payload).toMatchObject({ sessionId: sourceId, boundary: 'assistant-inclusive' })
-  expect(await page.locator('[data-slot="assistant-message-body"]').allTextContents()).toEqual(['First complete reply.'])
+  expect(await assistantBodies(page).allTextContents()).toEqual(['First complete reply.'])
   expect(await page.locator('[data-slot="assistant-footer"] time').getAttribute('datetime')).toBe(originalTime)
   expect(await readFile(join(workspace, 'fact.txt'), 'utf8')).toBe('current second bytes')
   expect(await page.evaluate(async (id) => (await (await fetch(`/api/sessions/${id}/trace`)).json()).totals.tokens, targetId)).toBe(0)

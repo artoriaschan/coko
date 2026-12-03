@@ -55,7 +55,7 @@ export interface McpClock {
   setTimer(at: number, fire: () => void): () => void
 }
 
-const systemTimer: McpClock = {
+const systemClock: McpClock = {
   now: () => Date.now(),
   setTimer(at, fire) {
     const handle = setTimeout(fire, Math.max(0, at - Date.now()))
@@ -345,7 +345,7 @@ export class McpConnection {
     const delays = this.#options.reconnectDelaysMs ?? MCP_RECONNECT_DELAYS_MS
     const delay = delays[this.#reconnectAttempts]
     if (delay === undefined || this.#shutdown) return
-    const clock = this.#options.clock ?? systemTimer
+    const clock = this.#options.clock ?? systemClock
     this.#cancelRetry = clock.setTimer(clock.now() + delay, () => {
       this.#cancelRetry = undefined
       if (this.#shutdown) return

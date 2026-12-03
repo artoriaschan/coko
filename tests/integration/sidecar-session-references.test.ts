@@ -7,7 +7,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { API_ROUTES, apiPaths, checkpointPaths, handoffPaths, permissionPaths, runPaths, type SessionEntryRecord } from '@coko/protocol'
 import { createGitWorkspace } from '../fixtures/git/index.ts'
 import { DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
-import { tempDir } from './sidecar-harness.ts'
+import { fileGateCommand as gate, tempDir } from './sidecar-harness.ts'
 import { bootAgents, call, runEnds, starts } from './sidecar-subagents-harness.ts'
 
 type Block = { type: string; text?: string }
@@ -45,8 +45,7 @@ async function boot(responses: unknown[], options: { script?: Record<string, unk
   return { ...env, session, send, lastUser }
 }
 
-/** 受控的命令：测试创建 path 之前一直运行（代替固定 sleep：被引用的 Run 在测试的交叠操作完成之后才结束）。 */
-const gate = (path: string) => `until [ -f '${path}' ]; do sleep 0.05; done`
+/** 放行 gate(path) 撑住的命令（代替固定 sleep：被引用的 Run 在测试的交叠操作完成之后才结束）。 */
 const release = (path: string) => writeFile(path, '')
 const block = (id: string, title: string, body: string) => `<session_reference id="${id}" title="${title}">\n${body}\n</session_reference>`
 

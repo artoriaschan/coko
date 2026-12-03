@@ -6,13 +6,13 @@ import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { apiPaths, runPaths, teamPaths, type TeamSnapshot } from '@coko/protocol'
 import { createGitWorkspace } from '../fixtures/git/index.ts'
-import { client, connect, exchange, fauxScript, killAndRestart, tempDir } from './sidecar-harness.ts'
+import { client, connect, exchange, fauxScript, fileGateCommand, killAndRestart, tempDir } from './sidecar-harness.ts'
 import { bootAgents, call, of, runEnds, texts } from './sidecar-subagents-harness.ts'
 
 type Entry = { kind: string; runId: string | null; payload: Record<string, unknown> }
 type Api = ReturnType<typeof client>
 
-const gateCall = (id: string, path: string) => call('bash', id, { command: "until [ -f '" + path + "' ]; do sleep 0.05; done; echo open" })
+const gateCall = (id: string, path: string) => call('bash', id, { command: fileGateCommand(path) + '; echo open' })
 const teammate = (id: string, name: string, prompt: string, extra: Record<string, unknown> = {}) =>
   call('agent', id, { description: name, prompt, subagent_type: 'general', name, ...extra })
 const entriesOf = async (api: Api, id: string) => (await api.get(apiPaths.session(id))).body.entries as Entry[]

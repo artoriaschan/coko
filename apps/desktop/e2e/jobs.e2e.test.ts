@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
+import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply, userBubbles } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -154,10 +154,7 @@ describe('后台任务视图', { timeout: 180_000 }, () => {
     expect(row).toMatch(/: alpha/)
     expect(row).toMatch(/: beta/)
     expect(row).toMatch(/Stopped|已停止/)
-    const bubbles = await app.window
-      .getByRole('article', { name: /^(You|你)$/ })
-      .locator('[data-slot="user-bubble"]')
-      .allTextContents()
+    const bubbles = await userBubbles(app.window).allTextContents()
     expect(bubbles).toEqual(['start two watchers', 'what happened?'])
   })
 

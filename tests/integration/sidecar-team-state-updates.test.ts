@@ -2,7 +2,7 @@
 import { apiPaths, teamPaths, type SessionEntry, type TeamSnapshot } from '@coko/protocol'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { tempDir } from './sidecar-harness.ts'
+import { fileGateCommand, tempDir } from './sidecar-harness.ts'
 import { bootAgents, byUser, call, of, runEnds, texts } from './sidecar-subagents-harness.ts'
 
 describe('Agent Teams: State Update', () => {
@@ -25,7 +25,7 @@ describe('Agent Teams: State Update', () => {
         { match: 'MATE-SAME', content: 'alice unchanged' },
         { match: 'LEAD-SAME', content: 'lead same done' },
         { match: 'LEAD-BOB', content: [call('agent', 'a2', { description: 'work', prompt: 'MATE-BOB stay running', name: 'bob' })] },
-        { match: 'MATE-BOB', content: [call('bash', 'bob-gate', { command: "until [ -f '" + gate + "' ]; do sleep 0.05; done" })] },
+        { match: 'MATE-BOB', content: [call('bash', 'bob-gate', { command: fileGateCommand(gate) })] },
         { match: 'LEAD-BOB', content: [call('send_message', 's3', { to: 'alice', message: 'MATE-MEMBER check members' })] },
         { match: 'MATE-MEMBER', content: 'alice saw bob' },
         { match: 'LEAD-BOB', content: 'lead bob done' },
