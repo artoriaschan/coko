@@ -1,0 +1,38 @@
+.scratch/test-audit/evidence/2026-12-03-non-e2e-failures.tsv
+  s_683011dddd6ad9::t_5c9c539525e933 1-78
+.scratch/test-audit/evidence/2026-12-03-e2e-tests.tsv
+  s_683011dddd6ad9::t_5c9c539525e933 1-147
+.scratch/test-audit/issues/01-e2e-silent-and-fast.md
+  s_47b4493d643650::t_1e6bfdee2580d3 1-22,25-52
+  s_47b4493d643650::t_2e03233e2d2b05 23-24
+.scratch/test-audit/research/test-layering-and-e2e.md
+  s_683011dddd6ad9::t_dc6229240f36d5 47
+  s_683011dddd6ad9::t_c1c1d49af7ff24 1-46,48-152
+.scratch/test-audit/evidence/2026-12-03-test-runs.md
+  s_683011dddd6ad9::t_2a1f70ff98a2e0 1-40,42-51
+  s_683011dddd6ad9::t_3a4756efa70a1c 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "83e8e5b899acc200f033a478c85b32a3a070114d",
+  "prompts": {},
+  "sessions": {
+    "s_47b4493d643650": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b9e051b2-409a-4754-a18d-8bd81116ac00",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    },
+    "s_683011dddd6ad9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1b2f38f5-4d76-4d4f-bc5b-46be1053ef2c",
+        "model": "unknown"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
