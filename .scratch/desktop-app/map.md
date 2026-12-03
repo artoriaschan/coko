@@ -78,7 +78,7 @@ Status: open
 | M3 上下文与指令 | `.scratch/m3-context-instructions/` | delivered（[复盘](../m3-context-instructions/retro.md)） |
 | M4 目标与任务 | `.scratch/m4-goal-plan-tasks/` | delivered（[复盘](../m4-goal-plan-tasks/retro.md)） |
 | M5 多代理与调度 | `.scratch/m5-agents-scheduler/` | delivered（[复盘](../m5-agents-scheduler/retro.md)） |
-| M6 扩展与交付 | `.scratch/m6-extensions-delivery/` | in progress（规划中，2026-10-31） |
+| M6 扩展与交付 | `.scratch/m6-extensions-delivery/` | 实施与联合验收完成（2026-11-01，main ff25f3bd，各票回执中写作重写历史之前的 b0a08fb）；授权与恢复面的两轴评审于 2026-12-03 补做，修复票 15–17 尚未实施；人工验证清单未执行（[复盘](../m6-extensions-delivery/retro.md)） |
 
 ## Out of scope
 
