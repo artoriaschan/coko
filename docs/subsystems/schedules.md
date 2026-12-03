@@ -106,7 +106,7 @@ main 在主窗口聚焦且可见时不显示；否则显示 Electron `Notificati
 
 ## 测试时钟
 
-测试构建且未 `--packaged` 时，`COKO_TEST_CLOCK=1` 使 `ClockPort` 为可控时钟并挂载 `POST /api/test/clock { advanceMs } | { setMs }`（到期的计时器按到期顺序触发）；`COKO_TEST_CLOCK_START=<UTC 毫秒>` 给出起点（重启测试的启动扫描）。`COKO_TEST_HOLD_SCHEDULE_FIRE=1` 使投递在 `recordFire` 之后、开始 Run 之前挂起（强杀测试）。打包的发布构建忽略这些变量。
+测试构建且未 `--packaged` 时，`COKO_TEST_CLOCK=1` 使 `ClockPort` 为可控时钟（定时任务与 MCP 的退避重连等共用）并挂载 `POST /api/test/clock { advanceMs } | { setMs }`（到期的计时器按到期顺序触发）；`COKO_TEST_CLOCK_START=<UTC 毫秒>` 给出起点（重启测试的启动扫描）。`COKO_TEST_HOLD_SCHEDULE_FIRE=1` 使投递在 `recordFire` 之后、开始 Run 之前挂起（强杀测试）。打包的发布构建忽略这些变量。
 
 ## 限制
 

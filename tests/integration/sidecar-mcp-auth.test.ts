@@ -1,5 +1,5 @@
 // MCP 认证状态（docs/subsystems/mcp.md#连接与生命周期）：真实 Sidecar + 仓库内的 HTTP 测试 Server（缺少或错误的 Authorization 回 401）。
-// 401 → auth-required、诊断 mcp-auth-required、之后 10 秒内没有新的连接尝试（含 Run 开始时）；只在 tools/call 时 401 同样进入 auth-required；
+// 401 → auth-required、诊断 mcp-auth-required、之后没有新的连接尝试（含 Run 开始时；测试时钟拨快 10 秒、越过 1/2/4 秒的退避总长后仍没有）；只在 tools/call 时 401 同样进入 auth-required；
 // 手动重连再试一次；改配置引用登记的 Secret 后 connected。对手用例：401 响应体与 WWW-Authenticate 中的令牌不出现在诊断、日志、HTTP 与 WS 中。
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -8,7 +8,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { API_ROUTES, apiPaths, mcpPaths, permissionPaths, type McpResponse, type McpServerInfo } from '@coko/protocol'
 import { startHttpFixture } from '../fixtures/mcp/index.ts'
 import { leaksIn, persisted, recordingClient } from './secrets-gate-harness.ts'
-import { connect, exchange, fauxScript, sidecarDirs, startSidecar, tempDir } from './sidecar-harness.ts'
+import { advanceClock, client, connect, exchange, fauxScript, sidecarDirs, startSidecar, tempDir } from './sidecar-harness.ts'
 
 /** 可逆的假 safeStorage（同 secrets-gate-mcp）。 */
 const encrypt = (plaintext: string) => Buffer.from([...Buffer.from(plaintext)].map((b) => b ^ 0x5a)).toString('base64')
@@ -16,7 +16,7 @@ const decrypt = (ciphertext: string) => Buffer.from([...Buffer.from(ciphertext, 
 
 describe('MCP 认证：auth-required', () => {
   it(
-    '401 → auth-required 与诊断、10 秒内不再连接；tools/call 的 401 同样处理；重连再试；引用登记的 Secret 后 connected；令牌不外泄',
+    '401 → auth-required 与诊断、拨快 10 秒后不再连接；tools/call 的 401 同样处理；重连再试；引用登记的 Secret 后 connected；令牌不外泄',
     { timeout: 90_000 },
     async () => {
       const token = `mcp-${randomBytes(12).toString('hex')}`
@@ -41,7 +41,8 @@ describe('MCP 认证：auth-required', () => {
           { content: 'two' },
         ],
       })
-      const sidecar = await startSidecar({ dirs, env: { COKO_FAUX_SCRIPT: script } })
+      // 测试时钟：MCP 的退避重连只随 advanceClock 前进。
+      const sidecar = await startSidecar({ dirs, env: { COKO_FAUX_SCRIPT: script, COKO_TEST_CLOCK: '1' } })
       sidecar.onMessage((message) => {
         if (message.type === 'secret.decrypt')
           sidecar.send({ type: 'secret.decrypt.result', requestId: message.requestId, plaintext: decrypt(message.ciphertext) })
@@ -76,7 +77,6 @@ describe('MCP 认证：auth-required', () => {
 
       // 401：auth-required（不是 failed），错误为固定文案，诊断 mcp-auth-required。
       const required = await waitServer('strict', (s) => s.status === 'auth-required')
-      const since = Date.now()
       expect(required.error).toBe('MCP server "strict" requires authentication (HTTP 401)')
       expect(required.tools).toEqual([])
       await waitServer('callonly', (s) => s.status === 'connected')
@@ -104,14 +104,17 @@ describe('MCP 认证：auth-required', () => {
       await waitServer('callonly', (s) => s.status === 'auth-required')
       const callOnlyAttempts = initializes(callOnly)
 
-      // 之后的 Run 不重试 auth-required 的 Server；auth-required 之后 10 秒内两个 Server 都没有新的连接尝试。
+      // 之后的 Run 不重试 auth-required 的 Server；拨快 10 秒（越过 1、2、4 秒退避的总长）后两个 Server 都没有新的连接尝试：
+      // 退避计时器若存在，会在拨快时同步触发，状态先变为 connecting。
       await api.post(apiPaths.sessionMessages(sessionId), { text: 'again' })
       await stream.waitFor(() => runEnds().length >= 2)
-      while (Date.now() - since < 10_000) {
-        expect([initializes(strict), initializes(callOnly)]).toEqual([1, callOnlyAttempts])
-        await new Promise((resolve) => setTimeout(resolve, 250))
-      }
-      expect((await view()).servers.find((s) => s.name === 'strict')?.status).toBe('auth-required')
+      expect([initializes(strict), initializes(callOnly)]).toEqual([1, callOnlyAttempts])
+      await advanceClock(client(sidecar, cookie), 10_000)
+      expect((await view()).servers.filter((s) => s.name === 'strict' || s.name === 'callonly').map((s) => [s.name, s.status])).toEqual([
+        ['strict', 'auth-required'],
+        ['callonly', 'auth-required'],
+      ])
+      expect([initializes(strict), initializes(callOnly)]).toEqual([1, callOnlyAttempts])
 
       // 手动重连：再试一次，仍是 auth-required。
       const reconnected = await api.post(mcpPaths.reconnect, { workspaceId: workspace.id, name: 'strict' })

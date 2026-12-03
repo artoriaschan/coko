@@ -152,8 +152,10 @@ it('forks copied attachments into the new session before the source session and 
   expect((await api.delete(apiPaths.session(sourceId))).status).toBe(200)
   await rm(join(dirs.dataDir, 'attachments', sourceId), { recursive: true, force: true })
   const retained = await api.get(apiPaths.session(forkId))
-  expect(JSON.stringify(retained.body.entries)).toContain(forkRoot)
-  expect(JSON.stringify(retained.body.entries)).not.toContain(join(dirs.dataDir, 'attachments', sourceId))
+  // 复制的消息引用分叉自己的副本；fork_origin 中来源请求的 snapshot 是已发生请求的冻结记录（docs/subsystems/tracing.md），不改写、也不进入模型上下文。
+  const messages = JSON.stringify(retained.body.entries.filter((entry: { kind: string }) => entry.kind === 'message'))
+  expect(messages).toContain(forkRoot)
+  expect(messages).not.toContain(join(dirs.dataDir, 'attachments', sourceId))
   expect(await readFile(join(forkRoot, names[0]!), 'utf8')).toBe('FORK_ATTACHMENT_BODY')
 })
 

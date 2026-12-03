@@ -1,7 +1,7 @@
 // 代码智能：真实 Sidecar（faux）与仓库内的 LSP 假服务器。四个操作的结果与假服务器记录的请求（initialize 的 rootUri、didOpen 的内容、didChange 的版本）、
 // 诊断超时、扩展名不匹配、没有服务器时不注册工具；配置合并（workspace > global > plugin、duplicate-extension）、项目文件中的 lsp 被忽略、lsp.enabled:
 // false；对手用例：file_path 越出 Workspace 询问、受保护路径与 read 相同、Read 拒绝规则对 lsp 生效、结果路径经符号链接逃出时写绝对路径且不附该行文本。
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -99,7 +99,8 @@ const records = async (file: string) =>
 
 describe('lsp：四个操作与假服务器记录的请求', { timeout: 120_000 }, () => {
   it('diagnostics / definition / references / hover 的结果；rootUri 为 Session cwd、didOpen 为磁盘内容、修改后 didChange 版本递增', async () => {
-    const root = await tempDir()
+    // Workspace 登记为真实路径（macOS 的临时目录经 /var → /private/var 符号链接），Session cwd 与 rootUri 随之；假服务器按 rootUri 下的路径回答。
+    const root = await realpath(await tempDir())
     await mkdir(join(root, 'src'))
     const a = 'const x: number = "s"\nconsole.log(名字😀value)\n'
     await writeFile(join(root, 'src/a.ts'), a)
@@ -277,7 +278,7 @@ describe('lsp：配置合并', { timeout: 120_000 }, () => {
 
 describe('lsp：对手用例（权限）', { timeout: 120_000 }, () => {
   it('Workspace 外的 file_path 询问；受保护路径与 read 相同；Read(secret/**) 拒绝对 lsp 生效；结果经符号链接逃出时写绝对路径且不附该行文本', async () => {
-    const root = await tempDir()
+    const root = await realpath(await tempDir())
     const outside = await tempDir()
     await mkdir(join(root, 'secret'))
     await mkdir(join(root, '.git'))
