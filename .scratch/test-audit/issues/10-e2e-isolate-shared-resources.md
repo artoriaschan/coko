@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** 运行 E2E 时，用户粘贴可能拿到测试数据，剪贴板里的图片或文件会丢；5 个文件把截图写到固定的 `/tmp/...png`；`update` 的打包启动不带 `--no-proxy-server`。改完后 E2E 不碰用户的剪贴板，各用例的文件路径互不冲突，所有启动都不走系统代理。这也是 11 并行的前提。
@@ -35,3 +37,6 @@
 
 **运行。** 一次运行 `vitest run --project desktop-e2e`，过滤 10 个改动文件（另匹配到 `message-footers-protocol`，共 11 个文件），含 globalSetup 打包，用时 3:11。起步 load 16.53（未达空闲，同时有其他子代理），结束 27.70。结果：10 个文件通过，`conversation-workbench-closeout` 6 例中 2 例失败：`image-only first send`（`expected '2K · 20.33%' to contain '2,080'`）与 `CW-43/44`（`sidebar: 279.9921875` vs `280`），两处失败信息与审计实测表（evidence/2026-12-03-e2e-tests.tsv 第 26、29 行）一致，失败点都在截图之前，属票 08。因此这两例里改过的 4 处截图调用（:83、:242、:255、:264）没有执行到；同文件 `CW-66/88`（:298）与其余 4 个文件的截图调用已执行。`CW-23/42/43` 本次通过（审计表中为失败）。
 
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。

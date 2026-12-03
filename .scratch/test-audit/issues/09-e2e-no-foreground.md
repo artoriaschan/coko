@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** E2E 默认以后台模式运行，Dock 全程没被占用，但审计记录到一次前台被占：approvals 第三例的应用启动 33 秒后成为前台，持续 19.5 秒。改完后后台模式的窗口不会被系统选为活动应用；每次 E2E 运行都自己检查前台与 Dock，出现违规就失败，并指出是哪个用例的进程。
@@ -67,3 +69,9 @@
 没有 "error during close"，退出码 1 只来自那 16 例。
 
 `typecheck`、`lint`、`check:docs` 通过。`format:check` 只报集成分支原有的 6 个文件（`process-timeline.css` 与 `docs/ui/*.html`）。
+
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。
+
+审查后启动宽限从 2 秒收紧到 1 秒（实测 290–390ms），两次全量都没有误报。启动瞬间以 Foreground 登记的根治（`LSUIElement`）转入票 15。

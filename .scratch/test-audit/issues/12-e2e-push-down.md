@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** enhancement
 
 **What:** E2E 有 14 个文件的断言在低层已有覆盖，E2E 只多验证了一层界面接线。改完后这些文件只保留低层证明不了的部分，其余删掉或移到所属层，E2E 的用例数和耗时随之下降，覆盖不减。
@@ -66,3 +68,8 @@ E2E 文件里各自的重启步骤没有搬进 `ui-wiring`：Electron 重启后�
 
 没有测出产品缺陷，未写 followup 笔记。
 
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。
+
+审查发现 `ui-wiring.e2e.test.ts` 注释里有一处 `.scratch` 引用，已改为直接列出 Browser 用例。markdown、workbench、conversation-search 这几个文件被整体删除，没有各自保留 E2E 接线，由 `ui-wiring` 的共享接线路径代表；它们是否需要单独的接线路径，留给维护者判断。

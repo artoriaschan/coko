@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** 单独运行这 11 个文件只需 3 秒，其中 12 例稳定失败。改完后这 11 个文件全部通过，每例失败都写明原因：期望过时，还是真实缺陷。
@@ -52,3 +54,7 @@
 - 修改后：`pnpm exec vitest run <上述 11 个文件>` 11 个文件、68 例全部通过，5.5 秒（起步 load 27.2）。
 - 只改了注释或 describe 标题的 `mode-picker.browser.test.tsx`、`headless-auto-review.test.ts`、`sidecar-auto-review.test.ts`、`sidecar-subagents-auto-review.test.ts` 没有重跑。
 - `pnpm run typecheck`、`pnpm run lint` 通过；改动的 14 个文件 `oxfmt --check` 通过。`pnpm run format:check` 全仓失败于 6 个本票未触及的文件（`process-timeline.css` 与 `docs/ui/*.html` 5 个），集成分支基线即如此，见共享笔记 `04-tool-step-outer-disclosure.md`。
+
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。

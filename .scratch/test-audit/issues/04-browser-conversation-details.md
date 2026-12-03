@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** `file-tool-details` 有 5 例、`terminal-details` 有 4 例在两次全量中都以 `STACK_TRACE_ERROR` 失败，每例不到 1 秒就结束。改完后这 9 例全部通过。
@@ -41,3 +43,7 @@
 **验证。** `vitest run --project desktop-renderer` 只跑这两个文件，连续两次都是 18/18 通过（8.1 秒、11.7 秒；起步 load 约 14.8，机器上还有其他子代理在跑，不是空闲状态）。`pnpm run typecheck`、`pnpm run lint` 通过。`pnpm run format:check` 失败，但不合格的 6 个文件（`process-timeline.css` 与 `docs/ui/*.html` 5 个）在集成分支基线上就已不合格，本票没有改动它们。
 
 **给其他票的笔记。** 共享笔记目录 `04-tool-step-outer-disclosure.md`。
+
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。

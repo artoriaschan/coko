@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** 设置页的供应商与模型表单有 22 例每次都等满 20 秒才失败；`sections`、`plugins-section` 各有 1 例稳定失败。改完后这 24 例全部通过，不再有用例等满超时，Browser Mode 的文件耗时约减少 7 分钟。
@@ -43,3 +45,7 @@
 检查：`pnpm run typecheck`、`pnpm run lint` 通过；`pnpm run format:check` 失败，但只剩与本票无关、改动前就存在的 6 个文件（`features/conversation/process-timeline.css`、`docs/ui/*.html` 5 个），本票改动的文件格式无问题。
 
 共享笔记：`notes/03-browser-app-render-pitfalls.md`（渲染整个 App 的 Browser Mode 用例里无限动画与 `window.coko` 桩不全这两个坑）。
+
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。

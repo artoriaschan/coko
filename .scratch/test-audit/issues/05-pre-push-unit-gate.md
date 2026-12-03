@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** enhancement
 
 **What:** 仓库没有 CI，红掉的测试没有任何东西能发现。改完后，`git push` 前自动运行单元层（node 环境的各项目，约 243 个文件，空闲时 2 分钟左右），有失败就阻止推送；测试约定里关于 CI 的说法与现状一致。
@@ -48,3 +50,9 @@
 
 - 合入 `claude/test-audit-implementation-59a30b`（b8b4a341，只带来 Browser Mode 与 E2E 文件改动，单元层文件未变）后 `pnpm run test:unit` 跑两次：load 17.5 起步时 `apps/server/src/adapters/pty.test.ts` › kill 向进程组发信号… 失败（60.6 秒）；load 24.4 起步时 `apps/server/src/adapters/seatbelt.test.ts:88` › workspace-write … 超时 5 秒（76.0 秒）。两例单跑均通过（pty 5/5），也不在审计失败表里，属负载下的超时，与本票钩子无关。
 - 结论：钩子本身工作正常，但在当前多代理并行的负载下单元层并非每次都绿，pre-push 会偶发拦截。建议票 06 加 `maxWorkers` 后在同负载下复测这两例；详情与数据见共享笔记 `followup-05-unit-timeouts-under-load.md`。
+
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。
+
+未满足项：空闲机器上的钩子耗时。现有最好数据：`time pnpm run test:unit` 起步 load 10.9（5 分钟均值 151，刚经历 spindump）时 40 秒，243 个文件、2726 例全部通过。这台机器常驻负载约 6–20，没能测到空闲起步，需要人工在空闲时补测。

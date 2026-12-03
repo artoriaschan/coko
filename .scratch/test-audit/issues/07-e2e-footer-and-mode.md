@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** E2E 有两类成批的失败。一类是助手消息正文后面多出页脚文字：期望 `'first reply'`，实际 `'first replyUsage unavailable16:50'`。另一类是权限模式期望 `'full-access'`、实际 `'default'`。改完后这两类用例全部通过。
@@ -54,3 +56,9 @@
 - 合入集成分支（b8b4a341，含票 10 的 harness 改动）后，重跑票里的 9 个文件：起步 load 14.85，结束 27.30。结果 3 例失败（都是上面"不属于本票"里的 `approvals` 几何和 `settings` 两例），13 例通过，1 例跳过，用时 129 秒。
 - 都没能做到空闲起步，机器上同时有其他子代理在跑。
 - `typecheck`、`lint`、`check:docs` 通过。`format:check` 报了 6 个文件（`process-timeline.css` 和 `docs/ui/*.html`），这些文件本分支都没改，集成分支上本来就有这些问题。
+
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。
+
+审查后，`rewind` 等 11 个文件里内联的正文定位都改用 harness 方法；`trace` 例外，因为轨迹页打开时对话不在可访问性树里，注释已写明原因。

@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** 07 之后剩下的 E2E 失败（审计时约 17 例，其中 7 例等满 30 秒）逐例修绿。改完后 `desktop-e2e` 全量 0 失败，这项本身约省 8 分钟。
@@ -53,3 +55,7 @@
 **逐文件验证：** 改动的文件先分批单独跑（run1：13 文件；run2–run5：失败文件逐批复跑），全部通过后再做上面的全量。`pnpm run typecheck`、`oxlint apps/desktop/e2e`、`oxfmt --check apps/desktop/e2e` 通过。
 
 共享笔记：`notes/08-e2e-stale-expectations.md`（过程内容两层收起与 `expandRunProcess`、附件与 @ 引用的区别、COKO_HOME/data 路径、realpath、菜单焦点异步、E2E 中 console 输出不显示）。
+
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。

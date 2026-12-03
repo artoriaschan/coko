@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** enhancement
 
 **What:** 集成层有一批用例靠等满真实时间来证明"某件事没有发生"，或者跑真实的退避。改完后它们改用测试时钟或可观察的状态，文件耗时合计约省 60 秒，断言的语义不变。
@@ -67,3 +69,9 @@
 **验证**：上表 6 个文件改后单独运行全部通过（改前版本也通过）；`packages/agent/src/extensions/mcp/connection.test.ts` 10 例通过；`pnpm run typecheck`、`pnpm run lint`、`pnpm run check:docs` 通过；`pnpm run format:check` 只报集成分支上已有的 6 个文件（css 与 docs/ui 的 html），本票改动的文件已格式化。
 
 合并集成分支（053007f1）后，6 个文件一起重跑 51 例通过，connection 单测 10 例通过，typecheck 与 lint 通过。
+
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。
+
+审查后，文件闸门命令提取为 `tests/integration/sidecar-harness.ts` 的 `fileGateCommand`；`systemTimer` 改名为 `systemClock`。

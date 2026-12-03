@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** 集成层有 9 例在两次全量中都失败。改完后它们在空闲机器上单独运行通过，每例写明原因。
@@ -54,3 +56,6 @@
 - `pnpm run typecheck`、`pnpm run lint` 通过；改动的 7 个文件 `oxfmt --check` 通过。`pnpm run format:check` 全仓仍失败于基线的 6 个文件（`process-timeline.css` 与 `docs/ui/*.html` 5 个），与本票无关。
 - 共享笔记：`02-integration-stale-sequences.md`（三类过时原因，供其他集成用例参照）。
 
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。

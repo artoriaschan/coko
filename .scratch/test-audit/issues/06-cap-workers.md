@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** enhancement
 
 **What:** 根配置和各项目配置都没有限制 worker 数，非 E2E 全量从 load 5.6 起步，结束时 load 约 40（8 核），比空闲起步那次多失败 20 例。改完后全量运行的 load 峰值明显下降，只在过载时才失败的用例消失或减少。
@@ -64,3 +66,9 @@ followup-05 的 pty、seatbelt 两例：改后 `pnpm run test:unit` 连跑 4 轮
 其他检查：`pnpm run typecheck`、`pnpm run lint`、`pnpm run check:docs` 通过；改动的 6 个文件 `oxfmt --check` 通过（整仓 `format:check` 在基线上就有不合格文件，见共享笔记 04）。
 
 剩下几例的细节与修法方向写在共享笔记 `followup-06-remaining-full-run-failures.md`。
+
+### 关闭（协调者，2026-12-03）
+
+已合入集成分支，验收项见上。集成分支 `claude/test-audit-implementation-59a30b`（合并审查修复后 `440d68f3`）上的最后一次全量 `pnpm run test`：起步 load 13.3，墙钟 718 秒，4451 通过、3 失败、9 跳过；E2E 65 个文件 137 通过、1 跳过、0 失败；前台 0、Dock 0；E2E 在其余项目结束 0.27 秒后才开始。剩下 3 例 renderer 偶发失败转入票 14。
+
+审查后的那次全量用 JSON reporter 实证了 E2E 在其余项目结束后才开始。`timeline-navigation`、`project-row`、`sidecar-process` 转入票 14。
