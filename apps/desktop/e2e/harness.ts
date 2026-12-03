@@ -1,8 +1,10 @@
 import { execFileSync, spawn } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron, type ElectronApplication, type Page } from 'playwright'
+import { expect, inject } from 'vitest'
 import { createFixtureDir, electronPath, placeholderSidecarEntry, processExists, readFixtureEvents } from '../tests/sidecar-fixture.ts'
 
 const desktopRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -74,6 +76,17 @@ function testEnv(extra: Record<string, string>, dir: string, eventsPath: string,
   }
 }
 
+/**
+ * 登记本次启动的应用进程与当前用例，供 global-setup 的前台与 Dock 检查指出违规的用例。
+ * 只在 desktop-e2e 项目中有登记文件（desktop-release 复用本模块的其他导出时不登记）。
+ */
+export function recordLaunch(pid: number | undefined): void {
+  const log = inject('e2eLaunchLog')
+  if (pid === undefined || log === undefined) return
+  const { testPath, currentTestName } = expect.getState()
+  appendFileSync(log, JSON.stringify({ pid, file: testPath === undefined ? undefined : relative(desktopRoot, testPath), test: currentTestName }) + '\n')
+}
+
 /** 真实 Sidecar 是 Electron 进程以 ELECTRON_RUN_AS_NODE 启动的子进程，按父进程与入口识别。 */
 function childSidecarPids(parentPid: number): number[] {
   const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' })
@@ -92,6 +105,7 @@ export async function launchApp(extra: Record<string, string> = {}, options: Lau
   const app = await _electron.launch({ executablePath: electronPath, args: launchArgs, env })
   // 应用关闭后 process() 不再可用，启动时记录。
   const electronPid = app.process().pid
+  recordLaunch(electronPid)
   const seen = new Set<number>()
   const sidecarPids = async () => {
     if (sidecar === 'placeholder') return (await readFixtureEvents(fixture.eventsPath)).filter((e) => e.event === 'spawned').map((e) => e.pid)
@@ -160,6 +174,7 @@ export async function waitFor(condition: () => boolean | Promise<boolean>, timeo
 export function launchSecondInstance(env: Record<string, string>): Promise<number | null> {
   return new Promise((resolve, reject) => {
     const child = spawn(electronPath, launchArgs, { env, stdio: 'ignore' })
+    recordLaunch(child.pid)
     const timer = setTimeout(() => {
       child.kill('SIGKILL')
       reject(new Error('Second instance did not exit'))
