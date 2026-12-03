@@ -1,0 +1,38 @@
+apps/desktop/e2e/package-smoke.e2e.test.ts
+  s_987ac589f43ee2::t_fca40537c32b37 19-20,23
+apps/desktop/e2e/global-setup.ts
+  s_987ac589f43ee2::t_fca40537c32b37 31-32,47-48
+apps/desktop/e2e/harness.ts
+  s_987ac589f43ee2::t_fca40537c32b37 3,5,94,97-109
+  s_987ac589f43ee2::t_8f3b5c64155b87 91-93
+  s_987ac589f43ee2::t_92c01885353d6b 95-96
+apps/desktop/e2e/third-party-notices.e2e.test.ts
+  s_987ac589f43ee2::t_fca40537c32b37 4-7
+docs/tech-stack/testing.md
+  s_987ac589f43ee2::t_4eb2a790e23bb3 17
+apps/desktop/e2e/goal.e2e.test.ts
+  s_987ac589f43ee2::t_17ddd2e8987d6d 5,20-21,50,53,121,130-132,138-139,141-142
+apps/desktop/vitest.e2e.config.ts
+  s_987ac589f43ee2::t_17003f012de8ff 13
+  s_987ac589f43ee2::t_92c01885353d6b 12,14
+apps/desktop/e2e/update.e2e.test.ts
+  s_987ac589f43ee2::t_fca40537c32b37 12-13,16
+apps/desktop/vitest.release.config.ts
+  s_987ac589f43ee2::t_17003f012de8ff 16-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "6335de8a1cebf14e7fe3be523f7127bc52ede0fb",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
