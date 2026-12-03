@@ -51,4 +51,6 @@
 - 红灯：9 个文件，起步 load 16.05，结束 14.85：15 例失败，1 例通过，1 例跳过，用时 349 秒。
 - 修复后：同样 9 个文件，加上换了 helper 的 `plan`、`desktop-shell`、`jobs`、`permissions`、`schedules`，起步 load 约 16–21，结束 16.02：9 例失败，32 例通过，1 例跳过，用时 233 秒。其中 `run-control` 那 2 例是用户气泡页脚，随后加了 `userBubbles` 修掉；其余 7 例见上面"不属于本票"。
 - `run-control` 单独重跑：起步 load 18.69，3 例全部通过，用时 29 秒。
+- 合入集成分支（b8b4a341，含票 10 的 harness 改动）后，重跑票里的 9 个文件：起步 load 14.85，结束 27.30。结果 3 例失败（都是上面"不属于本票"里的 `approvals` 几何和 `settings` 两例），13 例通过，1 例跳过，用时 129 秒。
 - 都没能做到空闲起步，机器上同时有其他子代理在跑。
+- `typecheck`、`lint`、`check:docs` 通过。`format:check` 报了 6 个文件（`process-timeline.css` 和 `docs/ui/*.html`），这些文件本分支都没改，集成分支上本来就有这些问题。
