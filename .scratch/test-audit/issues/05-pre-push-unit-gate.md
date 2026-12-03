@@ -43,3 +43,8 @@
 - 根因：`ready` 只表示初始内容已读完，macOS 的 `fs.watch`（FSEvents）稍后才开始投递事件；用例在 `ready` 后立即 rename 替换，事件丢失，回调永不触发。诊断时在 `ready` 后临时加 300 ms 静默，同负载 5/5 通过（未提交）。真实开发中构建远晚于监视启动，产品不受影响，属测试同步缺陷。
 - 修法（只改测试，不改产品，不用固定 sleep 作就绪）：反复替换不同内容直到第一次回调到达，以此作为监视生效信号（50 ms 只是重试间隔）；静默 150 ms 取计数基线，再验证之后两次替换各触发一次（`baseline + 2`）。
 - 验证：load 16.6–20.1 下单跑 5 次全部通过（各约 1.1 秒）；变异检查：把产品里的 `onReload()` 临时改成调用两次，用例失败 `expected 6 to be 4`，已撤销。
+
+### 合入集成分支后复跑（负载下的随机超时）
+
+- 合入 `claude/test-audit-implementation-59a30b`（b8b4a341，只带来 Browser Mode 与 E2E 文件改动，单元层文件未变）后 `pnpm run test:unit` 跑两次：load 17.5 起步时 `apps/server/src/adapters/pty.test.ts` › kill 向进程组发信号… 失败（60.6 秒）；load 24.4 起步时 `apps/server/src/adapters/seatbelt.test.ts:88` › workspace-write … 超时 5 秒（76.0 秒）。两例单跑均通过（pty 5/5），也不在审计失败表里，属负载下的超时，与本票钩子无关。
+- 结论：钩子本身工作正常，但在当前多代理并行的负载下单元层并非每次都绿，pre-push 会偶发拦截。建议票 06 加 `maxWorkers` 后在同负载下复测这两例；详情与数据见共享笔记 `followup-05-unit-timeouts-under-load.md`。
