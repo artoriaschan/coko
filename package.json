@@ -15,6 +15,7 @@
     "postinstall": "node scripts/postinstall-node-pty.mjs",
     "prepare": "husky",
     "test": "vitest run",
+    "test:unit": "vitest run --project=!integration --project=!evals --project=!desktop-e2e --project=!desktop-release --project=!desktop-renderer --project=!ui-browser",
     "typecheck": "tsc -b"
   },
   "devDependencies": {

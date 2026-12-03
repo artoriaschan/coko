@@ -42,14 +42,26 @@ describe('watchSidecarReload', () => {
   it('通知文件被原子替换时触发一次；之后的每次替换各触发一次', async () => {
     const env = await setup('1')
     await env.watcher.ready
-    const first = env.next()
-    await env.replace('2')
-    await first
-    const second = env.next()
-    await env.replace('3')
-    await second
+    // ready 只表示初始内容已读完；macOS 的 fs.watch（FSEvents）稍后才开始投递，之前的替换会丢失。
+    // 反复替换直到第一次回调到达，以它作为监视生效的信号；50 ms 只是重试间隔。
+    let version = 1
+    let live = false
+    const first = env.next().then(() => (live = true))
+    while (!live) {
+      await env.replace(String(++version))
+      await Promise.race([first, quiet(50)])
+    }
+    // 就绪前的最后几次替换可能各自再触发一次，静默后取基线。
     await quiet(150)
-    expect(env.count()).toBe(2)
+    const baseline = env.count()
+    const second = env.next()
+    await env.replace(String(++version))
+    await second
+    const third = env.next()
+    await env.replace(String(++version))
+    await third
+    await quiet(150)
+    expect(env.count()).toBe(baseline + 2)
   })
 
   it('内容未变或同目录的其他文件变化时不触发', async () => {
