@@ -1,6 +1,7 @@
 // 侧栏、设置与输入区操作的界面接线：只启动一次真实 Electron 与 Sidecar，每例从真实界面入口触发一个操作，再经 HTTP 读回 Sidecar 状态。
 // 这里只证明 renderer 经 preload / HTTP 调到了 Sidecar 的对应接口。重启后的持久化由 tests/integration/sidecar-*.test.ts 证明，
-// 菜单焦点、几何、失败态等界面细节由对应的 Browser Mode 用例证明（逐项对照见 .scratch/test-audit/issues/12-e2e-push-down.md）。
+// 菜单焦点、几何、失败态等界面细节由对应的 Browser Mode 用例证明（session-menu、session-row、archived、session-delete-dialog、
+// project-delete、storage-card、model-picker、thinking-levels、context-ring 等 *.browser.test.tsx）。
 // 各例操作不同的会话，彼此不依赖；共享一次启动是为了省掉每例 3 秒以上的应用启动。
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, processExists, stubClipboard } from './harness.ts'
+import { createProjectDraft, lastReply, launchApp, processExists, stubClipboard } from './harness.ts'
 
 it('terminal command input, continuous output, error, raw copy and real Background Job entry work through Electron', { timeout: 120_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'coko-terminal-details-'))
@@ -70,7 +70,7 @@ it('terminal command input, continuous output, error, raw copy and real Backgrou
     }),
   ).toBe('NotAllowedError')
   await writeFile(join(workspace, 'release'), '1')
-  await expect.poll(() => app.window.locator('[data-slot="assistant-message-body"]').last().textContent(), { timeout: 30_000 }).toBe('Foreground ended.')
+  await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Foreground ended.')
   expect(await output.textContent()).toContain('second output')
   expect(await output.textContent()).toContain('Command exited with code 7')
   expect(await row.getAttribute('data-status')).toBe('error')
@@ -78,7 +78,7 @@ it('terminal command input, continuous output, error, raw copy and real Backgrou
   expect(await row.locator('[aria-expanded="true"]').count()).toBe(1)
   await composer.fill('start background')
   await composer.press('Enter')
-  await expect.poll(() => app.window.locator('[data-slot="assistant-message-body"]').last().textContent(), { timeout: 30_000 }).toBe('Background started.')
+  await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Background started.')
   await app.window.locator('[data-action="send"]').waitFor()
   // This normally completed Run has its own outer and group disclosures.
   const backgroundProcess = app.window.locator('[data-slot="run-process-control"]').last()

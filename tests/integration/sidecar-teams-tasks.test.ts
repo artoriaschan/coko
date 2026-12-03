@@ -5,12 +5,12 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { apiPaths, teamPaths, type TeamSnapshot } from '@coko/protocol'
-import { tempDir } from './sidecar-harness.ts'
+import { fileGateCommand, tempDir } from './sidecar-harness.ts'
 import { bootAgents, call, of, runEnds, texts } from './sidecar-subagents-harness.ts'
 
 type Entry = { kind: string; payload: Record<string, unknown> }
 
-const gateCall = (id: string, path: string) => call('bash', id, { command: "until [ -f '" + path + "' ]; do sleep 0.02; done; echo open" })
+const gateCall = (id: string, path: string) => call('bash', id, { command: fileGateCommand(path) + '; echo open' })
 const teammate = (id: string, name: string, prompt: string) => call('agent', id, { description: name, prompt, subagent_type: 'general', name })
 
 async function results(api: Awaited<ReturnType<typeof bootAgents>>['api'], sessionId: string, toolName: string) {

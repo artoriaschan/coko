@@ -7,14 +7,14 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { agentPaths, apiPaths, teamPaths, type SessionEntry, type TeamSnapshot } from '@coko/protocol'
 import { buildTimeline } from '../../apps/desktop/src/renderer/features/conversation/timeline.ts'
-import { client, connect, exchange, fauxScript, killAndRestart, tempDir } from './sidecar-harness.ts'
+import { client, connect, exchange, fauxScript, fileGateCommand, killAndRestart, tempDir } from './sidecar-harness.ts'
 import { bootAgents, byUser, call, flat, of, runEnds, starts, texts, toolResults } from './sidecar-subagents-harness.ts'
 
 type Entry = SessionEntry & { payload: Record<string, unknown> }
 type Api = Awaited<ReturnType<typeof bootAgents>>['api']
 
 /** bash 等待闸门文件出现（测试写出它时放行）。 */
-const gate = (path: string) => call('bash', 'g-' + path.split('/').pop(), { command: "until [ -f '" + path + "' ]; do sleep 0.05; done; echo open" })
+const gate = (path: string) => call('bash', 'g-' + path.split('/').pop(), { command: fileGateCommand(path) + '; echo open' })
 const release = (path: string) => writeFile(path, 'open')
 const teammate = (id: string, name: string, prompt: string, extra: Record<string, unknown> = {}) =>
   call('agent', id, { description: name + ' work', prompt, subagent_type: 'general', name, ...extra })

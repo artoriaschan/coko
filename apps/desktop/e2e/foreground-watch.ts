@@ -73,10 +73,12 @@ const ours = (app: ListedApp) => app.bundlePath !== '' && (app.bundlePath + sep)
 
 /**
  * 启动阶段：Electron 在执行 main 脚本、调用 setActivationPolicy('accessory') 之前按 Info.plist 默认以 Foreground 登记，
- * 实测约 0.3–0.5 秒，JS 无法提前（第二实例可能在这段时间内就退出）。登记后这段时间内的 Foreground 不计违规，只在汇总中报告。
+ * JS 无法提前（第二实例可能在这段时间内就退出）。登记后这段时间内的 Foreground 不计违规，只在汇总中报告。
+ * 取 1 秒：每 50ms 读 lsappinfo 实测 4 次启动的 Foreground 持续 290–390ms（load 26–30），1 秒约为最大值的 2.5 倍，
+ * 更长的 Foreground 不再视为启动阶段。
  * ponytail: 固定宽限期，机器极慢时启动阶段可能超出；根治是让测试用的 Electron.app 带 LSUIElement，之后去掉宽限期。
  */
-const STARTUP_GRACE_MS = 2000
+const STARTUP_GRACE_MS = 1000
 
 interface WatchState {
   violations: Violation[]

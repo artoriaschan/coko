@@ -6,7 +6,18 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { API_ROUTES, apiPaths, checkpointPaths, goalPaths, jobPaths, permissionPaths, planPaths, runPaths, type SessionEntryRecord } from '@coko/protocol'
-import { client, connect, exchange, fauxScript, sidecarDirs, startSidecar, tempDir, waitApproval, type Stream } from './sidecar-harness.ts'
+import {
+  client,
+  connect,
+  exchange,
+  fauxScript,
+  sidecarDirs,
+  startSidecar,
+  tempDir,
+  waitApproval,
+  fileGateCommand as gate,
+  type Stream,
+} from './sidecar-harness.ts'
 
 type Api = ReturnType<typeof client>
 type LoggedMessage = { role: string; content?: unknown; sections?: Record<string, string | null> }
@@ -15,8 +26,7 @@ type Goal = { id: string; revision: number; phase: string; reason?: { code: stri
 const call = (name: string, id: string, args: Record<string, unknown>) => ({ type: 'toolCall', name, id, arguments: args })
 const createGoal = (criteria: string[], extra: Record<string, unknown> = {}) => call('create_goal', 'cg', { objective: 'fix the tests', criteria, ...extra })
 
-/** 受控的命令：测试创建 path 之前一直运行（代替固定 sleep：Run 或 Job 在测试完成交叠操作之后才结束）。 */
-const gate = (path: string) => `until [ -f '${path}' ]; do sleep 0.05; done`
+/** 放行 gate(path) 撑住的命令（代替固定 sleep：Run 或 Job 在测试完成交叠操作之后才结束）。 */
 const release = (path: string) => writeFile(path, '')
 
 async function boot(responses: unknown[]) {

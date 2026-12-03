@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected } from './harness.ts'
+import { createProjectDraft, lastReply, launchApp, waitConnected } from './harness.ts'
 
 it('composes Session statistics, Token usage and header through replay in zh/en, light/dark and 390px', { timeout: 120_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'coko-status-header-e2e-'))
@@ -57,7 +57,7 @@ it('composes Session statistics, Token usage and header through replay in zh/en,
   await composer.fill('STATUS-INTEGRATED read note.txt')
   await composer.press('Enter')
   await waitConnected(win)
-  await expect.poll(() => win.locator('[data-slot="assistant-message-body"]').last().textContent(), { timeout: 30_000 }).toBe('Combined status accepted.')
+  await expect.poll(() => lastReply(win), { timeout: 30_000 }).toBe('Combined status accepted.')
   const tokens = win.locator('[data-action="session-token-usage"]')
   const stats = win.locator('[data-action="session-statistics"]')
   await expect.poll(() => tokens.getAttribute('data-tokens')).toBe('250')

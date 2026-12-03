@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { API_ROUTES, apiPaths, permissionPaths, teamPaths } from '@coko/protocol'
-import { connect, exchange, fauxScript, sidecarDirs, startSidecar, tempDir } from './sidecar-harness.ts'
+import { connect, exchange, fauxScript, fileGateCommand, sidecarDirs, startSidecar, tempDir } from './sidecar-harness.ts'
 import { leaksIn, persisted, recordingClient } from './secrets-gate-harness.ts'
 
 const call = (name: string, id: string, args: Record<string, unknown>) => ({ type: 'toolCall', name, id, arguments: args })
@@ -22,7 +22,6 @@ describe('秘密不外泄总闸：Agent Teams', () => {
     const dirs = await sidecarDirs()
     const requestLog = join(root, 'requests.jsonl')
     await writeFile(requestLog, '')
-    const waitFor = (path: string) => "until [ -f '" + path + "' ]; do sleep 0.05; done"
     // 每条回复都带 match：lead 的三个 Run（LEAD-S / LEAD-MSG / LEAD-NEXT）与 mate 的两个 Run（MATE-S / MSG-S）各取自己的回复。
     // 团队状态在 Run 开始时读取，所以 mate 必须在任务创建之后以新 Run 接收消息：它的第一个 Run 等 gate（lead 的 Run 结束、任务已提交）
     // 后结束，lead 在下一个 Run 中才 send_message，消息以新 Run 送达空闲的 mate。mate 的回复等 gate2（lead 的第二个 Run 已结束），挂起到 lead 的第三个 Run。
@@ -38,11 +37,11 @@ describe('秘密不外泄总闸：Agent Teams', () => {
           content: [call('task_create', 't1', { subject: 'Rotate ' + value, description: 'Use ' + value + ' for the deploy', write_scopes: ['src'] })],
         },
         { match: 'LEAD-S', content: 'lead idle' },
-        { match: 'MATE-S', content: [call('bash', 'g', { command: waitFor(gate) })] },
+        { match: 'MATE-S', content: [call('bash', 'g', { command: fileGateCommand(gate) })] },
         { match: 'MATE-S', content: 'mate ready' },
         { match: 'LEAD-MSG', content: [call('send_message', 's1', { to: 'mate', message: 'MSG-S the key is ' + value, summary: 'key ' + value })] },
         { match: 'LEAD-MSG', content: 'lead sent' },
-        { match: 'MSG-S', content: [call('bash', 'g2', { command: waitFor(gate2) })] },
+        { match: 'MSG-S', content: [call('bash', 'g2', { command: fileGateCommand(gate2) })] },
         { match: 'MSG-S', content: [call('send_message', 'm1', { to: 'lead', message: 'REPLY-S echo ' + value })] },
         { match: 'MSG-S', content: 'mate done ' + value },
         { match: 'LEAD-NEXT', content: 'lead read the reply' },

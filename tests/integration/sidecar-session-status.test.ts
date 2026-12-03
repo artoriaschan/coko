@@ -3,12 +3,12 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { API_ROUTES, apiPaths, agentPaths, teamPaths, jobPaths, type ServerMessage, type Session } from '@coko/protocol'
-import { client, exchange, killAndRestart, tempDir } from './sidecar-harness.ts'
+import { client, exchange, fileGateCommand, killAndRestart, tempDir } from './sidecar-harness.ts'
 import { bootAgents, call } from './sidecar-subagents-harness.ts'
 
 type Status = Extract<ServerMessage, { type: 'session_status' }>
 const statuses = (messages: ServerMessage[], id: string) => messages.filter((m): m is Status => m.type === 'session_status' && m.sessionId === id)
-const gate = (path: string) => call('bash', 'gate-' + path.split('/').pop(), { command: "until [ -f '" + path + "' ]; do sleep 0.05; done" })
+const gate = (path: string) => call('bash', 'gate-' + path.split('/').pop(), { command: fileGateCommand(path) })
 const detail = async (api: Awaited<ReturnType<typeof bootAgents>>['api'], id: string) => (await api.get(apiPaths.session(id))).body
 async function waitIdle(api: Awaited<ReturnType<typeof bootAgents>>['api'], id: string, runs = 1) {
   await expect.poll(async () => (await detail(api, id)).entries.filter((e: { kind: string }) => e.kind === 'run_end').length, { timeout: 20000 }).toBe(runs)
@@ -117,7 +117,7 @@ describe('Session status broadcasts', () => {
     const root = await tempDir()
     const jobGate = join(root, 'job-gate')
     const h = await bootAgents([
-      { content: [call('bash', 'bg', { command: "until [ -f '" + jobGate + "' ]; do sleep 0.05; done", run_in_background: true })] },
+      { content: [call('bash', 'bg', { command: fileGateCommand(jobGate), run_in_background: true })] },
       { content: 'job dispatched' },
     ])
     const id = await h.open('full-access')

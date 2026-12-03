@@ -101,6 +101,7 @@ describe('Trace tab', () => {
       await composer.fill(text)
       await composer.press('Enter')
     }
+    // 不用 harness 的 lastReply：它按 role 定位 article，轨迹页打开时对话不在可访问性树中，按 role 匹配不到；这里要在轨迹页上读回复，用 CSS 定位。
     const lastReply = () => win.locator('[data-slot="assistant-message-body"]').last().textContent()
     await send('run something')
     await waitConnected(win)

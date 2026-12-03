@@ -14,7 +14,8 @@ import { createSettingsPageStore } from '../../app/settings-page-store.ts'
 import { ApiError } from '../../client/api.ts'
 import { customProvider, type fakeSettingsBackend } from '../../testing/fake-settings.ts'
 import { createFixtureChat, fixtureSessions } from '../../testing/fixture-chat.ts'
-import { settingsRegion, settled } from '../../testing/settings-page.ts'
+import { settled } from '../../testing/animations.ts'
+import { settingsRegion } from '../../testing/settings-page.ts'
 
 afterEach(async () => {
   toast.dismiss()

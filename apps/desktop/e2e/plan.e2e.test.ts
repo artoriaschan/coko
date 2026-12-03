@@ -222,9 +222,7 @@ describe('Plan Mode', () => {
       await review(app)
         .getByRole('button', { name: /(Approve and run|批准并执行)/ })
         .click()
-      await expect
-        .poll(() => app.window.locator('[data-slot="assistant-message-body"]').last().textContent(), { timeout: 30_000 })
-        .toBe('Running with accept-edits.')
+      await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Running with accept-edits.')
       await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
       expect(await read()).toEqual({ phase: 'executing', plan: 'approved', mode: 'accept-edits' })
       expect(await modeButton(app).getAttribute('data-permission-mode')).toBe('accept-edits')

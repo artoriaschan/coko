@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, lastReply, launchApp, waitConnected, type LaunchedApp } from './harness.ts'
 
 async function closeFromMenu(app: LaunchedApp) {
   await app.app.evaluate(({ Menu }) => {
@@ -30,7 +30,7 @@ it('File Close closes pages continuously, delegates to dialogs and IME, then clo
   await composer.press('Enter')
   await waitConnected(win)
   // 首个 Run 要等 Sidecar 就绪与模型往返，并行或高负载时超过 expect.poll 默认的 5 秒。
-  await expect.poll(() => win.locator('[data-slot="assistant-message-body"]').last().textContent(), { timeout: 30_000 }).toBe('Menu fixture completed.')
+  await expect.poll(() => lastReply(win), { timeout: 30_000 }).toBe('Menu fixture completed.')
   const panel = win.locator('[data-slot="app-frame-right"]')
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
   await win.keyboard.press(`${mod}+Alt+B`)
