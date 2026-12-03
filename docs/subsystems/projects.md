@@ -126,7 +126,7 @@ PUT /api/sessions/:id/project 接受 projectId（项目 ID 或 null），返回�
 
 列表 store 的普通与归档集合分开保存，当前 Session 查询同时读取两者，因此从设置打开不会因普通列表排除它而丢失 DTO。窗口内历史与重启恢复仅从普通集合选择；设置显式打开允许阅读归档。旧列表、置顶和全量改名响应不会恢复已清除的归档/置顶元数据；刷新期间恢复的会话不会被较早快照移除。
 
-验证见[Sidecar 归档用例](../../tests/integration/sidecar-archive-session.test.ts)、[设置浏览器用例](../../apps/desktop/src/renderer/features/settings/archived.browser.test.tsx)、[并发列表用例](../../apps/desktop/src/renderer/stores/chat-store-archive.test.ts)和[Electron 用例](../../apps/desktop/e2e/session-archive.e2e.test.ts)。
+验证见[Sidecar 归档用例](../../tests/integration/sidecar-archive-session.test.ts)、[设置浏览器用例](../../apps/desktop/src/renderer/features/settings/archived.browser.test.tsx)、[并发列表用例](../../apps/desktop/src/renderer/stores/chat-store-archive.test.ts)和[界面接线 Electron 用例](../../apps/desktop/e2e/ui-wiring.e2e.test.ts)。
 
 ## 列表交互与本地恢复
 
@@ -144,7 +144,7 @@ PUT /api/sessions/:id/project 接受 projectId（项目 ID 或 null），返回�
 
 - [删除项目 Sidecar 用例](../../tests/integration/sidecar-delete-project.test.ts)：根 Run 与后台子代理停止后才删除、未改动 isolation worktree 与父子记录跨重启保留、模型取消延迟导致的超时失败与重试、归属准入竞态、真实 Job 在删除后继续写入、Schedule 继续触发、主要 Workspace 上的项目记忆与批准保留。
 - [删除项目浏览器用例](../../apps/desktop/src/renderer/features/sidebar/project-delete.browser.test.tsx)：指定文案与480×208几何、取消/关闭/Escape、焦点返回、待提交锁定、稳定目标、明暗主题和390px窗口、错误重试、当前会话与草稿附件保留。
-- [删除项目 Electron 用例](../../apps/desktop/e2e/project-delete.e2e.test.ts)：真实应用中删除项目、当前记录保留并回到“对话”、原身份跨重启继续发送与源文件保留。决定见 [ADR 0022](../adr/0022-project-removal-preserves-sessions.md)。
+- [界面接线 Electron 用例](../../apps/desktop/e2e/ui-wiring.e2e.test.ts)：真实应用中从项目菜单删除项目，项目移除、原会话移出项目；删除后重启继续发送由删除项目 Sidecar 用例验证。决定见 [ADR 0022](../adr/0022-project-removal-preserves-sessions.md)。
 
 - [主要目录位置迁移](../../packages/session/src/sqlite/migrate-v11.test.ts)：v10 升级、旧数据默认位置、重启读回与备份。
 - [项目编辑 Sidecar 用例](../../tests/integration/sidecar-edit-project.test.ts)：编辑及主要目录冲突、原会话 Workspace 固定、置顶时间、归档与置顶计数、非法输入及重启读回。
@@ -161,10 +161,9 @@ PUT /api/sessions/:id/project 接受 projectId（项目 ID 或 null），返回�
 - [列表 Electron 用例](../../apps/desktop/e2e/sidebar-lists.e2e.test.ts)：真实重启后恢复顺序、展开、排序与上次会话，以及目标已删除或归档时的新对话回退。
 - [置顶 Sidecar 用例](../../tests/integration/sidecar-session-pinning.test.ts)：置顶、取消与重启读回，项目归属和最后记录时间不变。
 - [会话行浏览器用例](../../apps/desktop/src/renderer/features/sidebar/session-row.browser.test.tsx)：浮层几何、滚动渐隐、固定操作、焦点、失败和窄窗口；[应用用例](../../apps/desktop/src/renderer/app/app.browser.test.tsx) 验证置顶不重建当前对话或草稿。
-- [置顶 Electron 用例](../../apps/desktop/e2e/session-pinning.e2e.test.ts)：置顶项目会话后重启，详情保留归属，取消置顶回到原项目。
+- [界面接线 Electron 用例](../../apps/desktop/e2e/ui-wiring.e2e.test.ts)：真实应用中置顶与取消置顶、右键重命名、归档与恢复、删除对话都写入 Sidecar；重启读回由各自的 Sidecar 用例验证。
 - [重命名 Sidecar 用例](../../tests/integration/sidecar-session-rename.test.ts)：标题修剪、重复、200 字符边界、非法请求、时间戳不变与重启读回。
 - [菜单浏览器用例](../../apps/desktop/src/renderer/features/sidebar/session-menu.browser.test.tsx)：整行与鼠标定位、窗口避让、图标对齐、全选、提交、取消、空白与失败重试。
-- [重命名 Electron 用例](../../apps/desktop/e2e/session-rename.e2e.test.ts)：真实右键菜单改名，重启后列表与项目详情卡片保持新标题。
 - [移动 Sidecar 用例](../../tests/integration/sidecar-session-move.test.ts)：归属移动与移出、非法目标、固定时间戳、worktree 绑定和重启读回。
 - [移动浏览器用例](../../apps/desktop/src/renderer/features/sidebar/session-move.browser.test.tsx)：叠加几何与逐层焦点、搜索、同名区分、四种归属与置顶组合、创建与已有项目完成动作及失败保护。
 - [移动 Electron 用例](../../apps/desktop/e2e/session-move.e2e.test.ts)：从独立会话选择文件夹创建项目并移入，重启后身份和专属工作目录不变。
@@ -182,6 +181,6 @@ PUT /api/sessions/:id/project 接受 projectId（项目 ID 或 null），返回�
 
 有进行中的 Run、子代理或运行中的 Job 时，以 409 `session-busy` 拒绝，details 为 `{ reasons, sessions }`：reasons 区分 `run`、`agent`、`job`（共享类型还为归档等操作保留 `schedule`），sessions 给出涉及的会话 id 和标题。仅启用的定时任务不阻止删除。旧回退接口的同名错误仍可没有这些 details。
 
-[SessionService](../../apps/server/src/application/sessions.ts) 在检查前登记删除屏障，排斥新 Run 和子会话创建；异步输入准备、Run 准入及 Run 结束后的领域回调也计入忙碌。删除前等待定时投递和已结束 Job 的尾部写入，成功后释放运行时、权限、Job、子代理通知与定时监听缓存。失败释放屏障，以便重试。契约还包括[空目录、保留路径与私有文件 Sidecar 测试](../../tests/integration/sidecar-session-cleanup.test.ts)、[保留路径 Browser Mode](../../apps/desktop/src/renderer/features/sidebar/session-delete-dialog.browser.test.tsx)。原有并发与重启契约见 [Sidecar 集成测试](../../tests/integration/sidecar-delete-session.test.ts)、[并发边界测试](../../apps/server/src/application/session-delete.test.ts)、[浏览器菜单测试](../../apps/desktop/src/renderer/features/sidebar/session-menu.browser.test.tsx) 与 [Electron 重启测试](../../apps/desktop/e2e/session-delete.e2e.test.ts)。
+[SessionService](../../apps/server/src/application/sessions.ts) 在检查前登记删除屏障，排斥新 Run 和子会话创建；异步输入准备、Run 准入及 Run 结束后的领域回调也计入忙碌。删除前等待定时投递和已结束 Job 的尾部写入，成功后释放运行时、权限、Job、子代理通知与定时监听缓存。失败释放屏障，以便重试。契约还包括[空目录、保留路径与私有文件 Sidecar 测试](../../tests/integration/sidecar-session-cleanup.test.ts)、[保留路径 Browser Mode](../../apps/desktop/src/renderer/features/sidebar/session-delete-dialog.browser.test.tsx)。原有并发与重启契约见 [Sidecar 集成测试](../../tests/integration/sidecar-delete-session.test.ts)、[并发边界测试](../../apps/server/src/application/session-delete.test.ts)、[浏览器菜单测试](../../apps/desktop/src/renderer/features/sidebar/session-menu.browser.test.tsx) 与 [界面接线 Electron 用例](../../apps/desktop/e2e/ui-wiring.e2e.test.ts)。
 
 [跨功能 Electron 验证](../../apps/desktop/e2e/conversation-workbench-closeout.e2e.test.ts) 从创建项目后的首次发送读回项目身份、主要 Workspace 与标题，并验证独立、项目、置顶和搜索来源使用同一套最终五项会话菜单。

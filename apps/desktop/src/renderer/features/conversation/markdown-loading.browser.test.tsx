@@ -23,13 +23,19 @@ const entries = (sessionId: string): SessionEntryRecord[] => [
 ]
 
 it('actual App: initial history and switched sessions show formatted Markdown in their first committed body', async () => {
-  const firstBodies: boolean[] = []
+  // 每条正文首次提交时记录：已格式化，且标题字号大于段落（样式已生效）。
+  const firstBodies: { formatted: boolean; styled: boolean }[] = []
   const seen = new WeakSet<Element>()
   const observer = new MutationObserver(() => {
     for (const body of document.querySelectorAll('[data-slot="assistant-message-body"]')) {
       if (seen.has(body) || !body.textContent) continue
       seen.add(body)
-      firstBodies.push(body.querySelector('.coko-markdown h2') !== null)
+      const heading = body.querySelector('h2')
+      const paragraph = body.querySelector('p')
+      firstBodies.push({
+        formatted: body.querySelector('.coko-markdown h2') !== null,
+        styled: heading !== null && paragraph !== null && parseFloat(getComputedStyle(heading).fontSize) > parseFloat(getComputedStyle(paragraph).fontSize),
+      })
     }
   })
   observer.observe(document.body, { childList: true, subtree: true })
@@ -51,12 +57,12 @@ it('actual App: initial history and switched sessions show formatted Markdown in
     </div>,
   )
   await expect.poll(() => document.querySelector('.conversation-markdown h2')?.textContent).toBe('Ready on first display')
-  expect(firstBodies).toEqual([true])
-  const heading = document.querySelector<HTMLElement>('.conversation-markdown h2')!
-  const paragraph = document.querySelector<HTMLElement>('.conversation-markdown p')!
-  expect(parseFloat(getComputedStyle(heading).fontSize)).toBeGreaterThan(parseFloat(getComputedStyle(paragraph).fontSize))
+  expect(firstBodies).toEqual([{ formatted: true, styled: true }])
   fixture.chat.getState().openSession('s-2')
   await expect.poll(() => fixture.chat.getState().conversations['s-2']?.status).toBe('ready')
   await expect.poll(() => firstBodies.length).toBe(2)
-  expect(firstBodies).toEqual([true, true])
+  expect(firstBodies).toEqual([
+    { formatted: true, styled: true },
+    { formatted: true, styled: true },
+  ])
 })

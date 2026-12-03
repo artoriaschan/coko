@@ -71,8 +71,8 @@ Pencil只读打开仓库`docs/ui/双栏布局.pen`，读取/查看`Y5Oqw`、`B1e
 | B-branches | [apps/desktop/src/renderer/features/conversation/branches.browser.test.tsx](../../../apps/desktop/src/renderer/features/conversation/branches.browser.test.tsx) |
 | E-closeout | [apps/desktop/e2e/conversation-workbench-closeout.e2e.test.ts](../../../apps/desktop/e2e/conversation-workbench-closeout.e2e.test.ts) |
 | E-plan | [apps/desktop/e2e/plan.e2e.test.ts](../../../apps/desktop/e2e/plan.e2e.test.ts) |
-| E-context | [apps/desktop/e2e/context.e2e.test.ts](../../../apps/desktop/e2e/context.e2e.test.ts) |
-| E-workbench | [apps/desktop/e2e/workbench.e2e.test.ts](../../../apps/desktop/e2e/workbench.e2e.test.ts) |
+| E-context | `apps/desktop/e2e/context.e2e.test.ts`（test-audit 票 12 已删除） |
+| E-workbench | `apps/desktop/e2e/workbench.e2e.test.ts`（test-audit 票 12 已删除） |
 | S-projects | [tests/integration/sidecar-projects.test.ts](../../../tests/integration/sidecar-projects.test.ts) |
 | S-create | [tests/integration/sidecar-create-project.test.ts](../../../tests/integration/sidecar-create-project.test.ts) |
 | S-edit | [tests/integration/sidecar-edit-project.test.ts](../../../tests/integration/sidecar-edit-project.test.ts) |

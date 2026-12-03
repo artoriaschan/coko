@@ -210,7 +210,7 @@ Status: ready-for-agent
    - 重启应用后恢复 tab；设置中的开发者开关在重启后仍然生效。
    - 用真实 Sidecar 运行一个 faux Run：生成过程中出现增量子行，Run 分组正确，能定位到时间线。
    
-   写法照 [Trace E2E](../../apps/desktop/e2e/trace.e2e.test.ts)，以及带重启步骤的 [对话 E2E](../../apps/desktop/e2e/chat.e2e.test.ts) 与[删除项目 E2E](../../apps/desktop/e2e/project-delete.e2e.test.ts)。
+   写法照 [Trace E2E](../../apps/desktop/e2e/trace.e2e.test.ts)，以及带重启步骤的 [对话 E2E](../../apps/desktop/e2e/chat.e2e.test.ts)。
 3. **agent-browser 静默检查。** 检查 tab 条的实际几何、全屏时与红绿灯和拖拽区的关系、真实悬停，以及明暗主题。按项目约定在 Electron 中静默调试，交付时说明哪些交互在这里验证过，哪些只有浏览器测试覆盖。
 4. **纯函数单测（补充）。** 移植 DeepSeek Harness 的表格模型、布局、筛选与摘要单测；另外测试 Coko 自己的规则：Run 分组、增量转交给条目、localStorage 读回校验和列宽算法。单测不能代替前三类入口测试。
 

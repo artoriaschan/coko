@@ -698,11 +698,15 @@ describe('内容区历史与草稿', () => {
     const editor = page.getByRole('textbox', { name: 'Give Coko a task' })
     await editor.fill('a draft kept across pages')
     await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Plugins', exact: true }).click()
+    const listBefore = [...document.querySelectorAll('[data-session-id]')].map((row) => row.getAttribute('data-session-id'))
+    expect(listBefore.length).toBeGreaterThan(0)
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await expect.element(settingsRegion()).toBeVisible()
     await userEvent.keyboard('{Escape}')
     await expect.element(settingsRegion()).not.toBeInTheDocument()
     await expect.element(page.getByRole('heading', { name: 'Plugins', exact: true })).toBeVisible()
+    // 设置返回不重建侧栏列表（原 workbench.e2e 的断言）。
+    expect([...document.querySelectorAll('[data-session-id]')].map((row) => row.getAttribute('data-session-id'))).toEqual(listBefore)
     await back.click()
     await expect.element(editor).toHaveTextContent('a draft kept across pages')
     // 模拟协议列表刷新：被移除的会话不应再成为前进、后退的目标。
