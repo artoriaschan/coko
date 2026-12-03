@@ -1,4 +1,4 @@
-// 无界面运行中的自动审查（ADR 0029、ADR 0019，票 09）：--permission-mode auto-review 时，Reviewer 放行的调用执行（by reviewer）；转交与审查
+// 无界面运行中的自动审查（ADR 0029、ADR 0019）：--permission-mode auto-review 时，Reviewer 放行的调用执行（by reviewer）；转交与审查
 // 失败的调用没有审批者，立即以 by headless 拒绝（请求带 review），模型看到 HEADLESS_DENIED_TEXT，Run 继续；--on-approval fail 以 3 退出。
 // 回答顺序为 PermissionRequest Hook → Reviewer → headless 拒绝；硬边界上的询问不送审。faux 以 match: 'COKO_PERMISSION_REVIEW' 应答审查请求，
 // 请求明细日志（requestDetailsLog）用于识别审查请求并读出其输入。全部六种失败代码经 gate 的同一分支，逐一断言见 gate-unattended.test.ts。

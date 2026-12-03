@@ -28,8 +28,8 @@ describe('M3 预先声明的条目与进度', () => {
     const entries = records.filter((r) => Value.Check(SessionEntry, r)) as SessionEntry[]
     expect(entries.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5])
     const conversation: Conversation = { status: 'ready', entries, lastSeq: 5, running: false, live: null }
-    // compaction 显示为分隔条。
-    expect(buildTimeline(conversation).map((i) => i.kind)).toEqual(['user', 'compaction'])
+    // compaction 显示为分隔条；Run 结束处有底栏位置（run-usage），见 workbench 消息底栏。
+    expect(buildTimeline(conversation).map((i) => i.kind)).toEqual(['user', 'compaction', 'run-usage'])
   })
 
   it('context_usage 与 compaction_* 进度不改变临时显示状态', () => {

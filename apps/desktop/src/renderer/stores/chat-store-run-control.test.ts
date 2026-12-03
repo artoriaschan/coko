@@ -140,7 +140,8 @@ describe('chat store：运行控制', () => {
     h.send('run_end', { status: 'paused' })
     expect(h.conversation()).toMatchObject({ running: false, pausing: false })
     expect(h.activity()).toBe('paused')
-    expect(h.timeline().at(-1)).toMatchObject({ kind: 'paused' })
+    // 暂停状态之后是该 Run 的底栏位置。
+    expect(h.timeline().slice(-2)).toMatchObject([{ kind: 'paused' }, { kind: 'run-usage' }])
 
     expect(await h.store.getState().continueRun()).toBe(true)
     expect(h.api.continueRun).toHaveBeenCalledWith('s1')
