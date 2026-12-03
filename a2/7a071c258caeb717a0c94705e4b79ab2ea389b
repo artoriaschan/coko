@@ -1,0 +1,32 @@
+apps/desktop/vitest.browser.config.ts
+  s_987ac589f43ee2::t_5f38e96e1eba92 36,39-40
+vitest.config.ts
+  s_987ac589f43ee2::t_7de45508551b55 10
+  s_987ac589f43ee2::t_afa6ff95005ce1 11-12
+docs/tech-stack/testing.md
+  s_987ac589f43ee2::t_d6eb7a16b08fa7 17-18
+.scratch/test-audit/issues/06-cap-workers.md
+  s_987ac589f43ee2::t_9a6626cc319579 17-19,22-66
+packages/ui/vitest.browser.config.ts
+  s_987ac589f43ee2::t_5f38e96e1eba92 27,30-31
+apps/desktop/vitest.e2e.config.ts
+  s_987ac589f43ee2::t_f8ad9755762247 14-15
+apps/desktop/vitest.release.config.ts
+  s_987ac589f43ee2::t_3f6589dcb78702 16-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "a27a071c258caeb717a0c94705e4b79ab2ea389b",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
