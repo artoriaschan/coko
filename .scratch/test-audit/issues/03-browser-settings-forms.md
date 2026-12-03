@@ -42,4 +42,4 @@
 
 检查：`pnpm run typecheck`、`pnpm run lint` 通过；`pnpm run format:check` 失败，但只剩与本票无关、改动前就存在的 6 个文件（`features/conversation/process-timeline.css`、`docs/ui/*.html` 5 个），本票改动的文件格式无问题。
 
-共享笔记：`notes/03-browser-app-render-pitfalls.md`（04 票的 "actual App" 用例挂载即失败，可能同样是 `onMenuClose` 桩缺失）。
+共享笔记：`notes/03-browser-app-render-pitfalls.md`（渲染整个 App 的 Browser Mode 用例里无限动画与 `window.coko` 桩不全这两个坑）。
