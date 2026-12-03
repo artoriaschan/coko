@@ -314,7 +314,7 @@ it('启用开关发 PATCH；更新后 digest 变化回到待批准并提示；�
 it('安装：从文件夹（目录选择）安装后打开批准对话框；git 地址与 ref；清单无效时行内显示诊断；不合规的错误体显示通用提示与技术详情', async () => {
   let reply: Response | PluginInfo = sample()
   const state = fakePlugins([], { install: () => reply })
-  vi.stubGlobal('coko', { pickDirectory: async () => '/Users/me/plugins/sample' })
+  vi.stubGlobal('coko', { onMenuClose: () => () => {}, pickDirectory: async () => '/Users/me/plugins/sample' })
   const { screen, region } = await open()
   await expect.poll(() => document.querySelector('[data-plugins-empty]')).not.toBeNull()
 
