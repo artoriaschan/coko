@@ -103,7 +103,10 @@ describe('Agent Teams：重启', { timeout: 180_000 }, () => {
     await expect.poll(async () => JSON.stringify(await entriesOf(api, ids.idler!)), { timeout: 30_000 }).toContain('IDLER-BACK')
     const idler = await entriesOf(api, ids.idler!)
     expect(idler.filter((e) => e.kind === 'run_start').map((e) => e.payload.trigger)).toEqual(['subagent', 'subagent'])
-    expect(userTexts(idler).at(-1)).toMatch(/^<team-message from="lead" [^>]*>[\s\S]*AFTER-RESTART idler/)
+    // 成员状态变化后团队 State Update 排在团队消息之前，值不变时不发送（docs/subsystems/teams.md「团队 State Update」）。
+    expect(userTexts(idler).at(-1)).toMatch(
+      /^(?:<state_update name="team">[\s\S]*?<\/state_update>)?<team-message from="lead" [^>]*>[\s\S]*AFTER-RESTART idler/,
+    )
     expect(userTexts(idler).join('\n')).not.toContain('QUEUED-BEFORE-KILL')
     expect((await statuses(api, lead)).busy1).toBe('idle')
     expect((await entriesOf(api, lead)).filter((e) => e.kind === 'agent_end' && e.payload.agentId === ids.busy1).map((e) => e.payload.status)).toEqual([
@@ -116,7 +119,9 @@ describe('Agent Teams：重启', { timeout: 180_000 }, () => {
     await stream.waitFor(() => leadRuns() >= 3, 60_000)
     expect(sends().at(-1)).toEqual({ isError: false, text: expect.stringMatching(/^Sent to busy1/) })
     await expect.poll(async () => JSON.stringify(await entriesOf(api, ids.busy1!)), { timeout: 30_000 }).toContain('BUSY1-BACK')
-    expect(userTexts(await entriesOf(api, ids.busy1!)).at(-1)).toMatch(/^<team-message from="lead" [^>]*>[\s\S]*AFTER-CONFIRM busy1/)
+    expect(userTexts(await entriesOf(api, ids.busy1!)).at(-1)).toMatch(
+      /^(?:<state_update name="team">[\s\S]*?<\/state_update>)?<team-message from="lead" [^>]*>[\s\S]*AFTER-CONFIRM busy1/,
+    )
     await stream.close()
   })
 })
