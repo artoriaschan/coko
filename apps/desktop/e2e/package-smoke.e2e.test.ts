@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { chromium, type Browser, type Page } from 'playwright'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { BACKGROUND_ENV, NO_SYSTEM_PROXY, processExists, waitFor } from './harness.ts'
+import { BACKGROUND_ENV, NO_SYSTEM_PROXY, processExists, recordLaunch, waitFor } from './harness.ts'
 import { readLogRecords, TOKEN_SHAPED } from './logs.ts'
 
 const desktopRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -58,6 +58,7 @@ async function launchPackaged(env: Record<string, string>): Promise<Packaged> {
     env: { ...base, ...BACKGROUND_ENV, ...visible, ...env },
     stdio: ['ignore', 'ignore', 'pipe'],
   })
+  recordLaunch(child.pid)
   const exited = new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)))
   onTestFinished(async () => {
     const pid = child.pid
