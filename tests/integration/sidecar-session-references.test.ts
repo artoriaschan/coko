@@ -45,6 +45,9 @@ async function boot(responses: unknown[], options: { script?: Record<string, unk
   return { ...env, session, send, lastUser }
 }
 
+/** 受控的命令：测试创建 path 之前一直运行（代替固定 sleep：被引用的 Run 在测试的交叠操作完成之后才结束）。 */
+const gate = (path: string) => `until [ -f '${path}' ]; do sleep 0.05; done`
+const release = (path: string) => writeFile(path, '')
 const block = (id: string, title: string, body: string) => `<session_reference id="${id}" title="${title}">\n${body}\n</session_reference>`
 
 describe('Session Reference 展开', () => {
@@ -352,13 +355,14 @@ describe('文件引用与会话引用共用额度', () => {
 describe('其余展开入口', () => {
   it('首次发送按新建 Session 所属的 Project 判定范围，标题中显示被引用会话的标题；Run 进行中的追加指令同样展开', { timeout: 60_000 }, async () => {
     const chats = join(await tempDir(), 'chats')
+    const b1 = join(await tempDir(), 'b1')
     const { api, stream, subscribe, session, send, lastUser, requests } = await boot(
       [
         { match: 'COKO_SESSION_TITLE', content: '生成的标题' },
         { content: 'A-REPLY' },
         { content: 'seen' },
         { content: 'seen' },
-        { content: [call('bash', 'b1', { command: 'sleep 2 && echo slept' })] },
+        { content: [call('bash', 'b1', { command: `${gate(b1)} && echo slept` })] },
         { content: 'adjusted' },
       ],
       { env: { COKO_CHATS_ROOT: chats } },
@@ -396,6 +400,7 @@ describe('其余展开入口', () => {
     await api.post(apiPaths.sessionMessages(b), { text: 'run it' })
     await stream.waitFor((m) => m.type === 'progress' && m.sessionId === b && m.event.type === 'tool_start')
     expect((await api.post(runPaths.sessionSteer(b), { text: `补充 @session:${a}` })).status).toBe(204)
+    await release(b1)
     await stream.waitFor(() => runEnds(stream, b).length >= 1)
     expect(lastUser(b)).toEqual([`补充 @session:${a}`, aBlock])
     const sent = (await requests())
@@ -430,9 +435,10 @@ describe('其余展开入口', () => {
   })
 
   it('被引用会话正在运行：提交不等待，块中只有已提交的条目', { timeout: 60_000 }, async () => {
+    const b1 = join(await tempDir(), 'b1')
     const { api, stream, session, send, lastUser, submit } = await boot([
       { match: 'REF-MARK', content: 'seen' },
-      { match: 'RUN-IT', content: [{ type: 'text', text: 'RUNNING-TEXT' }, call('bash', 'b1', { command: 'sleep 3 && echo slept' })] },
+      { match: 'RUN-IT', content: [{ type: 'text', text: 'RUNNING-TEXT' }, call('bash', 'b1', { command: `${gate(b1)} && echo slept` })] },
       { match: 'RUN-IT', content: 'AFTER-TOOL' },
     ])
     const a = await session('运行中')
@@ -446,6 +452,7 @@ describe('其余展开入口', () => {
     // b 的 Run 已结束，a 仍在运行：没有等待 a。
     expect(runEnds(stream, a)).toEqual([])
     expect(lastUser(b)).toEqual([text, block(a, '运行中', '[User]: RUN-IT\n\n[Assistant]: RUNNING-TEXT')])
+    await release(b1)
     await stream.waitFor(() => runEnds(stream, a).length >= 1)
     expect(JSON.stringify(stream.entries(a))).toContain('AFTER-TOOL')
   })

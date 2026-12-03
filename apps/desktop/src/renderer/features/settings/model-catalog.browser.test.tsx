@@ -13,7 +13,7 @@ import { createPreferences } from '../../app/preferences.ts'
 import { createSettingsPageStore } from '../../app/settings-page-store.ts'
 import { catalogModel, customProvider, type fakeSettingsBackend } from '../../testing/fake-settings.ts'
 import { createFixtureChat } from '../../testing/fixture-chat.ts'
-import { settingsRegion } from '../../testing/settings-page.ts'
+import { settingsRegion, settled } from '../../testing/settings-page.ts'
 
 afterEach(async () => {
   toast.dismiss()
@@ -26,7 +26,6 @@ afterEach(async () => {
 type Backend = ReturnType<typeof fakeSettingsBackend>
 
 /** 等页面上的动画（弹窗缩放、Tooltip 淡入）结束。 */
-const settled = () => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)))
 
 /** 渲染应用并打开设置的模型服务分区；seed 在读取设置前预置 Provider。 */
 async function openModels(locale: Locale, seed: (backend: Backend) => void = () => {}) {

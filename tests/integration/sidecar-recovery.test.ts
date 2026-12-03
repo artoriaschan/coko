@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { DATE_TEST_ENV } from './date-state-fixture.ts'
 import { API_ROUTES, apiPaths, permissionPaths, runPaths, type SessionEntryRecord } from '@coko/protocol'
+import { SQLITE_SCHEMA_VERSION } from '@coko/session/sqlite'
 import { V1_PROVIDER, writeV1Database } from '../fixtures/v1-database.ts'
 import { client, connect, exchange, fauxScript, isRunEnd, sidecarDirs, startSidecar, tempDir, waitApproval, type SidecarDirs } from './sidecar-harness.ts'
 
@@ -215,7 +216,7 @@ describe('启动恢复与结果确认', () => {
     expect(await sidecarLog(dirs)).not.toContain('interrupted run recovered')
   })
 
-  it('迁移：用 v1 库启动 Sidecar → 当前版本（11）、生成 .backup-v1-*；旧 Provider、Credential 与默认模型被清除，Session 模型为空并标为被清空，条目可读', async () => {
+  it('迁移：用 v1 库启动 Sidecar → 当前版本、生成 .backup-v1-*；旧 Provider、Credential 与默认模型被清除，Session 模型为空并标为被清空，条目可读', async () => {
     const root = await tempDir()
     const dirs = await sidecarDirs()
     const db = join(dirs.dataDir, 'coko.db')
@@ -250,8 +251,8 @@ describe('启动恢复与结果确认', () => {
         raw.close()
       }
     }
-    // 当前版本 11（v10：projects；v11：primary_folder_index）。
-    expect(version(db)).toBe(11)
+    // 迁移到程序支持的当前版本（每次追加迁移都会变化，不写字面量）。
+    expect(version(db)).toBe(SQLITE_SCHEMA_VERSION)
     expect(version(join(dirs.dataDir, backups[0]!))).toBe(1)
     // 备份保留旧 Provider。
     const backup = new DatabaseSync(join(dirs.dataDir, backups[0]!), { readOnly: true })

@@ -40,6 +40,7 @@ import {
 import { getLogger } from '@coko/logging'
 import { MCP_SERVERS_SETTING, mcpApprovalsSettingKey, PROJECT_MCP_PATH, type McpServerStatus } from '@coko/protocol'
 import type { SessionStore } from '@coko/session'
+import type { ClockPort } from '../../adapters/clock.ts'
 import { AppError } from '../errors.ts'
 import type { SecretService } from '../secrets.ts'
 import type { ContextContribution, ContextContributionOptions, ContextScope, RuleTool, SourcedCommand } from './types.ts'
@@ -58,6 +59,8 @@ export interface McpManagerOptions {
   /** 测试覆盖（缺省 30 秒、1/2/4 秒）。 */
   connectTimeoutMs?: number
   reconnectDelaysMs?: readonly number[]
+  /** 退避重连的时钟（Sidecar 的 ClockPort）；缺省为系统时钟。 */
+  clock?: ClockPort
   clientInfo?: { name: string; version: string }
   /** 读取项目 .mcp.json（测试计数）；缺省 node:fs。 */
   readFile?: (path: string) => Promise<string>
@@ -257,6 +260,7 @@ export class McpManager {
       root: cwd,
       ...(this.#options.connectTimeoutMs ? { connectTimeoutMs: this.#options.connectTimeoutMs } : {}),
       ...(this.#options.reconnectDelaysMs ? { reconnectDelaysMs: this.#options.reconnectDelaysMs } : {}),
+      ...(this.#options.clock ? { clock: this.#options.clock } : {}),
       ...(this.#options.clientInfo ? { clientInfo: this.#options.clientInfo } : {}),
       redact: (text) => secrets.redact(text),
       createTransport: async ({ authProvider }) => {

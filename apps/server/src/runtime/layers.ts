@@ -316,6 +316,10 @@ const AssemblyLive = Layer.effect(
       source: control.mode === 'ipc' ? createIpcSecretSource({ control, secrets: store.secrets }) : createEnvSecretSource(env),
       ...(control.mode === 'ipc' ? { control } : {}),
     })
+    // 时钟：测试构建且未 --packaged、开启 COKO_TEST_CLOCK 时为可控时钟（起点可由 COKO_TEST_CLOCK_START 给出）；MCP 退避重连与定时任务等共用。
+    const testClock: TestClock | undefined = sidecar.testClock && !sidecar.packaged ? createTestClock(sidecar.testClockStart ?? Date.now()) : undefined
+    if (testClock) getLogger(['runtime']).warn('test clock enabled', { now: testClock.now() })
+    const clock: ClockPort = testClock ?? systemClock()
     // ── mcp ──
     const mcp = new McpManager({
       store,
@@ -334,6 +338,7 @@ const AssemblyLive = Layer.effect(
           onProcess: ({ pid, command }) => processes.track({ pid, ...(process.platform === 'win32' ? {} : { pgid: pid }), kind: 'mcp', command }),
         }),
       ...(sidecar.appVersion ? { clientInfo: { name: 'coko', version: sidecar.appVersion } } : {}),
+      clock,
     })
     // ── end mcp ──
 
@@ -361,10 +366,6 @@ const AssemblyLive = Layer.effect(
     const runs = lateSessionRuns()
     const jobs = new JobService({ store, hub, runs: runs.jobs, logDir: join(sidecar.dataDir, 'jobs'), track: processes.track })
     const goals = new GoalService({ store, hub, jobs, runs: runs.goals })
-    // 时钟：测试构建且未 --packaged、开启 COKO_TEST_CLOCK 时为可控时钟（起点可由 COKO_TEST_CLOCK_START 给出）。
-    const testClock: TestClock | undefined = sidecar.testClock && !sidecar.packaged ? createTestClock(sidecar.testClockStart ?? Date.now()) : undefined
-    if (testClock) getLogger(['runtime']).warn('test clock enabled', { now: testClock.now() })
-    const clock: ClockPort = testClock ?? systemClock()
     const notifications = new NotificationService({
       store,
       ...(control.mode === 'ipc' ? { send: (message: Parameters<ControlChannel['send']>[0]) => void control.send(message).catch(() => undefined) } : {}),

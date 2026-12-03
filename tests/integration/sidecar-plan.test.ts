@@ -13,6 +13,7 @@ import {
   API_ROUTES,
   apiPaths,
   checkpointPaths,
+  goalPaths,
   permissionPaths,
   planPaths,
   runPaths,
@@ -306,9 +307,11 @@ describe('Plan Mode', { timeout: 120_000 }, () => {
     expect(updates()).toHaveLength(1)
     logged = await h.requests()
     expect(planBlock(logged.at(-1)!)).toBeUndefined()
-    // 有执行中的 Plan、没有 Goal：Run 结束后宿主不发起新的 Run。
-    await new Promise((resolve) => setTimeout(resolve, 1_500))
+    // 有执行中的 Plan、没有 Goal：Run 结束后宿主不发起新的 Run。推进的判定在 run_end 之后、Goal 的同一把锁内；经 Goal 的动作接口排在它之后
+    // （没有 Goal 时 404），再看 Run 数与 Session 空闲。
+    expect((await h.api.post(goalPaths.sessionGoal(h.sessionId), { action: 'pause', revision: 1 })).status).toBe(404)
     expect(h.entries().filter((e) => e.kind === 'run_start')).toHaveLength(3)
+    expect((await h.api.get(apiPaths.session(h.sessionId))).body.session).toMatchObject({ running: false })
     // 从执行中的 Session 分叉（边界在最后一条用户消息）：新 Session 没有计划阶段与活动的 Plan，源仍在执行中。
     const forkTarget = h
       .entries()

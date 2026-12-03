@@ -141,7 +141,8 @@ describe('chat store：回退与分叉', () => {
     const h = await setup()
     const before = h.conversation().entries.length
     expect(await h.store.getState().fork(6)).toBe(true)
-    expect(h.api.fork).toHaveBeenCalledWith('s1', 6, 's1 (fork)')
+    // 用户消息分叉不带助手边界（ADR 0023）。
+    expect(h.api.fork).toHaveBeenCalledWith('s1', 6, 's1 (fork)', undefined)
     expect(h.store.getState().activeSessionId).toBe('s2')
     expect(h.store.lists.getState().sessions.map((s) => s.id)).toEqual(['s2', 's1'])
     expect(h.conversation('s2').returnedDraft).toBe('two')

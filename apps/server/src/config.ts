@@ -25,7 +25,7 @@ export interface SidecarConfig {
   sandboxExec?: string
   /** COKO_TEST_TOOLS=1：注册测试用宿主工具（secret_probe），仅测试使用。 */
   testTools?: boolean
-  /** COKO_TEST_CLOCK=1：定时任务使用可控时钟并挂载 POST /api/test/clock，仅测试使用。 */
+  /** COKO_TEST_CLOCK=1：定时任务与 MCP 退避重连等使用可控时钟并挂载 POST /api/test/clock，仅测试使用。 */
   testClock?: boolean
   /** COKO_TEST_CLOCK_START=<UTC 毫秒>（需 COKO_TEST_CLOCK=1）：测试时钟的起点（重启后定时任务的启动扫描），仅测试使用。 */
   testClockStart?: number
