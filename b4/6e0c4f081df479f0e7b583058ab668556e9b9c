@@ -1,0 +1,47 @@
+tests/integration/sidecar-mcp-auth.test.ts
+  s_987ac589f43ee2::t_a6cf6143a0fd1d 2,44-45,107-108,111,113-117
+  s_987ac589f43ee2::t_9d212a64c4ff94 11,112
+tests/integration/sidecar-session-references.test.ts
+  s_987ac589f43ee2::t_bc6c2af4720222 48-50
+  s_987ac589f43ee2::t_1822385dd8f26d 358,365,403,438,441,455
+tests/integration/sidecar-mcp.test.ts
+  s_987ac589f43ee2::t_982875828a549e 10-22
+  s_987ac589f43ee2::t_395aaee2d225cf 87-88
+  s_987ac589f43ee2::t_179d30701d3c86 3,249-250,277-278,284-285,288-299,301-303
+packages/agent/src/extensions/mcp/connection.ts
+  s_987ac589f43ee2::t_4dd40b3c4253fd 52-66,81-82,110,185-186,348-350,358
+apps/server/src/application/context/mcp.ts
+  s_987ac589f43ee2::t_4eba09aa675edd 43
+  s_987ac589f43ee2::t_d7d59387f77fd0 62-63,263
+tests/integration/sidecar-goal.test.ts
+  s_987ac589f43ee2::t_6f6fcdc8d1d791 18-21,378,384,401,446,450,471,542,546,560
+docs/subsystems/mcp.md
+  s_987ac589f43ee2::t_b2675c55dfadd8 71
+tests/integration/sidecar-goal-restart.test.ts
+  s_987ac589f43ee2::t_0198c44cd461a4 1-2,8,75-76,92,97-98
+  s_987ac589f43ee2::t_e24528f5d5095c 38,87-91,99-101,120-121
+docs/subsystems/schedules.md
+  s_987ac589f43ee2::t_55e65dbe2c22ee 109
+apps/server/src/runtime/layers.ts
+  s_987ac589f43ee2::t_4eba09aa675edd 319-322,341
+apps/server/src/config.ts
+  s_987ac589f43ee2::t_55e65dbe2c22ee 28
+tests/integration/sidecar-plan.test.ts
+  s_987ac589f43ee2::t_280bcda532bc9d 16,310-312,314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "b46e0c4f081df479f0e7b583058ab668556e9b9c",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
