@@ -27,5 +27,5 @@ it('first-send title is replaced in the real Electron list and details after its
   await details.getByText('Calendar planning', { exact: true }).waitFor()
   const response = await page.evaluate(async () => (await (await fetch('/api/sessions')).json()).sessions[0])
   expect(response.title).toBe('Calendar planning')
-  await page.screenshot({ path: '/tmp/coko-title-e2e.png' })
+  await page.screenshot({ path: join(root, 'title-e2e.png') })
 })
