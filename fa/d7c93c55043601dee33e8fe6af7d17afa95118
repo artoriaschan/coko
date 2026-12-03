@@ -1,0 +1,48 @@
+packages/agent/src/instructions/shared/shared.test.ts
+  s_987ac589f43ee2::t_6ce17c872f45da 88
+apps/desktop/src/renderer/stores/chat-store-context-entries.test.ts
+  s_987ac589f43ee2::t_5736ad9aa3912c 31-32
+apps/desktop/src/renderer/features/conversation/mode-picker.browser.test.tsx
+  s_987ac589f43ee2::t_4cad2d1a99d710 1
+tests/integration/headless-auto-review.test.ts
+  s_987ac589f43ee2::t_4cad2d1a99d710 1
+.scratch/test-audit/issues/01-unit-stale-expectations.md
+  s_987ac589f43ee2::t_6b8e5569bc263d 24-26,29-54
+packages/agent/src/engine/host-stop.test.ts
+  s_987ac589f43ee2::t_172c3967677049 80,151
+tests/integration/sdk-library.test.ts
+  s_987ac589f43ee2::t_172c3967677049 59,65
+tests/integration/sidecar-subagents-auto-review.test.ts
+  s_987ac589f43ee2::t_4cad2d1a99d710 1
+packages/protocol/src/entries.test.ts
+  s_987ac589f43ee2::t_4cad2d1a99d710 8
+  s_987ac589f43ee2::t_5d781a7de089ec 45-48
+apps/desktop/src/renderer/stores/chat-store-m4-entries.test.ts
+  s_987ac589f43ee2::t_5736ad9aa3912c 88,103,105
+packages/agent/src/policy/approvals.test.ts
+  s_987ac589f43ee2::t_172c3967677049 96,102
+packages/agent/src/policy/gate-hooks.test.ts
+  s_987ac589f43ee2::t_172c3967677049 100
+apps/desktop/src/renderer/stores/chat-store-rewind.test.ts
+  s_987ac589f43ee2::t_5736ad9aa3912c 144-145
+apps/desktop/src/renderer/stores/chat-store-run-control.test.ts
+  s_987ac589f43ee2::t_5736ad9aa3912c 143-144
+tests/integration/sidecar-auto-review.test.ts
+  s_987ac589f43ee2::t_4cad2d1a99d710 1,628
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "fad7c93c55043601dee33e8fe6af7d17afa95118",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
