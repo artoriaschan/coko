@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, processExists, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, processExists, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -71,7 +71,7 @@ describe('启动恢复', () => {
     expect(await app.window.locator('[data-slot="tool-card"][data-tool="bash"]').getAttribute('data-status')).toBe('error')
 
     await banner.locator('[data-action="continue"]').click()
-    await expect.poll(() => app.window.getByRole('article', { name: 'Coko' }).last().textContent(), { timeout: 30_000 }).toBe('Resumed after the crash.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Resumed after the crash.')
     await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
     expect(await banner.count()).toBe(0)
     expect(await app.window.locator('[data-session-id] [data-activity]').count()).toBe(0)

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { launchApp, waitConnected } from './harness.ts'
+import { launchApp, waitConnected, lastReply } from './harness.ts'
 
 it('v9 Workspace 与会话升级后在项目下显示，并可继续对话', { timeout: 120000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'coko-project-migration-'))
@@ -49,7 +49,7 @@ it('v9 Workspace 与会话升级后在项目下显示，并可继续对话', { t
     const composer = win.getByRole('textbox', { name: /Give Coko a task|向 Coko 布置任务/ })
     await composer.fill('continue migrated')
     await composer.press('Enter')
-    await expect.poll(() => win.getByRole('article', { name: 'Coko' }).last().textContent(), { timeout: 30000 }).toBe('Migration continued.')
+    await expect.poll(() => lastReply(win), { timeout: 30000 }).toBe('Migration continued.')
     expect((await readdir(data)).some((name) => name.startsWith('coko.db.backup-v9-'))).toBe(true)
     expect(await win.locator('[data-session-id] [data-activity]').count()).toBe(0)
     expect(await win.locator('[data-session-id] [data-worktree-branch]').count()).toBe(0)

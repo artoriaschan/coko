@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, notificationsShown, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, notificationsShown, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -38,7 +38,6 @@ async function send(app: LaunchedApp, text: string) {
   await composer(app).press('Enter')
   await waitConnected(app.window)
 }
-const lastReply = (app: LaunchedApp) => app.window.getByRole('article', { name: 'Coko' }).last().locator('[data-slot="assistant-message-body"]').textContent()
 
 /** 经 renderer 的同源代理调用 Sidecar（附加认证）。 */
 async function api<T>(window: Page, method: string, path: string, body?: unknown): Promise<{ status: number; body: T }> {
@@ -86,7 +85,7 @@ describe('定时任务界面', { timeout: 180_000 }, () => {
     })
     const { window } = app
     await send(app, 'hello')
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('Ready.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Ready.')
 
     // 没有任务时标题栏没有"定时任务"按钮，开始页也不列出定时任务：经保存的右栏布局恢复 Schedules tab，在其中新建。
     expect(await window.locator('[data-action="open-schedules"]').count()).toBe(0)
@@ -125,7 +124,7 @@ describe('定时任务界面', { timeout: 180_000 }, () => {
 
     // 到期：Run 开始并回复，时间线出现 schedule_fire 行，投递历史增加一条，最近结果为已开始。
     await advanceClock(window, 30 * MINUTE + 1000)
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('Scheduled check done.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Scheduled check done.')
     const fireRows = window.locator('[data-slot="schedule-fire"]')
     await expect.poll(() => fireRows.count()).toBe(1)
     expect(await fireRows.first().getAttribute('data-status')).toBe('started')
@@ -145,7 +144,7 @@ describe('定时任务界面', { timeout: 180_000 }, () => {
     await advanceClock(window, 24 * 60 * MINUTE + 1000)
     // 同步点：之后的一轮用户消息结束时，定时器早已处理过拨快；时间线仍只有一条 schedule_fire。
     await send(app, 'status?')
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('All quiet.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('All quiet.')
     // 暂停的任务保留 nextAt（恢复时沿用），最近一次发生次仍是第一次的 09:00 UTC。
     const listed = await api<{ id: string; status: string; lastOccurrence?: number }[]>(window, 'GET', `/api/schedules?sessionId=${sessionId}`)
     expect(listed.body.map((s) => [s.status, s.lastOccurrence])).toEqual([['paused', Date.parse('2026-11-02T09:00:00Z')]])
@@ -189,13 +188,13 @@ describe('定时任务界面', { timeout: 180_000 }, () => {
     })
     const { window } = app
     await send(app, 'first session')
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('First ready.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('First ready.')
     await window
       .getByRole('button', { name: /^(New chat|新对话)$/ })
       .first()
       .click()
     await send(app, 'second session')
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('Second ready.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Second ready.')
     const first = await sessionIdByTitle(window, 'first session')
     const second = await sessionIdByTitle(window, 'second session')
     // 两个任务：Muted（30 分钟后，first 会话）与 Loud（60 分钟后，second 会话）。

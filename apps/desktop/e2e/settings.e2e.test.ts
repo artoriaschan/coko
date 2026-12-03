@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -159,7 +159,7 @@ describe('设置：Provider 与 Credential', () => {
     expect(await app.window.locator('[data-model-picker]').getAttribute('data-model')).toMatch(/\/m1$/)
     await composer(app).press('Enter')
 
-    await expect.poll(() => app.window.getByRole('article', { name: 'Coko' }).last().textContent(), { timeout: 30_000 }).toBe('Hello from the fake model.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Hello from the fake model.')
     await expect.poll(() => model.requests.length).toBe(2)
     expect(model.requests.filter((request) => request.body.includes('COKO_SESSION_TITLE'))).toHaveLength(1)
     expect(model.requests.filter((request) => !request.body.includes('COKO_SESSION_TITLE'))).toHaveLength(1)

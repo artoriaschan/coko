@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { IPC } from '../src/shared/bridge.ts'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -19,7 +19,6 @@ async function send(app: LaunchedApp, text: string) {
   await composer(app).fill(text)
   await composer(app).press('Enter')
 }
-const lastReply = (app: LaunchedApp) => app.window.getByRole('article', { name: 'Coko' }).last().textContent()
 const currentSession = (app: LaunchedApp) => app.window.locator('[data-session-id][aria-current="page"]').getAttribute('data-session-id')
 
 describe('通知点击打开会话（main → preload → renderer）', { timeout: 120_000 }, () => {
@@ -45,7 +44,7 @@ describe('通知点击打开会话（main → preload → renderer）', { timeou
     await window.getByRole('heading', { level: 1, name: /^(New chat|新对话)$/ }).waitFor()
 
     await send(app, 'first session')
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('First ready.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('First ready.')
     const first = await currentSession(app)
     expect(first).toBeTruthy()
     await window
@@ -53,7 +52,7 @@ describe('通知点击打开会话（main → preload → renderer）', { timeou
       .first()
       .click()
     await send(app, 'second session')
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('Second ready.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Second ready.')
     await expect.poll(() => currentSession(app)).not.toBe(first)
 
     // 打开设置页：通知点击应关闭它。
@@ -69,6 +68,6 @@ describe('通知点击打开会话（main → preload → renderer）', { timeou
     )
     await settings.waitFor({ state: 'detached' })
     await expect.poll(() => currentSession(app)).toBe(first)
-    await expect.poll(() => lastReply(app)).toBe('First ready.')
+    await expect.poll(() => lastReply(app.window)).toBe('First ready.')
   })
 })

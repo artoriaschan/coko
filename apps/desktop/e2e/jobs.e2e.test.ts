@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -52,7 +52,6 @@ async function openBackgroundCommands(app: LaunchedApp) {
   const commands = app.window.locator('[data-slot="tool-card"][data-tool="bash"] > button')
   for (const button of await commands.all()) if ((await button.getAttribute('aria-expanded')) === 'false') await button.click()
 }
-const lastReply = (app: LaunchedApp) => app.window.getByRole('article', { name: 'Coko' }).last().locator('[data-slot="assistant-message-body"]').textContent()
 const jobsButton = (app: LaunchedApp) => app.window.locator('[data-action="open-jobs"]')
 const badge = (app: LaunchedApp) => app.window.locator('[data-slot="jobs-badge"]')
 const detail = (app: LaunchedApp) => app.window.locator('[data-slot="job-detail"]')
@@ -76,7 +75,7 @@ describe('后台任务视图', { timeout: 180_000 }, () => {
       responses: [{ content: [ticker('b1', 'alpha'), ticker('b2', 'beta')] }, { content: 'Started.' }, { content: 'Both were stopped.' }],
     })
     await type(app, 'start two watchers')
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('Started.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Started.')
     await expect.poll(() => badge(app).textContent(), { timeout: 15_000 }).toBe('2')
 
     // 标题栏按钮打开侧边栏的 Jobs tab：缺省选中最近启动的运行中 Job（beta），输出实时追加。
@@ -146,7 +145,7 @@ describe('后台任务视图', { timeout: 180_000 }, () => {
     // 空闲时结束的 Job：通知合并到下一条消息开头，时间线显示紧凑行，用户气泡只有用户文本。
     await app.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1280, 820))
     await type(app, 'what happened?')
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('Both were stopped.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Both were stopped.')
     const rows = app.window.locator('[data-slot="job-notification"]')
     await expect.poll(() => rows.count()).toBeGreaterThan(0)
     // 两个 Job 在同一个空闲期内结束：一条 job_notification，列出两者。
@@ -168,7 +167,7 @@ describe('后台任务视图', { timeout: 180_000 }, () => {
       responses: [{ content: [{ type: 'toolCall', name: 'bash', id: 'b1', arguments: { command, run_in_background: true } }] }, { content: 'Building.' }],
     })
     await type(app, 'build in background')
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('Building.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Building.')
     await openBackgroundCommands(app)
     const chipStatus = app.window.locator('[data-slot="job-chip"] [data-job-status]')
     await expect.poll(() => chipStatus.getAttribute('data-job-status'), { timeout: 15_000 }).toBe('completed')
