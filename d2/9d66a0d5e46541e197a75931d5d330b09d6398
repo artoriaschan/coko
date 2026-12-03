@@ -1,0 +1,19 @@
+.scratch/test-audit/issues/05-pre-push-unit-gate.md
+  s_987ac589f43ee2::t_cbd4c706f4561a 46-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "d29d66a0d5e46541e197a75931d5d330b09d6398",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "unknown"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
