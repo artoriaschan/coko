@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply, userBubbles } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -22,9 +22,10 @@ async function setup(script: unknown) {
   await waitConnected(app.window)
   await createProjectDraft(app, workspace)
   await app.window.getByRole('heading', { level: 1, name: /^(New chat|新对话)$/ }).waitFor()
-  // 草稿中选 full-access：命令不经审批。
+  // 草稿中选 full-access（须在风险确认框中确认）：命令不经审批。
   await app.window.locator('[data-permission-mode]').click()
   await app.window.locator('[role="menuitemradio"][data-mode="full-access"]').click()
+  await app.window.getByRole('button', { name: /^(Turn on anyway|仍要开启)$/ }).click()
   await expect.poll(() => app.window.locator('[data-permission-mode]').getAttribute('data-permission-mode')).toBe('full-access')
   return { app, workspace }
 }
@@ -46,10 +47,8 @@ const sleepCall = (id: string, seconds: number) => ({
   id,
   arguments: { command: 'touch started && sleep ' + seconds + ' && echo slept' },
 })
-const lastReply = (app: LaunchedApp) => app.window.getByRole('article', { name: 'Coko' }).last().textContent()
 // 待送达的追加指令只在 dock 的 Queue 卡中显示（时间线中没有待送达气泡）。
 const pendingSteering = (app: LaunchedApp) => app.window.locator('[data-slot="queue-card"] [data-queued]')
-const userBubbles = (app: LaunchedApp) => app.window.locator('article[aria-label="You"], article[aria-label="你"]')
 
 describe('运行控制', () => {
   it('Run 中输入并回车 → 进入 Queue 卡，送达后变为普通消息，Agent 据此继续', async () => {
@@ -66,10 +65,10 @@ describe('运行控制', () => {
     // 待送达项先乐观显示；请求被接受后编辑区才清空。
     await expect.poll(() => composer(app).textContent(), { timeout: 10_000 }).toBe('')
 
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('Noted the README request.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Noted the README request.')
     await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
     expect(await pendingSteering(app).count()).toBe(0)
-    expect(await userBubbles(app).allTextContents()).toEqual(['run the command', 'also check the README'])
+    expect(await userBubbles(app.window).allTextContents()).toEqual(['run the command', 'also check the README'])
   })
 
   it('暂停 → 当前命令完成后停下，横幅出现；点继续 → Run 继续到完成', async () => {
@@ -85,7 +84,7 @@ describe('运行控制', () => {
     expect(await app.window.getByRole('article', { name: 'Coko' }).count()).toBe(0)
 
     await banner.locator('[data-action="continue"]').click()
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('Finished after continue.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Finished after continue.')
     await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
     expect(await banner.count()).toBe(0)
   })
@@ -101,6 +100,6 @@ describe('运行控制', () => {
     await app.window.locator('[data-run-status="aborted"]').waitFor({ timeout: 30_000 })
     await expect.poll(() => composer(app).textContent(), { timeout: 10_000 }).toBe('not delivered yet')
     expect(await pendingSteering(app).count()).toBe(0)
-    expect(await userBubbles(app).allTextContents()).toEqual(['run the command'])
+    expect(await userBubbles(app.window).allTextContents()).toEqual(['run the command'])
   })
 })

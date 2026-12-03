@@ -5,7 +5,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -34,7 +34,6 @@ async function send(app: LaunchedApp, text: string) {
 }
 const idle = (app: LaunchedApp) => app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
 /** 最后一条回复的正文（不含页脚的用量等）。 */
-const lastReply = (app: LaunchedApp) => app.window.getByRole('article', { name: 'Coko' }).last().locator('[data-slot="assistant-message-body"]').textContent()
 const card = (app: LaunchedApp) => app.window.locator('[data-slot="approval-card"]')
 const modePicker = (app: LaunchedApp) => app.window.locator('[data-permission-mode]')
 const dialog = (app: LaunchedApp) => app.window.locator('[data-settings-page]')
@@ -56,7 +55,7 @@ describe('权限模式选择', () => {
     const { app, workspace } = await setup({ responses: [{ content: 'hello' }, { content: [bash('b1', 'printf hi > full.txt')] }, { content: 'done' }] })
     await send(app, 'start')
     // 首次发送接受并渲染真实 Session 后再测试会话模式，发送按钮在新对话中也已存在。
-    await expect.poll(() => lastReply(app)).toBe('hello')
+    await expect.poll(() => lastReply(app.window)).toBe('hello')
     await idle(app)
     expect(await modePicker(app).getAttribute('data-permission-mode')).toBe('default')
 
@@ -186,7 +185,7 @@ describe('Permissions 设置与总是允许', () => {
     expect(await decided.textContent()).toMatch(/^(Always allowed in this workspace|本工作区总是允许)$/)
 
     await send(app, 'again')
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('ok again')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('ok again')
     expect(await card(app).count()).toBe(0)
   })
 })

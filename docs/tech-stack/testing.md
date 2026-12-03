@@ -14,7 +14,7 @@ Vitest 测试运行在开发机 Node.js，UI 组件通过 Browser Mode 在真实
 
 依赖安装、类型检查、Lint、测试及桌面构建均通过本地脚本执行，打包与发布统一由 Electron Forge 管理。
 
-桌面 E2E 与产物 smoke 默认以后台模式启动应用（`COKO_E2E_BACKGROUND=1`）：应用仍在真实 Electron 中渲染和交互，但不激活、不抢占前台焦点、不显示 Dock 图标，窗口透明，Sidecar 启动失败或崩溃时不弹原生错误框（只写日志，窗口内的失败状态照常显示）；该开关只在未打包或测试构建中生效，发布构建忽略它。本地调试需要看到窗口时设置 `COKO_E2E_VISIBLE=1`。E2E harness 与产物 smoke 启动应用时固定带 Chromium 开关 `--no-proxy-server`：这些用例只访问本机，不应依赖宿主的系统代理状态（系统 PAC 无响应时，renderer 到本机 Sidecar 的 WebSocket 会排队到连接超时）；发布构建的产物 E2E（`desktop-release`）没有带这个开关。
+桌面 E2E 与产物 smoke 默认以后台模式启动应用（`COKO_E2E_BACKGROUND=1`）：应用仍在真实 Electron 中渲染和交互，但不激活、不抢占前台焦点、不显示 Dock 图标，窗口透明，Sidecar 启动失败或崩溃时不弹原生错误框（只写日志，窗口内的失败状态照常显示）；该开关只在未打包或测试构建中生效，发布构建忽略它。本地调试需要看到窗口时设置 `COKO_E2E_VISIBLE=1`。E2E harness、产物 smoke 与自动更新 E2E 启动应用时固定带 Chromium 开关 `--no-proxy-server`：这些用例只访问本机，不应依赖宿主的系统代理状态（系统 PAC 无响应时，renderer 到本机 Sidecar 的 WebSocket 会排队到连接超时）；发布构建的产物 E2E（`desktop-release`）没有带这个开关。E2E 不读写系统剪贴板：renderer 的复制经 harness 的 `stubClipboard` 写入页面内替身，复制断言读替身，用户剪贴板里的文本、图片或文件在运行期间不受影响。
 
 发布构建（不带 `COKO_TEST_BUILD`）的产物 E2E 是单独的 Vitest 项目 `desktop-release`（`apps/desktop/vitest.release.config.ts`），只在 `COKO_RELEASE_E2E=1` 时选中用例；未设置时选中 0 个文件、不打包，默认的 `pnpm run test` 不受影响。它的 globalSetup 以 `COKO_FORGE_OUT_DIR=out-release` 运行 `pnpm run make`，与测试构建的 `out/` 分开；因为会再打一次包，在全量测试锁内运行。发布构建忽略后台模式，用例以 `open -g -n` 启动应用（不激活）并经 CDP 连接，进程号从 CDP 的 `SystemInfo.getProcessInfo` 读取，只结束这些进程。对手用例：带 `COKO_FAUX_SCRIPT`、`COKO_TEST_CLOCK`、`COKO_E2E_BACKGROUND`、`COKO_TEST_UPDATE_FEED_URL` 启动时没有 Provider、日志 `test hooks ignored in a packaged build` 列出这些名字、`POST /api/test/clock` 404、测试更新源收不到请求且 `auto update disabled { reason: no-feed }`、随包 ripgrep 与 node-pty 被加载；dmg 经 `hdiutil attach -readonly -nobrowse` 挂载后有 `Coko.app`，记录 `codesign --verify` 的结果（adhoc，不断言 Developer ID）后卸载。当前做法见 [安装包、自动更新与发布构建](../subsystems/delivery.md)。
 
@@ -49,7 +49,8 @@ Vitest 测试运行在开发机 Node.js，UI 组件通过 Browser Mode 在真实
 
 - **先确认真实执行入口。** 从当前 `package.json`、Vitest 配置和 CI 工作流确认命令、测试项目、过滤参数及构建前置条件。Vitest 统一编排测试；单元测试解析当前源码，产物测试显式依赖本次构建，避免源码与旧构建产物混用。不得假设技术栈文档中规划的脚本已经存在。
 - **先跑最小相关集。** 每个行为改动运行能捕获其回归的最小测试文件或用例；共享接口变化再扩大到受影响模块。输出变化运行对应回放或快照，构建变化运行类型检查、构建及产物 smoke，纯文档变化运行适用的文档检查。确认实际选中的测试数量，零用例、全部跳过均不算通过验证。
-- **全量运行有明确理由。** 不默认运行全仓测试；全量覆盖率及平台矩阵交由 CI。仅在用户明确要求、诊断 CI 失败，或变更确实无法缩小验证范围时在本地全量执行。已有通过证据在代码、依赖、配置和相关基础状态未变时复用，不因提交或推送而重复执行；后续变更仅重跑失效的检查。
+- **推送前的门禁只有单元层。** 仓库没有 CI。husky 的 pre-push 运行 `pnpm run test:unit`：根 Vitest 配置发现的项目中，除 `integration`、`evals`、Browser Mode 的 `desktop-renderer` 与 `ui-browser`、`desktop-e2e`、`desktop-release` 以外的全部项目（node 环境的单元测试）；有失败即阻止推送并列出失败用例。临时跳过用 `git push --no-verify`。新增非单元层的 Vitest 项目时，在 `test:unit` 中排除它。
+- **其余层由改动者按需运行。** 集成、Browser Mode、评测与 E2E 不在门禁内：改动涉及时由改动者（人或 Agent）按上一条选定所属文件或项目在本地运行；覆盖率与平台矩阵目前没有自动执行者。不默认运行全仓测试，仅在用户明确要求或变更确实无法缩小验证范围时在本地全量执行。已有通过证据在代码、依赖、配置和相关基础状态未变时复用，除 pre-push 自动运行的单元层外，不因提交或推送而重复执行；后续变更仅重跑失效的检查。
 - **覆盖率与测试范围分别选择。** 聚焦运行时同时选择所属测试与受影响源码的覆盖率范围，遵守仓库配置的阈值。不得降低阈值、排除受影响源码或允许零测试来制造通过。未覆盖代码先判断是否为死代码；覆盖率只说明代码执行过，不能替代行为断言或实际入口验证。
 - **真实模型测试单独报告。** 涉及 provider 或真实 Agent 行为且具备凭据时，运行相关真实 API 场景；无密钥的回放只证明可控输入下的链路。缺少凭据时显式跳过并报告未验证项，禁止输出或提交密钥。
 - **失败先定位再修复。** 保留精确命令、失败用例、日志和环境，先复现失败组或具体场景。不得靠盲目加长 timeout、重试、sleep、吞异常、放宽断言或归一化真实差异消除失败。外部服务已知瞬态故障可在边界采用有依据的有限重试；预算调整必须说明等待对象和观测证据。

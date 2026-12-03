@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, type LaunchedApp } from './harness.ts'
+import { assistantBodies, createProjectDraft, launchApp, type LaunchedApp } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -104,7 +104,7 @@ describe('压缩', () => {
     // 展开摘要；之前的消息仍在时间线中。
     await divider.locator('summary').click()
     await expect.poll(() => divider.locator('[data-slot="compaction-summary"]').textContent()).toContain('Keep the API design.')
-    expect(await page.getByRole('article', { name: 'Coko' }).first().textContent()).toBe('first reply')
+    expect(await assistantBodies(page).first().textContent()).toBe('first reply')
     expect(await page.locator('[data-run-status="error"]').count()).toBe(0)
   })
 })
