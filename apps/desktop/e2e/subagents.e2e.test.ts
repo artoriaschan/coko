@@ -184,6 +184,8 @@ describe('子代理界面', () => {
       await send('PARENT-3 survey in the background')
       const third = agentCards.nth(2)
       await third.waitFor({ state: 'attached' })
+      // 父 Run 正常结束时整轮过程默认收起（docs/subsystems/workbench.md）：先等 Run 结束再展开，否则展开后可能又被收起，卡片不可见。
+      await win.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
       for (const control of await win.locator('main [data-slot="run-process-control"]').all())
         if ((await control.getAttribute('aria-expanded')) === 'false') await control.click()
       const thirdGroup = third.locator('xpath=ancestor::*[@data-slot="process-group"]')
@@ -191,7 +193,6 @@ describe('子代理界面', () => {
       if ((await thirdHeader.getAttribute('aria-expanded')) === 'false') await thirdHeader.click()
       await third.locator(':scope > button').click()
       await expect.poll(() => third.locator('[data-slot="agent-background"]').count(), { timeout: 30_000 }).toBe(1)
-      await win.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
       await expect.poll(() => headerButton.getAttribute('data-running'), { timeout: 15_000 }).toBe('1')
       await headerButton.click()
       // 之前打开 tab 时选中的是第一个子代理（选中项固定）：选中运行中的那一个。

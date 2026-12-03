@@ -1,7 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
+import { holdPackagedApp, PACKAGED_LOCK_TIMEOUT } from './harness.ts'
+
+beforeAll(holdPackagedApp, PACKAGED_LOCK_TIMEOUT)
 
 it('the current packaged app includes the complete DeepSeek Harness MIT notice in Resources', async () => {
   const desktop = fileURLToPath(new URL('..', import.meta.url))

@@ -28,6 +28,8 @@ export default async function setup(project: TestProject): Promise<() => Promise
   const dir = await mkdtemp(join(tmpdir(), 'coko-e2e-launches-'))
   const launchLog = join(dir, 'launches.jsonl')
   project.provide('e2eLaunchLog', launchLog)
+  // 本次运行的临时目录里，teardown 一并删除：用例异常退出留下的锁不会带到下一次运行。
+  project.provide('e2ePackagedLock', join(dir, 'packaged-app.lock'))
   const stopWatch = startForegroundWatch(launchLog)
   return async () => {
     try {
@@ -42,5 +44,7 @@ declare module 'vitest' {
   export interface ProvidedContext {
     /** 本次运行启动的应用登记文件（JSON Lines），见 harness.ts 的 recordLaunch。 */
     e2eLaunchLog: string
+    /** 读 out/ 打包产物的用例文件之间的互斥锁（目录），见 harness.ts 的 holdPackagedApp。 */
+    e2ePackagedLock: string
   }
 }

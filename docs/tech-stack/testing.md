@@ -14,7 +14,7 @@ Vitest 测试运行在开发机 Node.js，UI 组件通过 Browser Mode 在真实
 
 依赖安装、类型检查、Lint、测试及桌面构建均通过本地脚本执行，打包与发布统一由 Electron Forge 管理。
 
-同时运行的测试文件数以核数的一半为上限：根 `vitest.config.ts` 的 `maxWorkers` 约束 node 环境的项目，Browser Mode 的同时页面数不继承根配置，`desktop-renderer` 与 `ui-browser` 各自声明同值。`desktop-e2e` 与 `desktop-release` 以 `sequence.groupOrder: 1` 排在其余项目全部结束之后，组内逐个文件运行；`pnpm run test` 中 E2E 不与其余项目同时运行。
+同时运行的测试文件数以核数的一半为上限：根 `vitest.config.ts` 的 `maxWorkers` 约束 node 环境的项目，Browser Mode 的同时页面数不继承根配置，`desktop-renderer` 与 `ui-browser` 各自声明同值。`desktop-e2e` 以 `sequence.groupOrder: 1` 排在其余项目全部结束之后，组内同时运行 3 个文件（固定值，不随核数缩放）；读 `out/` 打包产物的 `package-smoke`、`update`、`third-party-notices` 由 harness 的 `holdPackagedApp` 互斥，彼此不重叠。`desktop-release` 以 `groupOrder: 2` 再排在其后，逐个文件运行。`pnpm run test` 中 E2E 不与其余项目同时运行。
 
 桌面 E2E 与产物 smoke 默认以后台模式启动应用（`COKO_E2E_BACKGROUND=1`）：应用仍在真实 Electron 中渲染和交互，但不激活、不抢占前台焦点、不显示 Dock 图标，窗口从不显示（不在屏幕上的窗口不会被系统选为下一个活动应用；不显示的窗口照常渲染，CDP 截图、`capturePage` 与 Playwright 的焦点仿真不受影响），Sidecar 启动失败或崩溃时不弹原生错误框（只写日志，窗口内的失败状态照常显示）；该开关只在未打包或测试构建中生效，发布构建忽略它。本地调试需要看到窗口时设置 `COKO_E2E_VISIBLE=1`。在 macOS 上，`desktop-e2e` 的 globalSetup 在构建后开始每 500 毫秒用 `lsappinfo` 采样（`apps/desktop/e2e/foreground-watch.ts`），本仓库启动的应用成为前台应用或以 Foreground 类型出现在 Dock 中，teardown 就让这次运行失败，并按 harness 登记的进程号指出所属用例；Electron 执行 main 脚本前以 Foreground 登记的启动阶段（约 0.3–0.5 秒）不计，只在汇总中报告。E2E harness、产物 smoke 与自动更新 E2E 启动应用时固定带 Chromium 开关 `--no-proxy-server`：这些用例只访问本机，不应依赖宿主的系统代理状态（系统 PAC 无响应时，renderer 到本机 Sidecar 的 WebSocket 会排队到连接超时）；发布构建的产物 E2E（`desktop-release`）没有带这个开关。E2E 不读写系统剪贴板：renderer 的复制经 harness 的 `stubClipboard` 写入页面内替身，复制断言读替身，用户剪贴板里的文本、图片或文件在运行期间不受影响。
 

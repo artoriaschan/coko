@@ -2,7 +2,7 @@
 // 建立 Goal → Goal 卡出现在 Todo 与 Queue 之间 → 轮次随 Goal Round 增长 → 暂停后不再推进、恢复后继续 → 工具调用上限耗尽为 budget-exhausted、
 // 恢复不可用 → 编辑预算后恢复 → 完成后显示证据。Run 用量行与 Goal 费用与 GET …/goal 及条目中的 usage 一致；明暗主题、390 px 窗口与
 // 键盘操作下 Goal 卡可用。设 COKO_E2E_SCREENSHOT_DIR 时保存截图（人工检查用，缺省不保存）。
-// bash 在 full-access 下运行（不经审批）；命令先写标记文件，标记出现即表示命令正在执行。
+// bash 在 full-access 下运行（不经审批）；命令先写标记文件，标记出现即表示命令正在执行，之后停在文件闸门上，用例做完交叠操作再放行。
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +17,8 @@ afterEach(async () => {
 const usage = { usage: { input: 1000, output: 200 } }
 const call = (name: string, id: string, args: Record<string, unknown>) => ({ type: 'toolCall', name, id, arguments: args })
 const bash = (id: string, command: string) => call('bash', id, { command })
+// 等 cwd 中的 <name> 出现：替代固定 sleep，用例写入该文件即放行命令。
+const gate = (name: string) => `until [ -f ${name} ]; do sleep 0.05; done`
 const evidence = [
   { criterion_id: 'c1', text: 'echo printed one', tool_call_ids: ['b1'] },
   { criterion_id: 'c2', text: 'summary given' },
@@ -45,10 +47,10 @@ const script = {
     },
     { content: 'goal set', ...usage },
     // Goal Round 1：命令运行中发出追加指令（Queue 卡）。
-    { content: [bash('b1', 'touch r1-started && sleep 5 && echo one')], ...usage },
+    { content: [bash('b1', `touch r1-started && ${gate('r1-release')} && echo one`)], ...usage },
     { content: 'round 1 done, noted the README', ...usage },
     // Goal Round 2：命令运行中暂停；本批完成后停下，不再请求模型。
-    { content: [bash('b2', 'touch r2-started && sleep 6 && echo two')], ...usage },
+    { content: [bash('b2', `touch r2-started && ${gate('r2-release')} && echo two`)], ...usage },
     // Goal Round 3（恢复后）：第 3 次工具调用；之后轮次开始前的检查发现调用数用尽 → budget-exhausted，不开始第 4 轮。
     { content: [bash('b3', 'echo three')], ...usage },
     { content: 'round 3 done', ...usage },
@@ -116,6 +118,7 @@ describe('Goal 卡与用量', { timeout: 240_000 }, () => {
 
     // Goal Round 1：命令运行中发出追加指令，dock 顺序 Todo → Goal → Queue。
     await expect.poll(() => exists(join(workspace, 'r1-started')), { timeout: 30_000 }).toBe(true)
+    const steered = win.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/steer') && r.ok())
     await type('also check the README')
     await win.locator('[data-slot="queue-card"]').waitFor({ timeout: 10_000 })
     expect(await win.locator('[data-slot="dock"] > section').evaluateAll((s) => s.map((e) => e.getAttribute('data-slot')))).toEqual([
@@ -124,12 +127,19 @@ describe('Goal 卡与用量', { timeout: 240_000 }, () => {
       'queue-card',
     ])
     expect(await rounds()).toBe('1')
+    // 追加指令送达 Sidecar 之后才放行命令：队列卡在请求发出前就已显示，命令先结束会让追加指令开始新的 Run。
+    await steered
+    await writeFile(join(workspace, 'r1-release'), '')
 
     // Goal Round 2 开始：轮次增长；命令运行中暂停，本批完成后停下。
     await expect.poll(() => exists(join(workspace, 'r2-started')), { timeout: 30_000 }).toBe(true)
     await expect.poll(rounds).toBe('2')
     await expand()
+    // 暂停请求返回时 Sidecar 已提交 paused 并标记 Run 本批完成后停下，之后才放行命令。
+    const paused = win.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/goal') && r.ok())
     await card.locator('[data-action="pause-goal"]').click()
+    await paused
+    await writeFile(join(workspace, 'r2-release'), '')
     await expect.poll(phase, { timeout: 30_000 }).toBe('paused')
     await win.locator('[data-run-status="paused"]').last().waitFor({ timeout: 30_000 })
     // 暂停期间不推进：Session 空闲（没有进行中的 Run），轮次仍为 2。
