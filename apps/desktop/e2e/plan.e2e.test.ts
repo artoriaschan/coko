@@ -3,11 +3,11 @@
 // 完全访问权限下规划：模式菜单仍勾选该模式；chip × 退出与审阅卡上切换权限后批准，都从协议读回计划阶段与模式。
 // 执行与结束：批准后 chip 为执行中，模型拆待办并提交完成报告后计划卡与 Plan tab 为已完成且显示报告、chip 消失；执行中点 chip × 放弃，
 // 计划卡与 Plan tab 为已放弃，协议读回没有活动的 Plan，已写入的文件仍在。
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, stubDirectoryPicker, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
+import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -85,7 +85,7 @@ async function choosePlan(app: LaunchedApp) {
 
 describe('Plan Mode', () => {
   it('规划 → chip × 退出 → 提交计划、右栏自动打开 → 继续规划 → 右栏编辑后批准并执行：模式不变、计划卡', { timeout: 120_000 }, async () => {
-    const { app, workspace } = await setup({
+    const { app } = await setup({
       responses: [exit('e1', '# Plan A\n\n- read the code'), exit('e2', '# Plan B\n\n- add tests\n- fix it'), { content: 'Implementing the plan.' }],
     })
     await expect.poll(() => modeButton(app).getAttribute('data-permission-mode')).toBe('default')
@@ -93,8 +93,12 @@ describe('Plan Mode', () => {
     // ADR 0028 起进入规划不改变模式（原先断言为 plan）。
     expect(await modeButton(app).getAttribute('data-permission-mode')).toBe('default')
     await composer(app).fill('keep this draft ')
-    await stubDirectoryPicker(app.app, [await realpath(join(workspace, 'notes.txt'))])
-    await app.window.locator('[data-action="attach"]').click()
+    // 草稿里带一个 @ 文件引用。附件按钮自 4658b7b7 起添加的是附件副本而不是引用（workbench.md#文件附件），改由 @ 菜单插入。
+    await app.window.keyboard.type('@notes')
+    const files = app.window.getByRole('listbox', { name: /^(Files and sessions|文件与会话)$/ })
+    await expect.poll(() => files.getByRole('option').first().textContent()).toBe('notes.txt')
+    await app.window.keyboard.press('Enter')
+    await files.waitFor({ state: 'detached' })
     await composer(app).locator('[data-file-reference="notes.txt"]').waitFor()
     const selectedModel = await app.window.locator('[data-model-picker]').textContent()
     // chip 的 × 退出规划，模式不变。

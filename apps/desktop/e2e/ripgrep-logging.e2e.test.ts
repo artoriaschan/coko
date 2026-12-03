@@ -63,9 +63,11 @@ describe('随包 ripgrep', () => {
     await composer.press('Enter')
     const card = app.window.locator('[data-slot="tool-card"][data-tool="grep"]')
     await expect.poll(() => card.getAttribute('data-status'), { timeout: 30_000 }).toBe('done')
-    await card.locator('[aria-expanded]').first().click()
-    await expect.poll(() => card.textContent()).toContain('notes.txt:2: needle in the haystack')
+    // Run 结束后过程组收起（process-timeline.tsx），先等 Run 结束、展开过程组，再展开工具行。
     await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
+    for (const header of await app.window.locator('[data-slot="process-group-header"][aria-expanded="false"]').all()) await header.click()
+    await card.locator('.tool-row-header').click()
+    await expect.poll(() => card.textContent()).toContain('notes.txt:2: needle in the haystack')
 
     // renderer 经 preload 转发的日志；密钥形态的值必须在落盘前脱敏。
     await app.window.evaluate(() =>

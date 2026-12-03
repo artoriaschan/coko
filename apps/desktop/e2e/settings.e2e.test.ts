@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
+import { cokoHomeOf, createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -63,6 +63,11 @@ async function fakeOpenAI(reply: string) {
 async function filesUnder(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true, recursive: true }).catch(() => [])
   return entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name))
+}
+
+/** 应用落盘的全部文件：Electron userData（Chromium 存储）与 COKO_HOME（SQLite 库与 WAL、日志；ADR 0025）。 */
+async function persistedFiles(root: string): Promise<string[]> {
+  return [...(await filesUnder(join(root, 'user-data'))), ...(await filesUnder(cokoHomeOf(root)))]
 }
 
 async function addWorkspace(app: LaunchedApp, path: string) {
@@ -180,8 +185,8 @@ describe('设置：Provider 与 Credential', () => {
     expect(await app.window.evaluate(() => fetch('/api/providers').then((r) => r.text()))).toBe(providers)
 
     await app.dispose()
-    // 关闭后检查用户数据目录（SQLite 库与 WAL、日志、Chromium 存储）的每个文件都不含明文。
-    const files = await filesUnder(join(root, 'user-data'))
+    // 关闭后检查落盘的每个文件（SQLite 库与 WAL、日志、Chromium 存储）都不含明文。
+    const files = await persistedFiles(root)
     expect(files.some((f) => f.endsWith('coko.db'))).toBe(true)
     const leaking: string[] = []
     for (const file of files) if ((await readFile(file)).includes(secret)) leaking.push(file)
@@ -219,7 +224,7 @@ describe('设置：Provider 与 Credential', () => {
 
     await app.dispose()
     // 重新读取持久化状态：库中没有 Provider 与密文，库文件不含 Key。
-    const files = await filesUnder(join(root, 'user-data'))
+    const files = await persistedFiles(root)
     const dbPath = files.find((f) => f.endsWith('coko.db'))!
     const db = new DatabaseSync(dbPath, { readOnly: true })
     try {

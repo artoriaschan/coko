@@ -78,7 +78,9 @@ it('closeout: image-only first send contributes image estimate to the visible pr
   expect(Object.values(usage.breakdown).reduce<number>((total, value) => total + Number(value), 0)).toBe(usage.tokens)
   await page.locator('[data-context-ring]').click()
   const card = page.locator('[data-slot="context-card"]')
-  await expect.poll(() => card.locator('[data-part-value="prompt"]').textContent()).toContain(new Intl.NumberFormat('en-US').format(usage.breakdown.prompt))
+  // 卡片数值是紧凑 token 数与占比（5c098df2 起，同 context-ring.browser.test）：prompt ≥ 1200，显示为 nK。
+  const share = ((usage.breakdown.prompt / usage.tokens) * 100).toFixed(2)
+  await expect.poll(() => card.locator('[data-part-value="prompt"]').textContent()).toBe(`${Math.round(usage.breakdown.prompt / 1000)}K · ${share}%`)
   expect(await card.locator('dt').count()).toBe(5)
   await page.screenshot({ path: join(root, 'cw23-image-context.png') })
   await page.keyboard.press('Escape')
@@ -211,7 +213,8 @@ it('CW-43/44: current Electron workbench geometry, long-list search, both themes
     const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
     const row = document.querySelector('[data-session-id]')!
     return {
-      sidebar: rect('[data-slot="app-frame-sidebar"]').width,
+      // 侧栏 Panel 由 react-resizable-panels 按百分比布局，窗口改尺寸后宽度带亚像素误差（实测 279.9921875）；按整像素比较。
+      sidebar: Math.round(rect('[data-slot="app-frame-sidebar"]').width),
       frameRadius: getComputedStyle(document.querySelector('[data-slot="app-frame"]')!).borderRadius,
       safeArea: rect('[data-workbench-window-controls]').height,
       nav: [...document.querySelectorAll('[data-workbench-nav]')].map((element) => element.getBoundingClientRect().height),

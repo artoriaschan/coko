@@ -143,7 +143,11 @@ describe('Trace tab', () => {
     await win.screenshot({ path: '.impeccable/review/trajectory-separated-context.png' })
     const assistant = ledger.locator('tr[data-kind="message"][data-request-purpose="turn"]:not([data-request-only])').first()
     await assistant.click()
-    await ledger.locator('aside').getByRole('button', { name: 'bash', exact: true }).waitFor()
+    // 调用按钮的可访问名称是工具名加参数 JSON（trajectory-details.tsx 的 assistantCalls，同 trajectory-view.browser.test）。
+    await ledger
+      .locator('aside')
+      .getByRole('button', { name: /^bash \{/ })
+      .waitFor()
     await assistant.locator('button[aria-pressed]').click()
     await ledger.locator('aside[data-inspector="request"]').waitFor()
     await ledger.getByRole('tab', { name: /^(Options|选项)$/ }).click()
