@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, stubDirectoryPicker, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, stubDirectoryPicker, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -52,7 +52,6 @@ const modeButton = (app: LaunchedApp) => app.window.locator('[data-permission-mo
 const chip = (app: LaunchedApp) => app.window.locator('[data-slot="plan-chip"]')
 const review = (app: LaunchedApp) => app.window.locator('[data-slot="plan-review"]')
 const planTab = (app: LaunchedApp) => app.window.locator('[data-slot="plan-tab"]')
-const lastReply = (app: LaunchedApp) => app.window.locator('[data-slot="assistant-message-body"]').last().textContent()
 /** 协议读回：计划阶段与活动 Plan 的状态。 */
 const readPlan = (app: LaunchedApp, sessionId: string) =>
   app.window.evaluate(async (id) => {
@@ -69,7 +68,7 @@ async function planAndApprove(app: LaunchedApp, reply: string) {
   await review(app)
     .getByRole('button', { name: /(Approve and run|批准并执行)/ })
     .click()
-  await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe(reply)
+  await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe(reply)
   await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
 }
 /**
@@ -155,7 +154,7 @@ describe('Plan Mode', () => {
       .getByRole('button', { name: /(Approve and run|批准并执行)/ })
       .click()
 
-    await expect.poll(() => app.window.getByRole('article', { name: 'Coko' }).last().textContent(), { timeout: 30_000 }).toBe('Implementing the plan.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Implementing the plan.')
     await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
     expect(await modeButton(app).getAttribute('data-permission-mode')).toBe('default')
     // 批准后计划为执行中：chip 显示执行中，计划卡与 Plan tab 同为执行中。
@@ -255,7 +254,7 @@ describe('Plan Mode', () => {
     await composer(app).click()
     await composer(app).fill('go on')
     await composer(app).press('Enter')
-    await expect.poll(() => lastReply(app), { timeout: 30_000 }).toBe('Plan complete.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Plan complete.')
     await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
     // 模型写入的 Todo List 显示在待办卡上（一项完成、一项未做）。
     await expect.poll(() => app.window.locator('[data-slot="todo-card"] [data-todo-count]').textContent()).toMatch(/1\/2/)
