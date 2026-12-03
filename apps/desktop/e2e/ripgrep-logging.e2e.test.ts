@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, waitFor, processExists, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, expandRunProcess, launchApp, waitConnected, waitFor, processExists, type LaunchedApp } from './harness.ts'
 import { readLogRecords, TOKEN_SHAPED } from './logs.ts'
 
 const apps: LaunchedApp[] = []
@@ -63,9 +63,11 @@ describe('随包 ripgrep', () => {
     await composer.press('Enter')
     const card = app.window.locator('[data-slot="tool-card"][data-tool="grep"]')
     await expect.poll(() => card.getAttribute('data-status'), { timeout: 30_000 }).toBe('done')
-    await card.locator('[aria-expanded]').first().click()
-    await expect.poll(() => card.textContent()).toContain('notes.txt:2: needle in the haystack')
+    // Run 结束后过程内容收起，先等 Run 结束、展开过程内容，再展开工具行。
     await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
+    await expandRunProcess(app.window)
+    await card.locator('.tool-row-header').click()
+    await expect.poll(() => card.textContent()).toContain('notes.txt:2: needle in the haystack')
 
     // renderer 经 preload 转发的日志；密钥形态的值必须在落盘前脱敏。
     await app.window.evaluate(() =>

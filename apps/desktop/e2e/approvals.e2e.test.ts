@@ -51,10 +51,13 @@ describe('审批卡', () => {
     expect(await composer(app).isVisible()).toBe(false)
     expect(await toolCard(app, 'bash').getAttribute('data-status')).toBe('awaiting')
     expect(await exists(join(workspace, 'out.txt'))).toBe(false)
-    // 位置：卡片在聊天区之下、窗口底部（与输入区同一位置）。
+    // 位置：卡片在聊天区之下、窗口底部（与输入区同一位置）：输入区之下是会话状态栏（a8eeb6b9），卡片紧贴其上，状态栏贴窗口底部。
     const box = (await card(app).boundingBox())!
+    const bar = (await app.window.locator('[data-slot="session-status-bar"]').boundingBox())!
     const viewport = app.window.viewportSize() ?? (await app.window.evaluate(() => ({ width: innerWidth, height: innerHeight })))
-    expect(viewport.height - (box.y + box.height)).toBeLessThanOrEqual(24)
+    expect(bar.y - (box.y + box.height)).toBeGreaterThanOrEqual(0)
+    expect(bar.y - (box.y + box.height)).toBeLessThanOrEqual(8)
+    expect(viewport.height - (bar.y + bar.height)).toBeLessThanOrEqual(24)
 
     await card(app)
       .getByRole('button', { name: /^(Allow once|允许一次)$/ })

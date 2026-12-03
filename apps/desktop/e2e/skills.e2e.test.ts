@@ -38,7 +38,14 @@ describe('Skills & Commands 分区', () => {
     // 用户级 .agents/skills 是 COKO_HOME 的同级目录。
     await cp(join(fixtures, 'agents-home'), join(root, '.agents'), { recursive: true })
     await writeCokoHome(root, 'commands/hello.md', '---\ndescription: Greet someone\n---\nSay hello to $1.\n')
-    const watched = [cokoHomeOf(root), join(root, '.agents'), join(workspace, '.coko'), join(workspace, '.agents')]
+    // COKO_HOME 下只比对用户编写的 skills 与 commands：库与日志自 ADR 0025 起也在 COKO_HOME/data，运行中必然变化。
+    const watched = [
+      join(cokoHomeOf(root), 'skills'),
+      join(cokoHomeOf(root), 'commands'),
+      join(root, '.agents'),
+      join(workspace, '.coko'),
+      join(workspace, '.agents'),
+    ]
     const before = await Promise.all(watched.map(digests))
     await writeFile(join(root, 'faux.json'), JSON.stringify({ responses: [] }))
 

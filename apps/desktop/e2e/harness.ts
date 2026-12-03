@@ -204,6 +204,15 @@ export const assistantBodies = (page: Page) => page.getByRole('article', { name:
 /** 最后一条助手消息的正文文字（不含页脚）。 */
 export const lastReply = (page: Page) => assistantBodies(page).last().textContent()
 
+/**
+ * Run 结束后过程内容收起两层（process-timeline.tsx）：Run 级的 run-process-control 与其中的过程组头。依次展开，让其中的
+ * 工具卡可见、可点；工具行自身默认收起，展开它由调用方决定。
+ */
+export async function expandRunProcess(page: Page): Promise<void> {
+  for (const control of await page.locator('[data-slot="run-process-control"][aria-expanded="false"]').all()) await control.click()
+  for (const header of await page.locator('[data-slot="process-group-header"][aria-expanded="false"]').all()) await header.click()
+}
+
 /** 用户消息气泡（不含页脚的时间与操作按钮）；同理，不读整条用户 article 的文字。 */
 export const userBubbles = (page: Page) => page.locator('[data-slot="user-message"] [data-slot="user-bubble"]')
 
