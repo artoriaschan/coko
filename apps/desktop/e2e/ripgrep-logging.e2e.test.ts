@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, waitFor, processExists, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, expandRunProcess, launchApp, waitConnected, waitFor, processExists, type LaunchedApp } from './harness.ts'
 import { readLogRecords, TOKEN_SHAPED } from './logs.ts'
 
 const apps: LaunchedApp[] = []
@@ -63,9 +63,9 @@ describe('随包 ripgrep', () => {
     await composer.press('Enter')
     const card = app.window.locator('[data-slot="tool-card"][data-tool="grep"]')
     await expect.poll(() => card.getAttribute('data-status'), { timeout: 30_000 }).toBe('done')
-    // Run 结束后过程组收起（process-timeline.tsx），先等 Run 结束、展开过程组，再展开工具行。
+    // Run 结束后过程内容收起，先等 Run 结束、展开过程内容，再展开工具行。
     await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
-    for (const header of await app.window.locator('[data-slot="process-group-header"][aria-expanded="false"]').all()) await header.click()
+    await expandRunProcess(app.window)
     await card.locator('.tool-row-header').click()
     await expect.poll(() => card.textContent()).toContain('notes.txt:2: needle in the haystack')
 

@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, notificationsShown, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, expandRunProcess, launchApp, notificationsShown, waitConnected, type LaunchedApp } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -57,6 +57,9 @@ describe('子代理通知', () => {
     await card.waitFor({ timeout: 30_000 })
     expect(await card.textContent()).toMatch(/(From subagent|来自子代理) general · write the file/)
     await card.getByRole('button', { name: /^(Allow once|允许一次)$/ }).click()
+    // 子代理卡的状态在工具行展开后的内容里（agent-card.tsx 是 ToolCard 的子内容，行默认收起）；父 Run 已结束，过程内容也已收起。
+    await expandRunProcess(win)
+    await win.locator('[data-slot="tool-card"][data-tool="agent"] .tool-row-header').click()
     const agentCard = win.locator('[data-slot="tool-card"][data-tool="agent"] [data-slot="agent-card"]')
     await expect.poll(() => agentCard.getAttribute('data-agent-status'), { timeout: 30_000 }).toBe('completed')
     expect(await readFile(join(workspace, 'out.txt'), 'utf8')).toBe('from child\n')

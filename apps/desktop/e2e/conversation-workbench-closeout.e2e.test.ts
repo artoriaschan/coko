@@ -161,10 +161,11 @@ it('CW-23/42/43: final five actions from standalone, project, pinned and search 
     await expect.poll(() => page.getByRole('menu').count()).toBe(2)
     await page.keyboard.press('Escape')
     await child.waitFor({ state: 'detached' })
-    expect(await move.evaluate((element) => element === document.activeElement)).toBe(true)
+    // 菜单卸载后焦点异步回到触发处（实测稍后即在父项上），轮询而非立即读取；下方回到行同理。
+    await expect.poll(() => move.evaluate((element) => element === document.activeElement)).toBe(true)
     await page.keyboard.press('Escape')
     await menu.waitFor({ state: 'detached' })
-    expect(await row.evaluate((element) => element === document.activeElement)).toBe(true)
+    await expect.poll(() => row.evaluate((element) => element === document.activeElement)).toBe(true)
     await row
       .locator('..')
       .getByRole('button', { name: /^(More conversation actions|更多对话操作)$/ })

@@ -177,8 +177,10 @@ describe('Trace tab', () => {
     await details.getByRole('tab', { name: /^(Payload|参数)$/ }).click()
     expect(await details.textContent()).toContain('echo traced')
     await details.getByRole('tab', { name: 'Schema', exact: true }).click()
-    expect(await details.textContent()).toContain('"bash"')
-    expect(await details.textContent()).toContain('parameters:')
+    // Schema 面板（29600adc 起的 ToolSchema）渲染工具名标题、描述与参数树，不再是 JSON/YAML 文本。
+    await details.getByRole('heading', { level: 3, name: 'bash', exact: true }).waitFor()
+    expect(await details.textContent()).toContain('Execute a bash command')
+    await details.getByRole('heading', { level: 4, name: /^(Parameters|参数)$/ }).waitFor()
     await details.getByRole('tab', { name: /^(Payload|参数)$/ }).click()
 
     // A completed Run appends records without losing the selected call.
