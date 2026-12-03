@@ -1,0 +1,211 @@
+apps/desktop/e2e/approvals.e2e.test.ts
+  s_987ac589f43ee2::t_d954404b4f91e9 81
+  s_987ac589f43ee2::t_402f0500a46696 100
+  s_987ac589f43ee2::t_be9bd7a1777fd8 6
+tests/integration/sidecar-subagents-auto-review.test.ts
+  s_987ac589f43ee2::t_4cad2d1a99d710 1
+tests/integration/sidecar-goal.test.ts
+  s_987ac589f43ee2::t_6f6fcdc8d1d791 18-21,378,384,401,446,450,471,542,546,560
+apps/desktop/src/renderer/features/settings/delete-provider.browser.test.tsx
+  s_987ac589f43ee2::t_d41fc5f9b550a1 17
+tests/integration/sidecar-approvals.test.ts
+  s_987ac589f43ee2::t_5464fffe32b951 56,59,65,104-105
+tests/integration/sidecar-goal-restart.test.ts
+  s_987ac589f43ee2::t_e24528f5d5095c 38,87-91,99-101,120-121
+  s_987ac589f43ee2::t_0198c44cd461a4 1-2,8,75-76,92,97-98
+tests/integration/sdk-library.test.ts
+  s_987ac589f43ee2::t_172c3967677049 59,65
+tests/integration/sidecar-teams-restart.test.ts
+  s_987ac589f43ee2::t_744aa9132d9f59 106
+  s_987ac589f43ee2::t_b8457388b036c0 107-109,122-124
+apps/server/src/application/context/mcp.ts
+  s_987ac589f43ee2::t_4eba09aa675edd 43
+  s_987ac589f43ee2::t_d7d59387f77fd0 62-63,263
+tests/integration/sidecar-session-references.test.ts
+  s_987ac589f43ee2::t_1822385dd8f26d 358,365,403,438,441,455
+  s_987ac589f43ee2::t_bc6c2af4720222 48-50
+.scratch/test-audit/issues/05-pre-push-unit-gate.md
+  s_987ac589f43ee2::t_cda7146857507c 17,19,22-36,38-45
+  s_987ac589f43ee2::t_d8afa1ddfcf0f8 37
+  s_987ac589f43ee2::t_cbd4c706f4561a 46-50
+packages/agent/src/engine/host-stop.test.ts
+  s_987ac589f43ee2::t_172c3967677049 80,151
+package.json
+  s_987ac589f43ee2::t_7a3548d208ce7e 18
+apps/desktop/e2e/update.e2e.test.ts
+  s_987ac589f43ee2::t_5a5fd2db1ebbcd 13,61
+.scratch/test-audit/issues/10-e2e-isolate-shared-resources.md
+  s_987ac589f43ee2::t_f959b02db68991 17-19,22-37
+apps/desktop/e2e/harness.ts
+  s_987ac589f43ee2::t_a094de7381280b 198-206
+  s_987ac589f43ee2::t_17f6f9a31c896d 207-209
+  s_987ac589f43ee2::t_54fb933a1b7584 221-236
+apps/desktop/e2e/compaction.e2e.test.ts
+  s_987ac589f43ee2::t_402f0500a46696 107
+  s_987ac589f43ee2::t_be9bd7a1777fd8 9
+docs/TECH_STACK.md
+  s_987ac589f43ee2::t_01dbb006c846bf 49
+.husky/pre-push
+  s_987ac589f43ee2::t_7a3548d208ce7e 1
+apps/desktop/src/renderer/stores/chat-store-run-control.test.ts
+  s_987ac589f43ee2::t_5736ad9aa3912c 143-144
+apps/desktop/e2e/images.e2e.test.ts
+  s_987ac589f43ee2::t_1092c1ab266e60 44,47
+apps/desktop/e2e/projects-migration.e2e.test.ts
+  s_987ac589f43ee2::t_be9bd7a1777fd8 6
+  s_987ac589f43ee2::t_402f0500a46696 52
+apps/server/src/config.ts
+  s_987ac589f43ee2::t_55e65dbe2c22ee 28
+.scratch/test-audit/issues/03-browser-settings-forms.md
+  s_987ac589f43ee2::t_fb8f37b40adf8f 45
+  s_987ac589f43ee2::t_c18922102defb8 19-20,23-44
+tests/integration/sidecar-mcp-auth.test.ts
+  s_987ac589f43ee2::t_9d212a64c4ff94 11,112
+  s_987ac589f43ee2::t_838f93f4c456f5 19
+  s_987ac589f43ee2::t_a6cf6143a0fd1d 2,44-45,107-108,111,113-117
+apps/desktop/e2e/jobs.e2e.test.ts
+  s_987ac589f43ee2::t_be9bd7a1777fd8 8
+  s_987ac589f43ee2::t_402f0500a46696 78,148,170
+tests/integration/sidecar-recovery.test.ts
+  s_987ac589f43ee2::t_f27a715e7ac784 10,219,254-255
+apps/desktop/e2e/plan.e2e.test.ts
+  s_987ac589f43ee2::t_4477e1b56af756 71,257
+  s_987ac589f43ee2::t_be9bd7a1777fd8 10
+  s_987ac589f43ee2::t_402f0500a46696 157
+tests/integration/sidecar-attachments.test.ts
+  s_987ac589f43ee2::t_577565acf43573 155-158
+apps/desktop/src/renderer/testing/settings-page.ts
+  s_987ac589f43ee2::t_b72b498b42baf1 6-17
+.scratch/test-audit/issues/07-e2e-footer-and-mode.md
+  s_987ac589f43ee2::t_d8c1c921def9c0 16-17,20-53,55
+  s_987ac589f43ee2::t_391a04b0d42049 54,56
+tests/integration/sidecar-auto-review.test.ts
+  s_987ac589f43ee2::t_4cad2d1a99d710 1,628
+packages/agent/src/instructions/shared/shared.test.ts
+  s_987ac589f43ee2::t_6ce17c872f45da 88
+docs/subsystems/schedules.md
+  s_987ac589f43ee2::t_55e65dbe2c22ee 109
+apps/desktop/src/renderer/features/conversation/mode-picker.browser.test.tsx
+  s_987ac589f43ee2::t_4cad2d1a99d710 1
+packages/agent/src/policy/gate-hooks.test.ts
+  s_987ac589f43ee2::t_172c3967677049 100
+tests/integration/sidecar-mcp.test.ts
+  s_987ac589f43ee2::t_179d30701d3c86 3,249-250,277-278,284-285,288-299,301-303
+  s_987ac589f43ee2::t_982875828a549e 10-22
+  s_987ac589f43ee2::t_395aaee2d225cf 87-88
+apps/desktop/e2e/dock.e2e.test.ts
+  s_987ac589f43ee2::t_402f0500a46696 91
+  s_987ac589f43ee2::t_be9bd7a1777fd8 8,28
+apps/desktop/e2e/message-footers.e2e.test.ts
+  s_987ac589f43ee2::t_e292908bd04d1c 13
+  s_987ac589f43ee2::t_20f93c742433c5 1,6,57-59
+.scratch/test-audit/issues/13-integration-test-clock.md
+  s_987ac589f43ee2::t_b01a41a1132f43 24-25,28-69
+apps/desktop/e2e/open-session.e2e.test.ts
+  s_987ac589f43ee2::t_be9bd7a1777fd8 9
+  s_987ac589f43ee2::t_402f0500a46696 47,55,71
+apps/desktop/e2e/permissions.e2e.test.ts
+  s_987ac589f43ee2::t_be9bd7a1777fd8 8
+  s_987ac589f43ee2::t_402f0500a46696 58,188
+apps/desktop/src/renderer/features/settings/models-section.browser.test.tsx
+  s_987ac589f43ee2::t_d41fc5f9b550a1 16
+apps/desktop/e2e/artifacts.e2e.test.ts
+  s_987ac589f43ee2::t_1092c1ab266e60 51,53
+tests/integration/sidecar-lsp.test.ts
+  s_987ac589f43ee2::t_577565acf43573 4,102-103,281
+apps/desktop/src/renderer/features/settings/model-catalog.browser.test.tsx
+  s_987ac589f43ee2::t_d41fc5f9b550a1 16
+docs/tech-stack/testing.md
+  s_987ac589f43ee2::t_9286bf3ca2c47c 17
+  s_987ac589f43ee2::t_197465fce3d1df 52-53
+apps/desktop/e2e/search-details.e2e.test.ts
+  s_987ac589f43ee2::t_20f93c742433c5 5,49-53,55
+  s_987ac589f43ee2::t_1b7131983e6ffd 54
+apps/desktop/src/renderer/features/settings/thinking-levels.browser.test.tsx
+  s_987ac589f43ee2::t_d41fc5f9b550a1 16
+apps/desktop/e2e/recovery.e2e.test.ts
+  s_987ac589f43ee2::t_402f0500a46696 74
+  s_987ac589f43ee2::t_be9bd7a1777fd8 7
+apps/desktop/e2e/terminal-details.e2e.test.ts
+  s_987ac589f43ee2::t_20f93c742433c5 6,58-71
+apps/desktop/e2e/settings.e2e.test.ts
+  s_987ac589f43ee2::t_402f0500a46696 162
+  s_987ac589f43ee2::t_be9bd7a1777fd8 10
+apps/desktop/src/renderer/features/settings/fetch-models.browser.test.tsx
+  s_987ac589f43ee2::t_d41fc5f9b550a1 16
+apps/desktop/src/renderer/stores/chat-store-m4-entries.test.ts
+  s_987ac589f43ee2::t_5736ad9aa3912c 88,103,105
+apps/desktop/e2e/rewind.e2e.test.ts
+  s_987ac589f43ee2::t_e292908bd04d1c 7
+  s_987ac589f43ee2::t_20f93c742433c5 91-93
+tests/integration/sidecar-hooks-lifecycle.test.ts
+  s_987ac589f43ee2::t_577565acf43573 11,97,111,113
+.scratch/test-audit/issues/02-integration-stable-failures.md
+  s_987ac589f43ee2::t_40fd8c7837502e 25-26,29-52,54-56
+  s_987ac589f43ee2::t_cc19b0778d1496 53
+tests/integration/sidecar-storage.test.ts
+  s_987ac589f43ee2::t_5464fffe32b951 60
+apps/desktop/e2e/desktop-shell.e2e.test.ts
+  s_987ac589f43ee2::t_be9bd7a1777fd8 7
+  s_987ac589f43ee2::t_d954404b4f91e9 284
+apps/desktop/src/renderer/stores/chat-store-rewind.test.ts
+  s_987ac589f43ee2::t_5736ad9aa3912c 144-145
+apps/desktop/e2e/schedules.e2e.test.ts
+  s_987ac589f43ee2::t_be9bd7a1777fd8 9
+  s_987ac589f43ee2::t_402f0500a46696 88,127,147,191,197
+apps/desktop/src/renderer/stores/chat-store-context-entries.test.ts
+  s_987ac589f43ee2::t_5736ad9aa3912c 31-32
+.scratch/test-audit/issues/01-unit-stale-expectations.md
+  s_987ac589f43ee2::t_6b8e5569bc263d 24-26,29-54
+packages/protocol/src/entries.test.ts
+  s_987ac589f43ee2::t_5d781a7de089ec 45-48
+  s_987ac589f43ee2::t_4cad2d1a99d710 8
+packages/agent/src/extensions/mcp/connection.ts
+  s_987ac589f43ee2::t_4dd40b3c4253fd 52-66,81-82,110,185-186,348-350,358
+apps/desktop/e2e/session-archive.e2e.test.ts
+  s_987ac589f43ee2::t_1092c1ab266e60 40,44
+apps/desktop/src/renderer/features/settings/plugins-section.browser.test.tsx
+  s_987ac589f43ee2::t_caad279a87e682 317
+tests/integration/headless-auto-review.test.ts
+  s_987ac589f43ee2::t_4cad2d1a99d710 1
+apps/desktop/e2e/run-control.e2e.test.ts
+  s_987ac589f43ee2::t_402f0500a46696 68,87
+  s_987ac589f43ee2::t_1c554c51a9d0f3 7,71,103
+  s_987ac589f43ee2::t_eb6cf00e8e3594 25
+  s_987ac589f43ee2::t_be9bd7a1777fd8 28
+apps/desktop/e2e/titles.e2e.test.ts
+  s_987ac589f43ee2::t_1092c1ab266e60 30
+tests/integration/sidecar-plan.test.ts
+  s_987ac589f43ee2::t_280bcda532bc9d 16,310-312,314
+apps/desktop/e2e/conversation-workbench-closeout.e2e.test.ts
+  s_987ac589f43ee2::t_1092c1ab266e60 83,189,242,255,264,268,298
+apps/desktop/e2e/provider-delete.e2e.test.ts
+  s_987ac589f43ee2::t_402f0500a46696 93
+  s_987ac589f43ee2::t_be9bd7a1777fd8 9
+packages/agent/src/policy/approvals.test.ts
+  s_987ac589f43ee2::t_172c3967677049 96,102
+apps/server/src/runtime/layers.ts
+  s_987ac589f43ee2::t_4eba09aa675edd 319-322,341
+docs/subsystems/mcp.md
+  s_987ac589f43ee2::t_b2675c55dfadd8 71
+apps/desktop/src/renderer/features/settings/sections.browser.test.tsx
+  s_987ac589f43ee2::t_c684656476605b 195
+apps/desktop/src/main/dev-reload.test.ts
+  s_987ac589f43ee2::t_612f9867c20816 45-56,58,60-62,64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "261ed322984bcbe89a6c4b8435d9fb6e25bd880d",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
