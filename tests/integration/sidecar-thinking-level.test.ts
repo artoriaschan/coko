@@ -119,6 +119,11 @@ describe('会话中的 Thinking Level', () => {
         ['custom-model-3', ['off']],
         ['custom-model-4', ['off', 'high']],
       ])
+      // 推理开关关闭的模型只列出 off，但已填的档位仍随供应商保存（原 thinking-levels.e2e 的关闭后重开表单）。
+      expect((await api.get(API_ROUTES.providers)).body.providers[0].models[2]).toMatchObject({
+        reasoning: false,
+        thinkingLevels: [{ level: 'off' }, { level: 'high', value: 'high' }],
+      })
 
       const created = await sessionWith(api, { providerId: 'custom-provider-1', modelId: 'custom-model-1' })
       expect(created).toMatchObject({ status: 201, body: { thinkingLevel: 'off' } })
