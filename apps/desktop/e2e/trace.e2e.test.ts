@@ -101,6 +101,7 @@ describe('Trace tab', () => {
       await composer.fill(text)
       await composer.press('Enter')
     }
+    // 不用 harness 的 lastReply：它按 role 定位 article，轨迹页打开时对话不在可访问性树中，按 role 匹配不到；这里要在轨迹页上读回复，用 CSS 定位。
     const lastReply = () => win.locator('[data-slot="assistant-message-body"]').last().textContent()
     await send('run something')
     await waitConnected(win)
@@ -143,7 +144,11 @@ describe('Trace tab', () => {
     await win.screenshot({ path: '.impeccable/review/trajectory-separated-context.png' })
     const assistant = ledger.locator('tr[data-kind="message"][data-request-purpose="turn"]:not([data-request-only])').first()
     await assistant.click()
-    await ledger.locator('aside').getByRole('button', { name: 'bash', exact: true }).waitFor()
+    // 调用按钮的可访问名称是工具名加参数 JSON（trajectory-details.tsx 的 assistantCalls，同 trajectory-view.browser.test）。
+    await ledger
+      .locator('aside')
+      .getByRole('button', { name: /^bash \{/ })
+      .waitFor()
     await assistant.locator('button[aria-pressed]').click()
     await ledger.locator('aside[data-inspector="request"]').waitFor()
     await ledger.getByRole('tab', { name: /^(Options|选项)$/ }).click()
@@ -173,8 +178,10 @@ describe('Trace tab', () => {
     await details.getByRole('tab', { name: /^(Payload|参数)$/ }).click()
     expect(await details.textContent()).toContain('echo traced')
     await details.getByRole('tab', { name: 'Schema', exact: true }).click()
-    expect(await details.textContent()).toContain('"bash"')
-    expect(await details.textContent()).toContain('parameters:')
+    // Schema 面板（29600adc 起的 ToolSchema）渲染工具名标题、描述与参数树，不再是 JSON/YAML 文本。
+    await details.getByRole('heading', { level: 3, name: 'bash', exact: true }).waitFor()
+    expect(await details.textContent()).toContain('Execute a bash command')
+    await details.getByRole('heading', { level: 4, name: /^(Parameters|参数)$/ }).waitFor()
     await details.getByRole('tab', { name: /^(Payload|参数)$/ }).click()
 
     // A completed Run appends records without losing the selected call.

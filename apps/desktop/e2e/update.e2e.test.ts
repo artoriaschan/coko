@@ -9,9 +9,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Page } from 'playwright'
-import { describe, expect, it, onTestFinished } from 'vitest'
-import { BACKGROUND_ENV, processExists, waitFor } from './harness.ts'
+import { beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { BACKGROUND_ENV, holdPackagedApp, NO_SYSTEM_PROXY, PACKAGED_LOCK_TIMEOUT, processExists, recordLaunch, waitFor } from './harness.ts'
 import { readLogRecords } from './logs.ts'
+
+beforeAll(holdPackagedApp, PACKAGED_LOCK_TIMEOUT)
 
 const desktopRoot = fileURLToPath(new URL('..', import.meta.url))
 const outDir = join(desktopRoot, 'out', `Coko-${process.platform}-${process.arch}`)
@@ -58,10 +60,11 @@ async function launchPackaged(env: Record<string, string>): Promise<{ child: Chi
   const base: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined && !STRIPPED.test(key)) base[key] = value
   const visible = process.env.COKO_E2E_VISIBLE === '1' ? { COKO_E2E_VISIBLE: '1' } : {}
-  const child = spawn(executable, ['--remote-debugging-port=0'], {
+  const child = spawn(executable, ['--remote-debugging-port=0', NO_SYSTEM_PROXY], {
     env: { ...base, ...BACKGROUND_ENV, ...visible, ...env },
     stdio: ['ignore', 'ignore', 'pipe'],
   })
+  recordLaunch(child.pid)
   const exited = new Promise<number | null>((resolve) => child.once('exit', (code) => resolve(code)))
   onTestFinished(async () => {
     const children = child.pid === undefined ? [] : childProcesses(child.pid)

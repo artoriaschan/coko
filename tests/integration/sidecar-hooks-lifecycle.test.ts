@@ -8,6 +8,7 @@ import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { API_ROUTES, apiPaths, goalPaths, hookPaths, permissionPaths, runPaths, schedulePaths, type HooksResponse } from '@coko/protocol'
+import { DATE_TEST_BLOCK, DATE_TEST_ENV } from './date-state-fixture.ts'
 import { advanceClock, client, connect, exchange, fauxScript, notifyMessages, sidecarDirs, startSidecar, tempDir } from './sidecar-harness.ts'
 
 type Logged = { role: string; content: unknown }[]
@@ -93,7 +94,7 @@ describe('UserPromptSubmit', () => {
           { content: 'goal set' },
           { content: 'round one' },
         ],
-        { root, hooks: { UserPromptSubmit: [group(recording(record, body))] }, env: { COKO_TEST_CLOCK: '1' } },
+        { root, hooks: { UserPromptSubmit: [group(recording(record, body))] }, env: DATE_TEST_ENV },
       )
 
       // 拒绝：400 hook-blocked，原因为 stderr；没有 Run、没有 user message；hook_run blocked（不属于任何 Run）。
@@ -107,9 +108,9 @@ describe('UserPromptSubmit', () => {
       expect(h.of('message')).toEqual([])
       expect(await h.requests()).toEqual([])
 
-      // 追加上下文：模型收到的 user message 中用户原文与 Hook 的上下文是两个文本块。
+      // 追加上下文：模型收到的 user message 中用户原文与 Hook 的上下文是两个文本块（首个 Run 的日期 State Update 在最前，docs/subsystems/context.md）。
       await h.send('hello')
-      expect(lastUser((await h.requests())[0]!)).toEqual(['hello', '<hook-context>\nbranch is main\n</hook-context>'])
+      expect(lastUser((await h.requests())[0]!)).toEqual([DATE_TEST_BLOCK, 'hello', '<hook-context>\nbranch is main\n</hook-context>'])
       expect(h.hookRuns().at(-1)).toMatchObject({ outcome: 'context', message: 'branch is main' })
       const [first, second] = await records(record)
       expect(first).toMatchObject({ hook_event_name: 'UserPromptSubmit', prompt: 'BLOCK-ME please', permission_mode: 'full-access', session_id: h.sessionId })

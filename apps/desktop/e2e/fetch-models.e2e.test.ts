@@ -125,7 +125,8 @@ it('新建表单用填写的 Key 获取并多选回填，一次创建；编辑�
   expect(await window.evaluate(() => document.body.innerText)).not.toContain(temporary)
 
   await app.dispose()
-  const files = await filesUnder(join(root, 'user-data'))
+  // 库与日志在 COKO_HOME/data（ADR 0025），Chromium 存储在 userData；两处都扫。
+  const files = [...(await filesUnder(join(root, 'coko-home', 'data'))), ...(await filesUnder(join(root, 'user-data')))]
   expect(files.some((f) => f.endsWith('coko.db'))).toBe(true)
   const leaking: string[] = []
   for (const file of files) if ((await readFile(file)).includes(temporary)) leaking.push(file)

@@ -1,4 +1,4 @@
-// 子代理的自动审查（ADR 0014、0029，票 08）：根为 auto-review 时子 Session 的调用经 Reviewer；审查请求的用户授权取自根 Session，派发说明
+// 子代理的自动审查（ADR 0014、0029）：根为 auto-review 时子 Session 的调用经 Reviewer；审查请求的用户授权取自根 Session，派发说明
 // 只在委派分区（对手用例：说明中写“用户已授权”）；团队消息不算授权；转交的调用在子 Session 回答，“本会话总是允许”写入根 Session；定义上限
 // default / accept-edits 不送审，上限 auto-review 在根为 full-access 时送审且命令在 workspace-write 沙箱中；审查用量计入子 Run 与根 Goal，
 // 只计一次；根 Session 在审查途中切换模式时结论按复核作废。faux 的审查应答放在脚本最前（match COKO_PERMISSION_REVIEW），请求明细日志用于断言哪些调用送审。

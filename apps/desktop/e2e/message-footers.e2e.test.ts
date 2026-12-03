@@ -1,16 +1,16 @@
-// Real Electron + real Sidecar with controlled model responses; native clipboard is restored after verification.
+// Real Electron + real Sidecar with controlled model responses; copy goes to the renderer clipboard stub, not the system clipboard.
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, type LaunchedApp } from './harness.ts'
+import { assistantBodies, createProjectDraft, launchApp, stubClipboard, type LaunchedApp } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.dispose()
 })
 
-it('completed assistant footers copy raw Markdown through the host clipboard and keep usage accessible after reload and without hover', async () => {
+it('completed assistant footers copy raw Markdown and keep usage accessible after reload and without hover', async () => {
   const root = await mkdtemp(join(tmpdir(), 'coko-footers-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const workspace = join(root, 'workspace')
@@ -36,7 +36,7 @@ it('completed assistant footers copy raw Markdown through the host clipboard and
   for (const [index, text] of ['first prompt', 'second prompt'].entries()) {
     await composer.fill(text)
     await composer.press('Enter')
-    await page.locator('[data-slot="assistant-message-body"]').nth(index).waitFor({ timeout: 30_000 })
+    await assistantBodies(page).nth(index).waitFor({ timeout: 30_000 })
     await page.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
     await expect.poll(() => page.locator('[data-slot="assistant-footer"]').count()).toBe(index + 1)
   }
@@ -54,13 +54,9 @@ it('completed assistant footers copy raw Markdown through the host clipboard and
     await cdp.detach()
   }
   await footer.hover()
-  const clipboard = await app.app.evaluate(({ clipboard }) => clipboard.readText())
-  try {
-    await controls.locator('[data-action="copy-message"]').click()
-    await expect.poll(() => app.app.evaluate(({ clipboard }) => clipboard.readText())).toBe(raw)
-  } finally {
-    await app.app.evaluate(({ clipboard }, text) => clipboard.writeText(text), clipboard)
-  }
+  const copied = await stubClipboard(page)
+  await controls.locator('[data-action="copy-message"]').click()
+  await expect.poll(copied).toBe(raw)
   expect(await page.locator('[data-slot="run-usage"]').count()).toBe(0)
   expect(await footer.textContent()).not.toMatch(/\$|Unpriced|未定价/)
   const timestamp = await footer.locator('time').getAttribute('datetime')
@@ -112,7 +108,7 @@ it('keyboard assistant branch opens empty target, keeps source draft/records/cur
   for (const [index, prompt] of ['first instruction', 'later instruction'].entries()) {
     await composer.fill(prompt)
     await composer.press('Enter')
-    await page.locator('[data-slot="assistant-message-body"]').nth(index).waitFor({ timeout: 30_000 })
+    await assistantBodies(page).nth(index).waitFor({ timeout: 30_000 })
     await page.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
     await expect.poll(() => page.locator('[data-slot="assistant-footer"]').count()).toBe(index + 1)
   }
@@ -133,7 +129,7 @@ it('keyboard assistant branch opens empty target, keeps source draft/records/cur
   expect(target.session.projectId).toBe(source.session.projectId)
   expect(target.session.model).toEqual(source.session.model)
   expect(target.entries[0].payload).toMatchObject({ sessionId: sourceId, boundary: 'assistant-inclusive' })
-  expect(await page.locator('[data-slot="assistant-message-body"]').allTextContents()).toEqual(['First complete reply.'])
+  expect(await assistantBodies(page).allTextContents()).toEqual(['First complete reply.'])
   expect(await page.locator('[data-slot="assistant-footer"] time').getAttribute('datetime')).toBe(originalTime)
   expect(await readFile(join(workspace, 'fact.txt'), 'utf8')).toBe('current second bytes')
   expect(await page.evaluate(async (id) => (await (await fetch(`/api/sessions/${id}/trace`)).json()).totals.tokens, targetId)).toBe(0)

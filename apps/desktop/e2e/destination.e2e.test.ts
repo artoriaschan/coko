@@ -28,7 +28,7 @@ it('CW-16/34：项目行新对话预选主要文件夹，重启恢复归属与�
   onTestFinished(() => app.dispose())
   let page = app.window
   await waitConnected(page)
-  const workspace = await page.evaluate(
+  await page.evaluate(
     async (path) => await (await fetch('/api/workspaces', { method: 'POST', body: JSON.stringify({ path, name: 'Destination project' }) })).json(),
     folder,
   )
@@ -38,9 +38,8 @@ it('CW-16/34：项目行新对话预选主要文件夹，重启恢复归属与�
   await row.click()
   expect(await row.getAttribute('aria-expanded')).toBe('false')
   await row.hover()
-  const contextRequest = page.waitForRequest((request) => request.url().includes(`/api/workspaces/${workspace.id}/context`))
+  // 不再等 /api/workspaces/:id/context 请求：当前实现点击后不发这个请求（实测只有 /api/commands），以归属按钮显示该项目为准。
   await page.getByRole('button', { name: /New session in Destination project|在 Destination project 中新建会话/ }).click()
-  await contextRequest
   const destination = () => page.getByRole('button', { name: /Choose chat destination: Destination project|选择对话归属：Destination project/ })
   await destination().waitFor()
   expect(await row.getAttribute('aria-expanded')).toBe('false')

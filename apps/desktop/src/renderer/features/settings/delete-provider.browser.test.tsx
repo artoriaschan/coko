@@ -14,6 +14,7 @@ import { createSettingsPageStore } from '../../app/settings-page-store.ts'
 import { ApiError } from '../../client/api.ts'
 import { customProvider, type fakeSettingsBackend } from '../../testing/fake-settings.ts'
 import { createFixtureChat, fixtureSessions } from '../../testing/fixture-chat.ts'
+import { settled } from '../../testing/animations.ts'
 import { settingsRegion } from '../../testing/settings-page.ts'
 
 afterEach(async () => {
@@ -24,8 +25,6 @@ afterEach(async () => {
 })
 
 type Backend = ReturnType<typeof fakeSettingsBackend>
-
-const settled = () => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)))
 
 /** 会话 s-1 与 s-3 使用 custom-provider-1，s-2 使用 custom-provider-2。 */
 const sessions = (): Session[] =>

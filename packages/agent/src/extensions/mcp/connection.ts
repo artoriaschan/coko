@@ -49,6 +49,21 @@ export function isMcpAuthError(error: unknown): boolean {
   return false
 }
 
+/** 退避重连计时用的时钟：同宿主 ClockPort 的 now / setTimer（在 UTC 毫秒 at 调用 fire，返回取消函数）。 */
+export interface McpClock {
+  now(): number
+  setTimer(at: number, fire: () => void): () => void
+}
+
+const systemClock: McpClock = {
+  now: () => Date.now(),
+  setTimer(at, fire) {
+    const handle = setTimeout(fire, Math.max(0, at - Date.now()))
+    handle.unref?.()
+    return () => clearTimeout(handle)
+  },
+}
+
 export interface McpConnectionOptions {
   /** Server name (diagnostics, tool names). */
   name: string
@@ -63,6 +78,8 @@ export interface McpConnectionOptions {
   connectTimeoutMs?: number
   /** Default 1, 2, 4 seconds. */
   reconnectDelaysMs?: readonly number[]
+  /** 退避重连的时钟（宿主的 ClockPort；测试构建可为可控时钟）。缺省为系统时钟（setTimeout，unref）。 */
+  clock?: McpClock
   /** Per-request default timeout in milliseconds (the server's `timeout`). */
   requestTimeoutMs?: number
   /** Applied to every error text and stderr tail kept by the connection (Secret values, credentials). */
@@ -90,7 +107,7 @@ export class McpConnection {
   #client: McpClient | undefined
   #opening: Promise<void> | undefined
   #closedByUs = new WeakSet<McpClient>()
-  #retryTimer: NodeJS.Timeout | undefined
+  #cancelRetry: (() => void) | undefined
   #reconnectAttempts = 0
   #shutdown = false
   readonly #listRevisions: Record<McpListKind, number> = { prompts: 0, resources: 0 }
@@ -165,8 +182,8 @@ export class McpConnection {
   /** Close the connection (stdio: stdin closed, then SIGTERM, then SIGKILL by the transport). Status becomes idle. */
   async close(): Promise<void> {
     this.#shutdown = true
-    clearTimeout(this.#retryTimer)
-    this.#retryTimer = undefined
+    this.#cancelRetry?.()
+    this.#cancelRetry = undefined
     await this.#opening?.catch(() => undefined)
     const client = this.#client
     this.#client = undefined
@@ -328,8 +345,9 @@ export class McpConnection {
     const delays = this.#options.reconnectDelaysMs ?? MCP_RECONNECT_DELAYS_MS
     const delay = delays[this.#reconnectAttempts]
     if (delay === undefined || this.#shutdown) return
-    this.#retryTimer = setTimeout(() => {
-      this.#retryTimer = undefined
+    const clock = this.#options.clock ?? systemClock
+    this.#cancelRetry = clock.setTimer(clock.now() + delay, () => {
+      this.#cancelRetry = undefined
       if (this.#shutdown) return
       this.#reconnectAttempts++
       const attempt = this.#reconnectAttempts
@@ -337,8 +355,7 @@ export class McpConnection {
         // A failed attempt keeps counting; a success reset the counter in #open.
         if (this.#status === 'failed' && this.#reconnectAttempts === attempt) this.#scheduleRetry()
       })
-    }, delay)
-    this.#retryTimer.unref?.()
+    })
   }
 
   async #refreshTools(client: McpClient): Promise<void> {

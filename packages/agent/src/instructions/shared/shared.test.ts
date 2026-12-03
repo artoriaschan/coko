@@ -85,7 +85,7 @@ describe('能力配置默认值', () => {
       instructions: { enabled: true },
       skills: { enabled: true, disabled: [] },
       commands: { enabled: true, disabled: [] },
-      mcp: { enabled: true },
+      mcp: { enabled: true, toolSearch: true },
       memory: { enabled: true },
       context: { autoCompact: true, trimOldToolResults: true },
       hooks: { enabled: true },

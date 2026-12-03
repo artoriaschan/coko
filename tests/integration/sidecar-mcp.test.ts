@@ -1,13 +1,25 @@
 // MCP 连接与工具：真实 Sidecar + 仓库内的 stdio 与 HTTP 测试 Server。覆盖工具进入模型请求、审批与权限类 external、
 // mcp__<server> 规则、disabledTools、isError、截断、超时与 _meta.idempotencyKey；项目 .mcp.json 的批准（ADR 0008）；连接失败不阻止 Run、
-// 崩溃后 failed 带 stderr 尾部与自动重连、手动重连、有序关闭后子进程退出。
+// 崩溃后 failed 带 stderr 尾部与自动重连（退避在测试时钟上拨快，不等真实时间）、手动重连、有序关闭后子进程退出。
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { API_ROUTES, apiPaths, mcpPaths, permissionPaths, type McpResponse, type McpServerInfo } from '@coko/protocol'
 import { startHttpFixture, stdioServerConfig, stdioServerEntry } from '../fixtures/mcp/index.ts'
-import { client, connect, exchange, fauxScript, isRunEnd, sidecarDirs, startSidecar, tempDir, waitApproval, type Stream } from './sidecar-harness.ts'
+import {
+  advanceClock,
+  client,
+  connect,
+  exchange,
+  fauxScript,
+  isRunEnd,
+  sidecarDirs,
+  startSidecar,
+  tempDir,
+  waitApproval,
+  type Stream,
+} from './sidecar-harness.ts'
 
 type Api = ReturnType<typeof client>
 
@@ -71,6 +83,8 @@ async function waitServer(api: Api, workspaceId: string, name: string, match: (s
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
 }
+
+const status = async (api: Api, workspaceId: string, name: string) => (await server(api, workspaceId, name))?.status
 
 describe('MCP 连接与工具', () => {
   it('stdio 与 HTTP：工具进入模型请求；default 审批、mcp__<server> 规则、full-access 免审批；isError、截断、超时与幂等键', { timeout: 90_000 }, async () => {
@@ -232,7 +246,8 @@ describe('MCP 连接与工具', () => {
   })
 
   it('连接失败不阻止 Run；崩溃后 failed 带 stderr 尾部并自动重连；重连用尽后 /api/mcp/reconnect 恢复；有序关闭后子进程退出', { timeout: 90_000 }, async () => {
-    const ctx = await setup([{ content: 'still works' }])
+    // 测试时钟：1、2、4 秒的退避只随 advanceClock 前进。
+    const ctx = await setup([{ content: 'still works' }], { env: { COKO_TEST_CLOCK: '1' } })
     const { api, stream, workspace, root } = ctx
     const log = join(root, 'lifecycle.jsonl')
     const flag = join(root, 'fail.flag')
@@ -259,18 +274,33 @@ describe('MCP 连接与工具', () => {
     const crashed = await waitServer(api, workspace.id, 'local', (s) => s.status === 'failed')
     expect(crashed.error).toBe('Connection closed')
     expect(crashed.stderrTail).toContain('fixture booted')
+    // 第一次退避 1 秒：拨快后才重连。
+    await advanceClock(api, 1_000)
     await waitServer(api, workspace.id, 'local', (s) => s.status === 'connected')
     const [, second] = await starts()
     expect(second).toBeDefined()
     expect(second).not.toBe(first)
 
-    // 之后每次启动都失败：1、2、4 秒退避的 3 次重连用尽，停在 failed。
+    // 之后每次启动都失败：1、2、4 秒退避的 3 次重连用尽，停在 failed。每次失败后（status failed）下一次退避的计时器已设定；
+    // 拨快到期前 1 毫秒不重连，到期才重连（拨快时同步触发，状态先变为 connecting）。
     await writeFile(flag, '')
     process.kill(second!, 'SIGKILL')
-    await expect.poll(async () => (await starts()).length, { timeout: 20_000 }).toBe(5)
-    const exhausted = await waitServer(api, workspace.id, 'local', (s) => s.status === 'failed')
+    let exhausted = await waitServer(api, workspace.id, 'local', (s) => s.status === 'failed')
+    for (const [delay, attempts] of [
+      [1_000, 3],
+      [2_000, 4],
+      [4_000, 5],
+    ] as const) {
+      await advanceClock(api, delay - 1)
+      expect([await status(api, workspace.id, 'local'), (await starts()).length]).toEqual(['failed', attempts - 1])
+      await advanceClock(api, 1)
+      await expect.poll(async () => (await starts()).length, { timeout: 20_000 }).toBe(attempts)
+      exhausted = await waitServer(api, workspace.id, 'local', (s) => s.status === 'failed')
+    }
     expect(exhausted.stderrTail).toContain('fail flag present')
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    // 用尽：拨快远超退避总长，没有第 4 次自动重连（拨快后仍为 failed，不是 connecting），启动次数不变。
+    await advanceClock(api, 60_000)
+    expect(await status(api, workspace.id, 'local')).toBe('failed')
     expect((await starts()).length).toBe(5)
 
     await rm(flag)

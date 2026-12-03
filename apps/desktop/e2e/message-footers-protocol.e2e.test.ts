@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionEntryRecord } from '@coko/protocol'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp } from './harness.ts'
+import { assistantBodies, createProjectDraft, launchApp, userBubbles, waitConnected, type LaunchedApp } from './harness.ts'
 
 const sse = (event: object) => `data: ${JSON.stringify(event)}\n\n`
 const chunk = (delta: object, finish: string | null, usage?: object) =>
@@ -134,7 +134,7 @@ async function installProvider(app: LaunchedApp, baseUrl: string) {
 async function send(app: LaunchedApp, text: string, answer: string, count: number) {
   await composer(app).fill(text)
   await composer(app).press('Enter')
-  await app.window.locator('[data-slot="assistant-message-body"]').filter({ hasText: answer }).waitFor({ timeout: 30_000 })
+  await assistantBodies(app.window).filter({ hasText: answer }).waitFor({ timeout: 30_000 })
   await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
   await expect.poll(() => app.window.locator('[data-slot="assistant-footer"]').count()).toBe(count)
 }
@@ -314,11 +314,11 @@ it('actual cancellation and failed/successful compaction retain reported usage i
   await composer(app).fill('cancel protocol')
   await composer(app).press('Enter')
   // First-send opens/subscribes the new Session after its API response. Start the controlled stream only after its committed user row arrives.
-  await app.window.locator('[data-slot="user-bubble"]').filter({ hasText: 'cancel protocol' }).waitFor()
+  await userBubbles(app.window).filter({ hasText: 'cancel protocol' }).waitFor()
   await expect.poll(async () => subscriptions.has((await activeId(app))!)).toBe(true)
   await expect.poll(() => releasePartial !== undefined).toBe(true)
   releasePartial!()
-  await app.window.locator('[data-slot="assistant-message-body"]').filter({ hasText: 'Partial protocol' }).waitFor({ timeout: 30_000 })
+  await assistantBodies(app.window).filter({ hasText: 'Partial protocol' }).waitFor({ timeout: 30_000 })
   expect(await app.window.locator('[data-slot="assistant-footer"]').count()).toBe(0)
   await app.window.locator('[data-action="stop"]').click()
   await footer(app, 0).waitFor()

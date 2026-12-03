@@ -78,9 +78,13 @@ it('closeout: image-only first send contributes image estimate to the visible pr
   expect(Object.values(usage.breakdown).reduce<number>((total, value) => total + Number(value), 0)).toBe(usage.tokens)
   await page.locator('[data-context-ring]').click()
   const card = page.locator('[data-slot="context-card"]')
-  await expect.poll(() => card.locator('[data-part-value="prompt"]').textContent()).toContain(new Intl.NumberFormat('en-US').format(usage.breakdown.prompt))
+  // 卡片数值是紧凑 token 数与占比（5c098df2 起，同 context-ring.browser.test）：prompt ≥ 1200，显示为 nK。
+  const share = ((usage.breakdown.prompt / usage.tokens) * 100).toFixed(2)
+  await expect.poll(() => card.locator('[data-part-value="prompt"]').textContent()).toBe(`${Math.round(usage.breakdown.prompt / 1000)}K · ${share}%`)
   expect(await card.locator('dt').count()).toBe(5)
-  await page.screenshot({ path: '/tmp/coko-cw23-image-context.png' })
+  // 卡片里的当前模型名来自真实设置（原 context.e2e 的断言；Browser Mode 的环用例没有挂会话列表与设置）。
+  expect(await card.textContent()).toContain('Faux')
+  await page.screenshot({ path: join(root, 'cw23-image-context.png') })
   await page.keyboard.press('Escape')
   await card.waitFor({ state: 'detached' })
   expect(await page.locator('[data-context-ring]').evaluate((element) => element === document.activeElement)).toBe(true)
@@ -159,10 +163,11 @@ it('CW-23/42/43: final five actions from standalone, project, pinned and search 
     await expect.poll(() => page.getByRole('menu').count()).toBe(2)
     await page.keyboard.press('Escape')
     await child.waitFor({ state: 'detached' })
-    expect(await move.evaluate((element) => element === document.activeElement)).toBe(true)
+    // 菜单卸载后焦点异步回到触发处（实测稍后即在父项上），轮询而非立即读取；下方回到行同理。
+    await expect.poll(() => move.evaluate((element) => element === document.activeElement)).toBe(true)
     await page.keyboard.press('Escape')
     await menu.waitFor({ state: 'detached' })
-    expect(await row.evaluate((element) => element === document.activeElement)).toBe(true)
+    await expect.poll(() => row.evaluate((element) => element === document.activeElement)).toBe(true)
     await row
       .locator('..')
       .getByRole('button', { name: /^(More conversation actions|更多对话操作)$/ })
@@ -186,7 +191,7 @@ it('CW-23/42/43: final five actions from standalone, project, pinned and search 
 })
 
 it('CW-43/44: current Electron workbench geometry, long-list search, both themes and reduced motion at narrow main width', async () => {
-  const { folder, app, page } = await fixture()
+  const { root, folder, app, page } = await fixture()
   await page.evaluate(async (path) => {
     const workspace = await (
       await fetch('/api/workspaces', { method: 'POST', body: JSON.stringify({ path, name: 'Example project with a deliberately long neutral display name' }) })
@@ -211,7 +216,8 @@ it('CW-43/44: current Electron workbench geometry, long-list search, both themes
     const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
     const row = document.querySelector('[data-session-id]')!
     return {
-      sidebar: rect('[data-slot="app-frame-sidebar"]').width,
+      // 侧栏 Panel 由 react-resizable-panels 按百分比布局，窗口改尺寸后宽度带亚像素误差（实测 279.9921875）；按整像素比较。
+      sidebar: Math.round(rect('[data-slot="app-frame-sidebar"]').width),
       frameRadius: getComputedStyle(document.querySelector('[data-slot="app-frame"]')!).borderRadius,
       safeArea: rect('[data-workbench-window-controls]').height,
       nav: [...document.querySelectorAll('[data-workbench-nav]')].map((element) => element.getBoundingClientRect().height),
@@ -239,7 +245,7 @@ it('CW-43/44: current Electron workbench geometry, long-list search, both themes
   for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: theme === 'dark' ? 'dark' : 'light', reducedMotion: 'reduce' })
     await page.evaluate((theme) => document.documentElement.classList.toggle('dark', theme === 'dark'), theme)
-    await page.screenshot({ path: `/tmp/coko-cw23-workbench-${theme}.png` })
+    await page.screenshot({ path: join(root, `cw23-workbench-${theme}.png`) })
     await page.getByRole('button', { name: /^(Search|搜索)$/ }).click()
     const dialog = search(page)
     await dialog.getByRole('combobox').fill('Example conversation')
@@ -252,7 +258,7 @@ it('CW-43/44: current Electron workbench geometry, long-list search, both themes
       })),
     ).toEqual({ width: 640, height: 432, radius: '28px' })
     await dialog.getByRole('combobox').press('End')
-    await page.screenshot({ path: `/tmp/coko-cw23-search-${theme}.png` })
+    await page.screenshot({ path: join(root, `cw23-search-${theme}.png`) })
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'detached' })
   }
@@ -261,11 +267,11 @@ it('CW-43/44: current Electron workbench geometry, long-list search, both themes
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(520)
   await expect.poll(() => page.locator('[data-slot="app-frame-main"]').evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(390)
   await expect.poll(() => page.locator('[data-slot="composer"]').evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
-  await page.screenshot({ path: '/tmp/coko-cw23-narrow-dark-reduced.png' })
+  await page.screenshot({ path: join(root, 'cw23-narrow-dark-reduced.png') })
 })
 
 it('CW-66/88: an existing Session combines shared composer, planning, context warning and automatic compaction', { timeout: 120_000 }, async () => {
-  const { folder, page } = await fixture({
+  const { root, folder, page } = await fixture({
     contextWindow: 65_000,
     maxTokens: 4_000,
     responses: Array.from({ length: 10 }, () => ({ content: '## Goal\nExample retained context\n\n## Next Step\nContinue the example.' })),
@@ -295,7 +301,7 @@ it('CW-66/88: an existing Session combines shared composer, planning, context wa
   await page.locator('[data-context-ring]').click()
   const card = page.locator('[data-slot="context-card"]')
   await expect.poll(() => card.locator('dt').count()).toBe(5)
-  await page.screenshot({ path: '/tmp/coko-cw23-plan-context.png' })
+  await page.screenshot({ path: join(root, 'cw23-plan-context.png') })
   await page.keyboard.press('Escape')
   await card.waitFor({ state: 'detached' })
   await editor(page).fill('d'.repeat(60_000))

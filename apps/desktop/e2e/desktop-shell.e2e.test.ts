@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { electronPath } from '../tests/sidecar-fixture.ts'
-import { launchApp, launchSecondInstance, processExists, realSidecarEntry, waitFor, type LaunchedApp, type LaunchOptions } from './harness.ts'
+import { launchApp, launchSecondInstance, processExists, realSidecarEntry, waitFor, type LaunchedApp, type LaunchOptions, lastReply } from './harness.ts'
 import { readLogRecords } from './logs.ts'
 
 const apps: LaunchedApp[] = []
@@ -97,20 +97,30 @@ describe('桌面壳', () => {
     })
     expect(visible.documentCookie).toBe('')
     // saveProvider、fetchProviderModels 与 setSecret 只把 Key 交给 main，不回传 Key（ADR 0004、0007、0010）。
+    // 附件、文件打开与菜单关闭等后续功能各自加了受控入口（e220d01d、7a2cd53f、341754ae、22f1f77d、4658b7b7、ffb573ce），都不回传 Key。
     expect(visible.bridgeKeys.sort()).toEqual([
       'boot',
       'cancelProviderModels',
       'checkForUpdates',
       'fetchProviderModels',
+      'getFilePath',
       'installUpdate',
       'log',
+      'onMenuClose',
       'onOpenSession',
       'onSidecarState',
       'onUpdateStatus',
+      'openDirectory',
+      'openFile',
       'openLogs',
       'pickDirectory',
+      'pickFiles',
+      'readPickedImage',
+      'requestCloseWindow',
+      'revealFile',
       'saveProvider',
       'setSecret',
+      'validatePickedFile',
     ])
     expect(visible.echoSetCookie).toBeNull()
     expect(visible.exchange).toBe(404)
@@ -190,7 +200,7 @@ describe('桌面壳', () => {
   it('Sidecar 启动失败时 renderer 显示失败状态与诊断入口（打开日志文件夹）；后台模式不弹错误对话框、只记日志；stderr 脱敏后写入 desktop.jsonl', async () => {
     const fixtureGate = join(await import('node:os').then((os) => os.tmpdir()), `coko-gate-${process.pid}-${Date.now()}`)
     const secret = 'sk-stderrSecretValue123456'
-    const { mkdtemp, realpath, rm } = await import('node:fs/promises')
+    const { mkdtemp, rm } = await import('node:fs/promises')
     // 测试自己持有目录：dispose 之后还要读取日志。
     const dir = await mkdtemp(join(await import('node:os').then((os) => os.tmpdir()), 'coko-fatal-'))
     onTestFinished(() => rm(dir, { recursive: true, force: true }))
@@ -216,7 +226,8 @@ describe('桌面壳', () => {
     const boxes = () =>
       app.app.evaluate(() => (globalThis as { __boxes?: { type?: string; message?: string; detail?: string; buttons?: string[] }[] }).__boxes ?? [])
     const opened = () => app.app.evaluate(() => (globalThis as { __opened?: string[] }).__opened ?? [])
-    const logsDir = join(await realpath(dir), 'coko-home', 'data', 'logs')
+    // main 按 COKO_HOME 原样（resolve，不解析符号链接）定位日志目录（ADR 0025），不是 Electron 已 realpath 的 userData。
+    const logsDir = join(dir, 'coko-home', 'data', 'logs')
     await expect.poll(() => status(app).getAttribute('data-connection'), { timeout: 15_000 }).toBe('failed')
     expect(await app.window.locator('[data-error-code]').getAttribute('data-error-code')).toBe('fixture-fatal')
     // 后台模式（harness 的 COKO_E2E_BACKGROUND）不弹原生错误框（会抢前台），以日志代替，见下方读回；日志文件夹从窗口内的诊断入口打开。
@@ -240,7 +251,7 @@ describe('桌面壳', () => {
   })
 
   it('Sidecar 在 ready 之后退出：main 重启并重新交换 cookie，renderer 重连后数据仍在、可以继续对话', async () => {
-    const { mkdir, mkdtemp, rm } = await import('node:fs/promises')
+    const { mkdir, mkdtemp, realpath, rm } = await import('node:fs/promises')
     const root = await mkdtemp(join(await import('node:os').then((os) => os.tmpdir()), 'coko-restart-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
     const workspace = join(root, 'workspace')
@@ -271,7 +282,8 @@ describe('桌面壳', () => {
     expect(processExists(pid!)).toBe(false)
     // 经代理的 HTTP 使用重新交换的 cookie；数据来自同一个库。
     const workspaces = await app.window.evaluate(async () => (await (await fetch('/api/workspaces')).json()) as { workspaces: { path: string }[] })
-    expect(workspaces.workspaces.map((w) => w.path)).toEqual([workspace])
+    // Sidecar 登记 Workspace 时存真实路径（/var → /private/var）。
+    expect(workspaces.workspaces.map((w) => w.path)).toEqual([await realpath(workspace)])
 
     // WebSocket 连向新 Sidecar：发送后看到回复。
     await app.window.reload()
@@ -281,9 +293,7 @@ describe('桌面壳', () => {
     await composer.click()
     await composer.fill('still there?')
     await composer.press('Enter')
-    await expect
-      .poll(() => app.window.getByRole('article', { name: 'Coko' }).last().textContent(), { timeout: 30_000 })
-      .toBe('Answered by the restarted sidecar.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Answered by the restarted sidecar.')
     await app.dispose()
     const records = await readLogRecords(join(root, 'coko-home', 'data', 'logs', 'desktop.jsonl'))
     expect(records.map((r) => r.message)).toEqual(expect.arrayContaining(['sidecar exited unexpectedly', 'sidecar restarting', 'sidecar restarted']))

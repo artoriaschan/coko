@@ -9,6 +9,7 @@ import { createConnectionStore } from '../../app/connection-store.ts'
 import { createPreferences } from '../../app/preferences.ts'
 import { createSettingsPageStore } from '../../app/settings-page-store.ts'
 import { createFixtureChat } from '../../testing/fixture-chat.ts'
+import { openToolCard } from '../../testing/tool-card.ts'
 
 const entry = (seq: number, kind: string, payload: unknown): SessionEntryRecord => ({
   sessionId: 's-1',
@@ -66,7 +67,7 @@ it('actual App: terminal preserves the real command, ANSI output and recorded ex
     result(3, 'b', raw, { output: raw, exit_code: 7, wall_time_seconds: 0.4, truncated: false }, true),
     entry(4, 'run_end', { status: 'error' }),
   ])
-  await page.getByRole('button', { name: /Bash/ }).click()
+  await openToolCard(/Bash/)
   const terminal = document.querySelector<HTMLElement>('[data-terminal]')!
   expect(terminal).not.toBeNull()
   expect([...terminal.querySelectorAll('[data-command-text]')].map((el) => el.textContent).join('')).toBe(command)
@@ -94,7 +95,7 @@ it('actual App: command is copyable before output; streaming and committed resul
     runId: 'run-1',
     event: { type: 'tool_start', toolCallId: 'b', toolName: 'bash', args: { command } },
   })
-  await page.getByRole('button', { name: /Bash/ }).click()
+  await openToolCard(/Bash/)
   const terminal = document.querySelector('[data-terminal]')!
   await page.getByRole('button', { name: 'Copy command', exact: true }).click()
   expect(clipboard).toHaveBeenLastCalledWith(command)
@@ -199,7 +200,7 @@ it('actual App: blocked commands show real arguments and rejection, without a te
     },
     entry(4, 'run_end', { status: 'error' }),
   ])
-  await page.getByRole('button', { name: /Bash/ }).click()
+  await openToolCard(/Bash/)
   const body = document.querySelector('[data-slot="tool-card-body"]')!
   expect(body.textContent).toContain('touch protected')
   expect(body.textContent).toContain('blocked by policy')
@@ -224,7 +225,7 @@ it('actual App: selecting an earlier output line survives appended output and se
       event: { type: 'tool_update', toolCallId: 'selection', toolName: 'bash', partialResult: { content: [{ type: 'text', text }] } },
     })
   update(raw)
-  await page.getByRole('button', { name: /Bash/ }).click()
+  await openToolCard(/Bash/)
   const output = document.querySelector('[data-terminal-output]')!
   const firstText = document.createTreeWalker(output, NodeFilter.SHOW_TEXT).nextNode()!
   const range = document.createRange()

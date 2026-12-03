@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected } from './harness.ts'
+import { createProjectDraft, lastReply, launchApp, waitConnected } from './harness.ts'
 
 it('More downloads a redacted Session and its child as JSONL; Trace retains NDJSON', { timeout: 120_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'coko-download-e2e-'))
@@ -40,7 +40,7 @@ it('More downloads a redacted Session and its child as JSONL; Trace retains NDJS
   await composer.fill(`DOWNLOAD-PARENT keep ${secret}`)
   await composer.press('Enter')
   await waitConnected(win)
-  await expect.poll(() => win.locator('[data-slot="assistant-message-body"]').last().textContent(), { timeout: 30_000 }).toBe('Downloaded parent result.')
+  await expect.poll(() => lastReply(win), { timeout: 30_000 }).toBe('Downloaded parent result.')
   const sessionId = await win.locator('[data-session-id][aria-current="page"]').getAttribute('data-session-id')
   expect(sessionId).toBeTruthy()
   await app.app.evaluate(({ session }, dir) => {

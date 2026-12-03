@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, stubDirectoryPicker, waitConnected, type LaunchedApp } from './harness.ts'
+import { cokoHomeOf, createProjectDraft, launchApp, stubDirectoryPicker, waitConnected, type LaunchedApp } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -67,16 +67,17 @@ async function sendAndWait(page: Page, text: string, replies: number) {
 }
 
 describe('@ 文件引用', () => {
-  it('主输入框的系统附件选择插入 Workspace 引用，发送后协议记录与模型均收到引用', async () => {
+  // 附件按钮与粘贴的磁盘文件自 4658b7b7 起作为附件副本发送，不再插入 @ 引用（workbench.md#文件附件）；@ 引用由下一例覆盖。
+  it('主输入框的系统附件选择与粘贴的磁盘文件成为附件草稿，发送后协议记录与模型均收到附件副本', async () => {
     const { root, workspace, requestLog } = await prepare([{ content: 'ready' }, { content: 'attached' }])
     const app = await start(root)
     await addWorkspace(app, workspace)
     const page = app.window
     await sendAndWait(page, 'start', 1)
+    const fileDrafts = page.locator('[data-slot="file-drafts"]')
     await stubDirectoryPicker(app.app, [join(workspace, 'src/a.ts')])
     await page.getByRole('button', { name: /^(Add attachment|添加附件)$/ }).click()
-    await composerOf(page).locator('[data-file-reference="src/a.ts"]').waitFor()
-    expect(await composerOf(page).evaluate((element) => document.activeElement === element)).toBe(true)
+    await fileDrafts.getByText('a.ts', { exact: true }).waitFor()
     // 真实磁盘 File，经 preload 的 webUtils 解析路径；不在 renderer 伪造 path 属性。
     await page.evaluate(() => {
       const input = document.createElement('input')
@@ -92,17 +93,30 @@ describe('@ 文件引用', () => {
       document.querySelector('[contenteditable="true"]')!.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
       input.remove()
     })
-    await composerOf(page).locator('[data-file-reference="README.md"]').waitFor()
-    await page.keyboard.press('Enter')
+    await fileDrafts.getByText('README.md', { exact: true }).waitFor()
+    // 普通文件不转换为 @ 引用。
+    expect(await composerOf(page).locator('[data-file-reference]').count()).toBe(0)
+    await page.getByRole('button', { name: /^(Send|发送)$/ }).click()
     await expect.poll(() => page.getByRole('article', { name: 'Coko' }).count(), { timeout: 15_000 }).toBe(2)
-    const entries = await page.evaluate(async () => {
+    const { sessionId, blocks } = await page.evaluate(async () => {
       const { sessions } = (await (await fetch('/api/sessions')).json()) as { sessions: { id: string }[] }
-      const detail = (await (await fetch(`/api/sessions/${sessions[0]!.id}`)).json()) as { entries: { kind: string; payload: { role?: string } }[] }
-      return detail.entries.filter((entry) => entry.kind === 'message' && entry.payload.role === 'user')
+      const detail = (await (await fetch(`/api/sessions/${sessions[0]!.id}`)).json()) as {
+        entries: { kind: string; payload: { role?: string; content?: unknown } }[]
+      }
+      const user = detail.entries.filter((entry) => entry.kind === 'message' && entry.payload.role === 'user').at(-1)!
+      const content = Array.isArray(user.payload.content) ? (user.payload.content as { type: string; text?: string }[]) : []
+      return { sessionId: sessions[0]!.id, blocks: content.filter((block) => block.text?.startsWith('<coko_attachment>')).map((block) => block.text!) }
     })
-    expect(JSON.stringify(entries.at(-1))).toContain('@src/a.ts')
-    expect(JSON.stringify(entries.at(-1))).toContain('@README.md')
-    expect(await readFile(requestLog, 'utf8')).toContain('export const a = 1')
+    // 协议记录：两个附件块，各指向 COKO_HOME 下本会话的副本，副本内容与原文件一致。
+    const copies = blocks.map((block) => JSON.parse(block.slice('<coko_attachment>'.length, -'</coko_attachment>'.length)) as { name: string; path: string })
+    expect(copies.map((copy) => copy.name).sort()).toEqual(['README.md', 'a.ts'])
+    for (const copy of copies) expect(copy.path.startsWith(join(cokoHomeOf(root), 'data', 'attachments', sessionId))).toBe(true)
+    expect(await readFile(copies.find((copy) => copy.name === 'a.ts')!.path, 'utf8')).toBe('export const a = 1\n')
+    expect(await readFile(copies.find((copy) => copy.name === 'README.md')!.path, 'utf8')).toBe('# Readme\n')
+    // 模型收到同样的附件块（副本路径），由它按需读取。
+    const sent = await readFile(requestLog, 'utf8')
+    for (const copy of copies) expect(sent).toContain(copy.path)
+    expect(sent).toContain('<coko_attachment>')
   })
   it('@ 菜单搜索并插入文件（chip），发送后时间线显示引用 chip，模型收到 <file_reference> 块', async () => {
     const { root, workspace, requestLog } = await prepare([{ content: 'seen' }])

@@ -5,7 +5,7 @@ import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -25,6 +25,7 @@ async function setup(script: unknown) {
   await app.window.getByRole('heading', { level: 1, name: /^(New chat|新对话)$/ }).waitFor()
   await app.window.locator('[data-permission-mode]').click()
   await app.window.locator('[role="menuitemradio"][data-mode="full-access"]').click()
+  await app.window.getByRole('button', { name: /^(Turn on anyway|仍要开启)$/ }).click()
   await expect.poll(() => app.window.locator('[data-permission-mode]').getAttribute('data-permission-mode')).toBe('full-access')
   return { app, workspace }
 }
@@ -87,7 +88,7 @@ describe('dock', { timeout: 120_000 }, () => {
     expect(await dockCards(app)).toEqual(['todo-card', 'queue-card'])
     expect(await app.window.locator('[data-slot="goal-card"]').count()).toBe(0)
 
-    await expect.poll(() => app.window.getByRole('article', { name: 'Coko' }).last().textContent(), { timeout: 30_000 }).toBe('Noted the README request.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Noted the README request.')
     await expect.poll(() => queue.count(), { timeout: 10_000 }).toBe(0)
     // 未全部完成：下一个 Run 开始后仍显示。
     expect(await todo.isVisible()).toBe(true)

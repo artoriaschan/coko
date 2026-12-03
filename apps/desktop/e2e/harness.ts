@@ -1,8 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { appendFileSync } from 'node:fs'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, relative } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { _electron, type ElectronApplication, type Page } from 'playwright'
+import { _electron, type ElectronApplication, type Locator, type Page } from 'playwright'
+import { expect, inject } from 'vitest'
 import { createFixtureDir, electronPath, placeholderSidecarEntry, processExists, readFixtureEvents } from '../tests/sidecar-fixture.ts'
 
 const desktopRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -74,6 +77,38 @@ function testEnv(extra: Record<string, string>, dir: string, eventsPath: string,
   }
 }
 
+/**
+ * 登记本次启动的应用进程与当前用例，供 global-setup 的前台与 Dock 检查指出违规的用例。
+ * 只在 desktop-e2e 项目中有登记文件（desktop-release 复用本模块的其他导出时不登记）。
+ */
+export function recordLaunch(pid: number | undefined): void {
+  const log = inject('e2eLaunchLog')
+  if (pid === undefined || log === undefined) return
+  const { testPath, currentTestName } = expect.getState()
+  appendFileSync(log, JSON.stringify({ pid, file: testPath === undefined ? undefined : relative(desktopRoot, testPath), test: currentTestName }) + '\n')
+}
+
+/** 等锁的上限：另一个产物文件整个跑完（package-smoke 在过载时可到数分钟）。 */
+export const PACKAGED_LOCK_TIMEOUT = 600_000
+
+/**
+ * 读 out/ 打包产物的用例文件（package-smoke、update、third-party-notices）彼此不重叠运行：它们共用同一个 Coko.app 包，
+ * 按 bundle id 存放的系统级状态（如自动更新的缓存）也可能共享。用作文件的 beforeAll，返回的函数在文件结束时释放。
+ * 锁是 globalSetup 临时目录下的一个目录（mkdir 原子），等待期间占着一个 worker。
+ */
+export async function holdPackagedApp(): Promise<() => Promise<void>> {
+  const lock = inject('e2ePackagedLock')
+  for (;;) {
+    try {
+      await mkdir(lock)
+      return () => rm(lock, { recursive: true, force: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    await delay(200)
+  }
+}
+
 /** 真实 Sidecar 是 Electron 进程以 ELECTRON_RUN_AS_NODE 启动的子进程，按父进程与入口识别。 */
 function childSidecarPids(parentPid: number): number[] {
   const out = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' })
@@ -92,6 +127,7 @@ export async function launchApp(extra: Record<string, string> = {}, options: Lau
   const app = await _electron.launch({ executablePath: electronPath, args: launchArgs, env })
   // 应用关闭后 process() 不再可用，启动时记录。
   const electronPid = app.process().pid
+  recordLaunch(electronPid)
   const seen = new Set<number>()
   const sidecarPids = async () => {
     if (sidecar === 'placeholder') return (await readFixtureEvents(fixture.eventsPath)).filter((e) => e.event === 'spawned').map((e) => e.pid)
@@ -160,6 +196,7 @@ export async function waitFor(condition: () => boolean | Promise<boolean>, timeo
 export function launchSecondInstance(env: Record<string, string>): Promise<number | null> {
   return new Promise((resolve, reject) => {
     const child = spawn(electronPath, launchArgs, { env, stdio: 'ignore' })
+    recordLaunch(child.pid)
     const timer = setTimeout(() => {
       child.kill('SIGKILL')
       reject(new Error('Second instance did not exit'))
@@ -180,6 +217,27 @@ export async function waitConnected(window: Page): Promise<void> {
   )
 }
 
+/**
+ * 助手消息正文。助手 article 里正文之后还有页脚（用量、时间、操作按钮），整条 article 的 textContent 会把页脚文字
+ * 拼在正文后面（如 'first replyUsage unavailable16:50'）；读取回复文字一律经由这里，只取正文。`scope` 可以是页面或其中的区域（如回退折叠区）。
+ */
+export const assistantBodies = (scope: Page | Locator) => scope.getByRole('article', { name: 'Coko' }).locator('[data-slot="assistant-message-body"]')
+
+/** 最后一条助手消息的正文文字（不含页脚）。 */
+export const lastReply = (page: Page) => assistantBodies(page).last().textContent()
+
+/**
+ * Run 结束后过程内容收起两层（process-timeline.tsx）：Run 级的 run-process-control 与其中的过程组头。依次展开，让其中的
+ * 工具卡可见、可点；工具行自身默认收起，展开它由调用方决定。
+ */
+export async function expandRunProcess(page: Page): Promise<void> {
+  for (const control of await page.locator('[data-slot="run-process-control"][aria-expanded="false"]').all()) await control.click()
+  for (const header of await page.locator('[data-slot="process-group-header"][aria-expanded="false"]').all()) await header.click()
+}
+
+/** 用户消息气泡（不含页脚的时间与操作按钮）；同理，不读整条用户 article 的文字。 */
+export const userBubbles = (scope: Page | Locator) => scope.locator('[data-slot="user-message"] [data-slot="user-bubble"]')
+
 /** 替换目录选择对话框：依次返回给定路径。 */
 export async function stubDirectoryPicker(app: ElectronApplication, paths: string[]): Promise<void> {
   await app.evaluate(({ dialog }, picks) => {
@@ -189,6 +247,22 @@ export async function stubDirectoryPicker(app: ElectronApplication, paths: strin
       return next === undefined ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: [next] }
     }) as typeof dialog.showOpenDialog
   }, paths)
+}
+
+/**
+ * 替换 renderer 当前文档的 navigator.clipboard.writeText：复制写入页面内的替身，不碰系统剪贴板，E2E 运行期间用户剪贴板里的
+ * 文本、图片或文件都不受影响。做法同 dialog、shell 的替换，只是复制发生在 renderer，替换点也在 renderer；readText 保持原样，
+ * 权限拒绝路径照常可测。页面重新加载后替身失效。返回读取最近一次写入内容的函数（未写入时为 null）。
+ */
+export async function stubClipboard(page: Page): Promise<() => Promise<string | null>> {
+  await page.evaluate(() => {
+    Reflect.set(window, '__cokoClipboard', null)
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      configurable: true,
+      value: async (text: string) => void Reflect.set(window, '__cokoClipboard', text),
+    })
+  })
+  return () => page.evaluate(() => Reflect.get(window, '__cokoClipboard') as string | null)
 }
 
 export { processExists }

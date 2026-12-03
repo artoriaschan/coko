@@ -13,6 +13,7 @@ import { createPreferences } from '../../app/preferences.ts'
 import { createSettingsPageStore } from '../../app/settings-page-store.ts'
 import { catalogModel, customProvider, type fakeSettingsBackend } from '../../testing/fake-settings.ts'
 import { createFixtureChat } from '../../testing/fixture-chat.ts'
+import { settled } from '../../testing/animations.ts'
 import { settingsRegion } from '../../testing/settings-page.ts'
 
 afterEach(async () => {
@@ -25,15 +26,6 @@ afterEach(async () => {
 })
 
 type Backend = ReturnType<typeof fakeSettingsBackend>
-
-/** 等页面上的动画（弹窗缩放、菜单淡入）结束。 */
-const settled = () =>
-  Promise.all(
-    document
-      .getAnimations()
-      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-      .map((animation) => animation.finished.catch(() => undefined)),
-  )
 
 /** 渲染应用并打开设置的模型服务分区；seed 在读取设置前预置 Provider。 */
 async function openModels(locale: Locale, seed: (backend: Backend) => void = () => {}) {
