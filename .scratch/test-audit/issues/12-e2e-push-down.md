@@ -60,7 +60,7 @@ E2E 文件里各自的重启步骤没有搬进 `ui-wiring`：Electron 重启后�
 | `pnpm run typecheck`、`pnpm run lint`、`pnpm run check:docs` | 全仓 | 通过；`check:docs` 482 个文件 0 问题 |
 | `pnpm run format:check` | 全仓 | 只剩集成分支基线就有的 6 个文件（process-timeline.css 与 docs/ui/*.html 5 个），本票文件已格式化 |
 
-用例数 146 → 138（删 15 例、加 7 例），文件数 78 → 65，应用启动次数少 20 次（删掉的 15 例共启动 22 次，`ui-wiring` 启动 1 次；closeout 不变）。墙钟 627 → 568 秒，但改后起步 load 22.0 高于改前的 10.7，两次不可直接比较；按审计那次的单例耗时（`2026-12-03-e2e-tests.tsv`），删掉的 15 例中 14 例通过的合计 54.8 秒，`conversation-search` 当时失败、耗时不可用，新文件 16.9 秒，同负载下预计省 40 秒左右，未在同负载下实测。
+用例数 146 → 138（删 15 例、加 7 例），文件数 78 → 65，应用启动次数少 19 次（删掉的 15 例共启动 20 次，`ui-wiring` 启动 1 次；closeout 不变）。墙钟 627 → 568 秒，但改后起步 load 22.0 高于改前的 10.7，两次不可直接比较；按审计那次的单例耗时（`2026-12-03-e2e-tests.tsv`），删掉的 15 例中 14 例通过的合计 54.8 秒，`conversation-search` 当时失败、耗时不可用，新文件 16.9 秒，同负载下预计省 40 秒左右，未在同负载下实测。
 
 文档：`docs/subsystems/{projects,workbench,configuration,context}.md`、ADR 0020 与 0022 中指向被删文件的验证链接改指 `ui-wiring` 或对应的低层用例；`.scratch/conversation-workbench/evidence/23-closeout.md`（历史执行记录）的两个链接改为纯文本并注明已删，`.scratch/right-sidebar-session-diagnostics/spec.md` 去掉指向 `project-delete.e2e` 的写法参考。其余 `.scratch` 历史记录里以纯文本提到这些文件名的地方未改。
 
