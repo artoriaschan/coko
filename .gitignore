@@ -8,3 +8,4 @@ dist/
 .vitest/
 # 评测报告（pnpm run eval）
 tests/evals/reports/
+.impeccable/
