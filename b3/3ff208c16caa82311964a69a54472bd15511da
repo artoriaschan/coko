@@ -1,0 +1,14 @@
+.gitignore
+  h_43a589773184da 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "b33ff208c16caa82311964a69a54472bd15511da",
+  "prompts": {},
+  "humans": {
+    "h_43a589773184da": {
+      "author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
