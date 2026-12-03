@@ -5,7 +5,7 @@ import { SESSION_ENTRY_PAYLOAD_SCHEMAS, SessionEntry, SessionEntryRecord } from 
 const base = { sessionId: 's1', seq: 1, payloadVersion: 1, runId: 'r1', createdAt: 1 }
 
 describe('SessionEntry 按 kind 判别', () => {
-  it('预先声明规格表中全部 M2–M6 kind', () => {
+  it('声明全部条目 kind（含 M6 之后新增的 tool_load、state_update、plan_phase）', () => {
     expect(Object.keys(SESSION_ENTRY_PAYLOAD_SCHEMAS).toSorted()).toEqual(
       [
         'approval_decision',
@@ -42,6 +42,10 @@ describe('SessionEntry 按 kind 判别', () => {
         'team_task',
         'team_message',
         'model_request',
+        // M6 之后新增：MCP 按需加载（ADR 0003 工具加载事实）、ADR 0024 状态更新、ADR 0028 计划阶段。
+        'tool_load',
+        'state_update',
+        'plan_phase',
       ].toSorted(),
     )
   })

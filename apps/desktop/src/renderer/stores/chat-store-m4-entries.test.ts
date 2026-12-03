@@ -85,7 +85,7 @@ describe('chat store：M4 条目', () => {
     expect(buildTimeline(conversation).map((i) => i.kind)).toEqual(expected)
   })
 
-  it('assistant 消息带 usage 的 Run 结束后有 run-usage 项；没有 usage 时没有', async () => {
+  it('每个 Run 结束后都有 run-usage 项；没有 usage 时同样有（底栏显示未取得用量）', async () => {
     const { stream, store } = await openStore()
     const usage = { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 3, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
     const assistant = (withUsage: boolean) => ({
@@ -100,8 +100,9 @@ describe('chat store：M4 条目', () => {
     stream.deliver({ type: 'entry', sessionId: 's1', entry: record(3, 'message', assistant(false), 'r2') })
     stream.deliver({ type: 'entry', sessionId: 's1', entry: record(4, 'run_end', { status: 'completed' }, 'r2') })
     const items = buildTimeline(store.getState().conversations.s1!)
-    expect(items.map((i) => i.kind)).toEqual(['text', 'run-usage', 'text'])
+    expect(items.map((i) => i.kind)).toEqual(['text', 'run-usage', 'text', 'run-usage'])
     expect(items[1]).toMatchObject({ kind: 'run-usage', runId: 'r1' })
+    expect(items[3]).toMatchObject({ kind: 'run-usage', runId: 'r2' })
   })
 })
 
