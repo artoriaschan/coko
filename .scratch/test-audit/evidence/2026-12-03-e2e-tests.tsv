@@ -1,0 +1,147 @@
+file	test	status	seconds	first_failure_line
+apps/desktop/e2e/approvals.e2e.test.ts	审批卡 出现在输入区位置并接管它；允许一次后工具卡完成并显示决定，输入区恢复	failed	22.4	AssertionError: expected 30 to be less than or equal to 24
+apps/desktop/e2e/approvals.e2e.test.ts	审批卡 拒绝并说明原因后 Agent 继续；工具卡显示拒绝与原因，文件不存在	failed	33.6	Error: expected 'Understood, I will use notes/ instead…' to be 'Understood, I will use notes/ instead.' // Object.is equality
+apps/desktop/e2e/approvals.e2e.test.ts	审批卡 等待审批的会话不改变最后记录排序，侧栏不显示状态徽标	failed	53.2	Error: expected 'Second session reply.Usage unavailabl…' to be 'Second session reply.' // Object.is equality
+apps/desktop/e2e/artifacts.e2e.test.ts	Electron Artifacts shows live standalone deliveries and invokes native file actions through the bridge	passed	5.6	
+apps/desktop/e2e/attachments.e2e.test.ts	copied file attachments survive deleting the source and restarting Electron; native picker enforces the file cap	passed	7.2	
+apps/desktop/e2e/background.e2e.test.ts	E2E 后台模式 主窗口以不激活方式显示：透明、不聚焦、不在任务栏，renderer 照常渲染	passed	2.5	
+apps/desktop/e2e/branches.e2e.test.ts	CW-77: real Electron saves global prefix, prefills branch name and creates/checks out primary folder branch	passed	7.7	
+apps/desktop/e2e/chat.e2e.test.ts	对话闭环 compiled file details load path-derived syntax through the real read tool without changing workspace bytes	passed	3.1	
+apps/desktop/e2e/chat.e2e.test.ts	对话闭环 compiled read folding retains keyboard focus and successful real edit totals stay in the compact row	passed	3.3	
+apps/desktop/e2e/chat.e2e.test.ts	对话闭环 登记临时目录 → 新建会话 → 发送 → 流式回复与 write 工具卡 → 文件实际存在	passed	4.3	
+apps/desktop/e2e/chat.e2e.test.ts	对话闭环 Run 中停止按钮可用，停止后显示已停止并恢复发送	passed	2.4	
+apps/desktop/e2e/chat.e2e.test.ts	对话闭环 键盘：Escape 在输入区之外停止 Run，⌘N / Ctrl+N 新建会话并聚焦输入区	passed	2.5	
+apps/desktop/e2e/chat.e2e.test.ts	对话闭环 重启应用后会话列表、消息与工具卡仍在	passed	5.5	
+apps/desktop/e2e/chat.e2e.test.ts	对话闭环 模型出错时显示简短错误，重试后成功	passed	2.5	
+apps/desktop/e2e/chat.e2e.test.ts	对话闭环 document 带有平台标记；macOS 收起侧栏后控制条与标题避开红绿灯	passed	4.5	
+apps/desktop/e2e/commands.e2e.test.ts	/ 命令菜单 输入 / 看到按来源分组的菜单与 argument-hint；键盘选择后发送，时间线显示命令 chip 并可展开全文	passed	3.0	
+apps/desktop/e2e/commands.e2e.test.ts	/ 命令菜单 可用指针选择；Esc 关闭菜单且草稿不变	passed	2.1	
+apps/desktop/e2e/compaction.e2e.test.ts	压缩 自动压缩失败 Toast 与熔断暂停标记；/compact 状态行、分隔条与摘要展开	failed	6.7	AssertionError: expected 'first replyUsage unavailable16:28' to be 'first reply' // Object.is equality
+apps/desktop/e2e/config.e2e.test.ts	项目设置 General 分区显示项目设置路径与诊断；Permissions 分区列出 project 规则且没有删除入口	passed	2.1	
+apps/desktop/e2e/config.e2e.test.ts	项目设置 能力开关：指令、自动压缩、时间裁剪、MCP 与命令写入全局配置（其他全局键原样带回）；被项目关闭的项注明	passed	3.3	
+apps/desktop/e2e/context.e2e.test.ts	上下文环 环入口、越过预警线变色、HoverCard 的五类分项、Esc 关闭回到环、最窄窗口不挤压选择器	passed	2.9	
+apps/desktop/e2e/conversation-search.e2e.test.ts	search opens the identical existing pinned project Session without creating a conversation	failed	32.7	locator.waitFor: Timeout 30000ms exceeded.
+apps/desktop/e2e/conversation-status-header.e2e.test.ts	composes Session statistics, Token usage and header through replay in zh/en, light/dark and 390px	passed	13.5	
+apps/desktop/e2e/conversation-workbench-closeout.e2e.test.ts	closeout: project creation → first send → model title → persisted ownership and visible list	passed	4.5	
+apps/desktop/e2e/conversation-workbench-closeout.e2e.test.ts	closeout: image-only first send contributes image estimate to the visible prompt breakdown	failed	3.4	Error: expected '2K · 20.33%' to contain '2,080'
+apps/desktop/e2e/conversation-workbench-closeout.e2e.test.ts	closeout: archived current conversation disappears from recent and matching search, persists in archive	passed	4.1	
+apps/desktop/e2e/conversation-workbench-closeout.e2e.test.ts	CW-23/42/43: final five actions from standalone, project, pinned and search sources; submenu and edge focus return	failed	3.0	AssertionError: expected false to be true // Object.is equality
+apps/desktop/e2e/conversation-workbench-closeout.e2e.test.ts	CW-43/44: current Electron workbench geometry, long-list search, both themes and reduced motion at narrow main width	failed	2.9	AssertionError: expected { sidebar: 279.9921875, …(9) } to deeply equal { sidebar: 280, …(9) }
+apps/desktop/e2e/conversation-workbench-closeout.e2e.test.ts	CW-66/88: an existing Session combines shared composer, planning, context warning and automatic compaction	passed	4.7	
+apps/desktop/e2e/create-project.e2e.test.ts	CW-59：重复主要目录打开已有项目；归属菜单创建新项目并预选，首次发送归入新项目	passed	4.0	
+apps/desktop/e2e/create-project.e2e.test.ts	空白项目从侧栏创建、清洗名称和重名后直接开始项目会话	passed	2.6	
+apps/desktop/e2e/data-root.e2e.test.ts	业务库与两份日志在 COKO_HOME/data，旧 userData/data 原样保留	passed	1.5	
+apps/desktop/e2e/data-root.e2e.test.ts	main 用 Electron Documents 派生会话根，并尊重显式 COKO_CHATS_ROOT	passed	3.2	
+apps/desktop/e2e/desktop-shell.e2e.test.ts	构建产物 dist/sidecar 中有无界面运行的入口 headless.mjs；没有参数时以 4 退出	passed	0.2	
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 窗口加载 coko-app://app 并显示 Sidecar 已连接	passed	1.4	
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 renderer 经代理请求真实 Sidecar 的 health，并经头注入建立已认证的 WebSocket	passed	1.4	
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 renderer 读不到启动令牌或 cookie	failed	1.5	AssertionError: expected [ 'boot', …(21) ] to deeply equal [ 'boot', …(12) ]
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 非主窗口发往 sidecar 的 WebSocket 升级被取消，不到达 sidecar	passed	1.6	
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 退出后 Sidecar 进程不存在	passed	1.4	
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 有活动 Run 时退出先确认：取消后继续运行，确认后退出并关闭 Sidecar	passed	1.4	
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 Sidecar 启动失败时 renderer 显示失败状态与诊断入口（打开日志文件夹）；后台模式不弹错误对话框、只记日志；stderr 脱敏后写入 desktop.jsonl	failed	2.5	Error: expected [ Array(1) ] to deeply equal [ Array(1) ]
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 Sidecar 在 ready 之后退出：main 重启并重新交换 cookie，renderer 重连后数据仍在、可以继续对话	failed	2.2	AssertionError: expected [ Array(1) ] to deeply equal [ Array(1) ]
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 Sidecar 重启连续失败达到上限：renderer 进入 failed 并停止重连；后台模式不弹错误对话框，只记一次日志	passed	7.2	
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 目录选择经 preload 返回所选路径，取消时为 null	passed	0.6	
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 同一 userData 的第二个实例立即退出，不再启动 Sidecar	passed	1.9	
+apps/desktop/e2e/desktop-shell.e2e.test.ts	桌面壳 主窗口使用 macOS 窗口参数	passed	0.7	
+apps/desktop/e2e/destination.e2e.test.ts	CW-16/34：项目行新对话预选主要文件夹，重启恢复归属与文字；发送后出现在项目下并在主要目录执行	failed	32.5	page.waitForRequest: Timeout 30000ms exceeded while waiting for event "request"
+apps/desktop/e2e/developer-diagnostics.e2e.test.ts	Electron: developer diagnostics persists across restart and disabling removes the diagnostics page and card	passed	4.9	
+apps/desktop/e2e/diagnostic-progress.e2e.test.ts	diagnostic progress captures a real faux Run before streaming and settles assistant, tool and late run_end frames	passed	13.1	
+apps/desktop/e2e/dock.e2e.test.ts	dock Todo 卡：c/n、当前项、等待提示与 result；Run 中的追加指令进入 Queue 卡，送达后消失	failed	3.3	Error: expected 'default' to be 'full-access' // Object.is equality
+apps/desktop/e2e/dock.e2e.test.ts	dock 停止后未送达的追加指令回到输入区，Queue 卡消失	failed	3.3	Error: expected 'default' to be 'full-access' // Object.is equality
+apps/desktop/e2e/fetch-models.e2e.test.ts	新建表单用填写的 Key 获取并多选回填，一次创建；编辑时 Key 留空用已保存的 Key；关闭弹窗取消请求；临时 Key 不落盘	failed	3.7	AssertionError: expected false to be true // Object.is equality
+apps/desktop/e2e/first-send-worktree.e2e.test.ts	CW-65: real Electron sends its first project message in a new worktree from the selected base branch	passed	5.8	
+apps/desktop/e2e/first-send.e2e.test.ts	CW-26/41/62：独立新对话的草稿和配置跨切换与重启恢复；首次发送才创建专属目录，成功后清空	passed	6.6	
+apps/desktop/e2e/first-send.e2e.test.ts	首次发送被 Hook 拒绝时窗口提示失败并保留草稿，同草稿修正后只创建一个会话	passed	2.0	
+apps/desktop/e2e/goal.e2e.test.ts	Goal 卡与用量 建立 → 轮次增长 → 暂停 / 恢复 → 预算耗尽 → 编辑预算后恢复 → 完成显示证据；用量与接口一致；主题、窄窗口与键盘	passed	17.3	
+apps/desktop/e2e/handoff.e2e.test.ts	交接 /handoff → 当前目录 → 目标会话的草稿为摘要（未发送）→ 两边的交接行互相跳转；明暗主题对比度	passed	7.9	
+apps/desktop/e2e/hooks.e2e.test.ts	Hooks 分区 编辑全局 JSON（诊断、读回、冲突）、批准项目 Hook 与已改动、开关、明暗主题与键盘	passed	3.2	
+apps/desktop/e2e/images.e2e.test.ts	CW-63: native picker reads a chosen image, drafts survive Electron restart and image-only messages render in new and existing sessions	passed	5.8	
+apps/desktop/e2e/jobs.e2e.test.ts	后台任务视图 徽标 → Jobs tab 实时输出 → 停止后 killed、徽标消失；Job chip 打开对应 Job；通知行；390 px 窗口下可用	passed	5.8	
+apps/desktop/e2e/jobs.e2e.test.ts	后台任务视图 重启后重新打开会话：列表与输出从接口恢复	passed	5.6	
+apps/desktop/e2e/lsp.e2e.test.ts	代码智能分区 编辑全局 JSON（诊断、保存后列表）、Agent 调用后 running 与工具卡、键盘重启、明暗主题	passed	4.5	
+apps/desktop/e2e/markdown-startup.e2e.test.ts	native App: reloaded history and session switching start with fully styled Markdown	passed	3.5	
+apps/desktop/e2e/markdown-table-resize.e2e.test.ts	native App: offscreen Markdown tables keep natural row and scroll-container heights after window resizes	passed	4.0	
+apps/desktop/e2e/mcp-browser.e2e.test.ts	MCP 浏览器预设与认证 键盘添加浏览器 → playwright connected；需要认证的徽标与编辑请求头；截图工具卡显示缩略图；明暗主题	passed	6.4	
+apps/desktop/e2e/mcp.e2e.test.ts	MCP 分区 添加 stdio Server → connected 与工具数，停用后工具消失；Secret 只显示末四位；项目 Server 的批准对话框显示完整命令	passed	4.2	
+apps/desktop/e2e/memory.e2e.test.ts	Memory 工具卡显示记忆操作；Memory 分区列出模型写入的条目，删除、手动添加与编辑生效	passed	4.4	
+apps/desktop/e2e/memory.e2e.test.ts	Memory Memory 分区的搜索框：键盘输入后只列出匹配的条目，Escape 清空恢复列表；明暗主题下文字可读	passed	3.0	
+apps/desktop/e2e/message-footers-protocol.e2e.test.ts	actual protocol attempts reach Electron details, exclude title/history, branch with effective context and survive restart	passed	11.1	
+apps/desktop/e2e/message-footers-protocol.e2e.test.ts	actual cancellation and failed/successful compaction retain reported usage in terminal footers after restart	passed	6.2	
+apps/desktop/e2e/message-footers-protocol.e2e.test.ts	actual pending request crash keeps the completed request as an incomplete lower bound after recovery	passed	5.8	
+apps/desktop/e2e/message-footers.e2e.test.ts	completed assistant footers copy raw Markdown through the host clipboard and keep usage accessible after reload and without hover	passed	4.5	
+apps/desktop/e2e/message-footers.e2e.test.ts	keyboard assistant branch opens empty target, keeps source draft/records/current files and preserves Project	passed	3.9	
+apps/desktop/e2e/message-footers.e2e.test.ts	failed and stopped Runs without assistant text keep one no-cost footer each across reload	passed	4.5	
+apps/desktop/e2e/model-picker.e2e.test.ts	CW-29/30/31: select a second provider and a thinking level in a real window; Sidecar persists both	passed	3.1	
+apps/desktop/e2e/open-session.e2e.test.ts	通知点击打开会话（main → preload → renderer） main 发送 IPC.openSession：设置页关闭，打开该会话	failed	32.1	Error: expected 'First ready.Usage unavailable16:35' to be 'First ready.' // Object.is equality
+apps/desktop/e2e/package-smoke.e2e.test.ts	打包产物 smoke globalSetup 已产出可执行文件	passed	0.0	
+apps/desktop/e2e/package-smoke.e2e.test.ts	打包产物 smoke PTY：随包 node-pty 的 spawn-helper 可执行，tty 后台任务输出 ok	passed	4.5	
+apps/desktop/e2e/package-smoke.e2e.test.ts	打包产物 smoke 插件：从仓库夹具目录安装、批准后插件的 MCP Server 在产物中启动；语言服务器列在 executables 中	passed	1.6	
+apps/desktop/e2e/package-smoke.e2e.test.ts	打包产物 smoke 启动并完成一次 faux 对话；Sidecar 与 grep 使用随包资源；日志落盘且已脱敏	passed	5.0	
+apps/desktop/e2e/package-smoke.e2e.test.ts	打包产物 smoke 插件的语言服务器：批准后 lsp 调用在产物中启动它并登记为 kind lsp；退出后登记删除	passed	1.9	
+apps/desktop/e2e/package-smoke.e2e.test.ts	打包产物 smoke 无界面运行：产物中的 headless.mjs 以 stream-json 完成一次 faux 对话，最后一行 completed、退出 0、使用随包 ripgrep	passed	0.3	
+apps/desktop/e2e/permissions.e2e.test.ts	权限模式选择 Shift+Tab 在只读、默认、帮我批准、自动审查之间循环且不进入 full-access；菜单选 full-access 后有警示样式并免审批	passed	3.9	
+apps/desktop/e2e/permissions.e2e.test.ts	Permissions 设置与总是允许 Permissions 分区增删全局规则，下一次调用即按新规则判定	passed	3.3	
+apps/desktop/e2e/permissions.e2e.test.ts	Permissions 设置与总是允许 "总是允许"下拉：越界写入不显示；选"本工作区"后工具卡显示决定，同类调用不再询问	passed	3.5	
+apps/desktop/e2e/permissions.e2e.test.ts	自动审查 新对话选"自动审查"：Reviewer 放行的命令在工具卡标注并可展开理由，转交的命令审批卡带理由，允许后 Run 完成	passed	3.7	
+apps/desktop/e2e/plan.e2e.test.ts	Plan Mode 规划 → chip × 退出 → 提交计划、右栏自动打开 → 继续规划 → 右栏编辑后批准并执行：模式不变、计划卡	failed	33.8	locator.waitFor: Timeout 30000ms exceeded.
+apps/desktop/e2e/plan.e2e.test.ts	Plan Mode 完全访问权限下规划：模式菜单仍勾选该模式；chip × 退出后读回不在规划中、模式不变；审阅卡上改为 accept-edits 后批准：读回执行中与改后的模式，chip 与计划卡为执行中	passed	6.4	
+apps/desktop/e2e/plan.e2e.test.ts	Plan Mode 批准后执行中 → 下一个 Run 拆待办并提交完成报告：chip 消失，计划卡与 Plan tab 为已完成且显示报告，读回没有活动的 Plan	passed	5.0	
+apps/desktop/e2e/plan.e2e.test.ts	Plan Mode 执行中点 Plan chip 的 × 放弃：计划卡与 Plan tab 为已放弃，读回没有活动的 Plan，已写入的文件仍在	passed	4.5	
+apps/desktop/e2e/plugins.e2e.test.ts	插件分区 目录安装 → 批准对话框的完整命令 → 批准启用；/ 菜单随启停变化；更新回到待批准；卸载；明暗主题与键盘	passed	3.9	
+apps/desktop/e2e/project-delete.e2e.test.ts	Electron: removing a project keeps the open conversation under Conversations and it continues after a native restart	passed	6.1	
+apps/desktop/e2e/project-edit.e2e.test.ts	项目编辑保存、主要冲突保留、置顶和改名重启，真实 preload 将 Finder 交给 main 验证的目录	passed	7.4	
+apps/desktop/e2e/project-edit.e2e.test.ts	recent project sorting follows an old moved Session rather than its newer destination creation	passed	3.1	
+apps/desktop/e2e/projects-migration.e2e.test.ts	v9 Workspace 与会话升级后在项目下显示，并可继续对话	failed	32.2	Error: expected 'Migration continued.Usage unavailable…' to be 'Migration continued.' // Object.is equality
+apps/desktop/e2e/provider-delete.e2e.test.ts	删除被会话引用的供应商：确认框写明引用数量，确认后会话下次运行前提示重新选择模型；用相同 ID 重新创建不会接回原会话	failed	32.8	Error: expected 'Hello from the fake model.Usage unava…' to be 'Hello from the fake model.' // Object.is equality
+apps/desktop/e2e/reading-position.e2e.test.ts	native App: a real reading gesture holds streamed output through settlement and completion; persisted history reopens at its real tail	passed	17.7	
+apps/desktop/e2e/recovery.e2e.test.ts	启动恢复 Run 中 SIGKILL 真实 Sidecar → 重启后确认卡接管输入区；回答"未生效"后中断横幅带继续，继续后 Run 完成	failed	34.1	Error: expected 'Resumed after the crash.Usage unavail…' to be 'Resumed after the crash.' // Object.is equality
+apps/desktop/e2e/references-drafts.e2e.test.ts	@ 文件引用 主输入框的系统附件选择插入 Workspace 引用，发送后协议记录与模型均收到引用	failed	32.3	locator.waitFor: Timeout 30000ms exceeded.
+apps/desktop/e2e/references-drafts.e2e.test.ts	@ 文件引用 @ 菜单搜索并插入文件（chip），发送后时间线显示引用 chip，模型收到 <file_reference> 块	passed	2.5	
+apps/desktop/e2e/references-drafts.e2e.test.ts	@ 会话引用 @ 菜单选择同一 Project 的另一个会话并提交：模型收到那次会话的文字记录，时间线显示会话 chip，点击回到那次会话	passed	2.9	
+apps/desktop/e2e/references-drafts.e2e.test.ts	草稿持久化 写一半的草稿（含引用）切换会话后保留、重启应用后保留，提交后清除；localStorage 中的损坏 JSON 使输入区为空且不报错	passed	5.3	
+apps/desktop/e2e/rewind.e2e.test.ts	回退与分叉 悬停用户消息出现回退动作；确认对话框列出文件与 bash 说明；执行后输入区为原消息、时间线折叠、文件恢复	passed	4.7	
+apps/desktop/e2e/rewind.e2e.test.ts	回退与分叉 键盘：Tab 到消息后动作出现并可触发；Esc 关闭对话框不回退	passed	4.0	
+apps/desktop/e2e/rewind.e2e.test.ts	回退与分叉 用户底栏没有分叉，旧用户锚点分叉协议仍保留上下文且不改变源文件或记录	passed	3.6	
+apps/desktop/e2e/rewind.e2e.test.ts	回退与分叉 命令回退保留原始调用与现有草稿，旧条目原样保留且文件按真实 Checkpoint 恢复	passed	4.7	
+apps/desktop/e2e/right-panel-menu.e2e.test.ts	File Close closes pages continuously, delegates to dialogs and IME, then closes the window from the timeline	passed	4.1	
+apps/desktop/e2e/right-panel-menu.e2e.test.ts	File Close retains native window closing when the renderer document has no listener	passed	1.7	
+apps/desktop/e2e/right-panel-persistence.e2e.test.ts	Electron: restores per-Session tabs and fullscreen after restart and isolates a corrupt layout	passed	6.6	
+apps/desktop/e2e/right-panel-persistence.e2e.test.ts	Electron: a full localStorage keeps page operations usable and writes one diagnostic log	passed	2.8	
+apps/desktop/e2e/ripgrep-logging.e2e.test.ts	随包 ripgrep rg 路径不可执行时 Sidecar fatal，窗口显示失败状态与错误码	passed	12.0	
+apps/desktop/e2e/ripgrep-logging.e2e.test.ts	随包 ripgrep grep 经随包 ripgrep 执行；desktop.jsonl 与 sidecar.jsonl 落盘且已脱敏	failed	32.4	locator.click: Timeout 30000ms exceeded.
+apps/desktop/e2e/run-control.e2e.test.ts	运行控制 Run 中输入并回车 → 进入 Queue 卡，送达后变为普通消息，Agent 据此继续	failed	3.6	Error: expected 'default' to be 'full-access' // Object.is equality
+apps/desktop/e2e/run-control.e2e.test.ts	运行控制 暂停 → 当前命令完成后停下，横幅出现；点继续 → Run 继续到完成	failed	3.5	Error: expected 'default' to be 'full-access' // Object.is equality
+apps/desktop/e2e/run-control.e2e.test.ts	运行控制 停止后未送达的追加指令回到输入区	failed	3.6	Error: expected 'default' to be 'full-access' // Object.is equality
+apps/desktop/e2e/sandbox.e2e.test.ts	命令沙箱与提权卡（只在 darwin 运行） 批准的越界写入被沙箱拦截并在工具卡标出；提权卡显示目标档位与理由、没有"总是允许"，允许一次后写入成功	passed	3.0	
+apps/desktop/e2e/schedules.e2e.test.ts	定时任务界面 新建 cron 任务 → 下次时间 → 拨快时钟后 Run、schedule_fire 行与投递历史；暂停后拨快不投递	passed	5.3	
+apps/desktop/e2e/schedules.e2e.test.ts	定时任务界面 设置 → 定时任务列出全部会话并可跳转；设置 → 通知关闭"定时任务结束"时不通知，开启时通知	passed	3.7	
+apps/desktop/e2e/search-details.e2e.test.ts	real Electron and Sidecar: grep/find show recorded original results, empty and error outputs remain inspectable	passed	3.3	
+apps/desktop/e2e/session-archive.e2e.test.ts	archives, opens read-only from Settings, restores to the project, then restarts archived current as a new conversation	passed	5.4	
+apps/desktop/e2e/session-delete.e2e.test.ts	deleting a parent through Electron removes its child after restart and preserves project source files	passed	5.7	
+apps/desktop/e2e/session-delete.e2e.test.ts	standalone deletion shows the retained directory before confirmation and preserves its files	passed	3.0	
+apps/desktop/e2e/session-download.e2e.test.ts	More downloads a redacted Session and its child as JSONL; Trace retains NDJSON	passed	3.4	
+apps/desktop/e2e/session-move.e2e.test.ts	choosing a folder moves the original standalone conversation into a new project across Electron restart and preserves its dedicated cwd	passed	4.4	
+apps/desktop/e2e/session-pinning.e2e.test.ts	project conversation pin survives Electron restart and unpin returns it to the original project	passed	5.0	
+apps/desktop/e2e/session-rename.e2e.test.ts	a project conversation renamed through its real context menu retains its title after Electron restart	passed	4.5	
+apps/desktop/e2e/session-status.e2e.test.ts	updates an unopened Session while its background Subagent waits for approval and clears after cancellation	passed	2.5	
+apps/desktop/e2e/settings.e2e.test.ts	设置：Provider 与 Credential 未配置时引导到设置；一次提交新建带 Key 的 Provider 后只显示已配置 Key；列表项内编辑并留空 Key 保存，原 Key 仍用于对话；HTTP 不能创建 Provider；库文件不含明文	failed	32.7	Error: expected 'Hello from the fake model.Usage 6 tok…' to be 'Hello from the fake model.' // Object.is equality
+apps/desktop/e2e/settings.e2e.test.ts	设置：Provider 与 Credential 系统加密不可用时创建供应商：整次提交被拒绝，表单保留草稿并提示原因；库中没有该 Provider 与密文	failed	1.9	TypeError: The "path" argument must be a string, Uint8Array, or URL without null bytes.
+apps/desktop/e2e/settings.e2e.test.ts	设置：Provider 与 Credential 主题与语言在重启后保留；revision 冲突时提示并保留选择	passed	4.2	
+apps/desktop/e2e/settings.e2e.test.ts	设置：Provider 与 Credential 真实 DeepSeek 凭据：经自定义 Provider 一次对话成功	skipped	0.0	
+apps/desktop/e2e/sidebar-lists.e2e.test.ts	list categories, project expansion, sort and last session survive real Electron restart	passed	5.6	
+apps/desktop/e2e/sidebar-lists.e2e.test.ts	remembered deleted session falls back to new chat after Electron restart	passed	4.3	
+apps/desktop/e2e/sidebar-lists.e2e.test.ts	remembered archived session falls back to new chat after Electron restart	passed	3.8	
+apps/desktop/e2e/skills.e2e.test.ts	Skills & Commands 分区 列出 Skill 与命令（来源、路径、声明的工具、诊断）；停用一个 Skill 后重启 Sidecar 仍停用，用户文件逐字节不变	failed	3.0	AssertionError: expected [ { …(10) }, …(3) ] to deeply equal [ { …(5) }, …(3) ]
+apps/desktop/e2e/storage-paths.e2e.test.ts	设置显示运行中的覆盖路径；不存在的目录经原生 bridge 打开失败时有明确提示	passed	1.6	
+apps/desktop/e2e/subagent-notifications.e2e.test.ts	子代理通知 后台子代理等待审批 → approval-waiting；回答后结束 → agent-finished（desktop.jsonl）	failed	32.7	Error: expect.poll() function didn't resolve in time.
+apps/desktop/e2e/subagents.e2e.test.ts	子代理界面 前台 explore 的进度与结果、Agents tab 的只读子时间线、写入审批在父会话中允许、后台子代理用键盘停止；390 px 与明暗主题；设置 → Agents	passed	12.1	
+apps/desktop/e2e/teams.e2e.test.ts	团队界面 lead 创建两个 teammate 与任务、各自认领与完成：Team tab 实时显示，标题栏 running 数，teammate 的审批在父会话中回答；成员只读时间线；明暗主题与键盘	passed	8.4	
+apps/desktop/e2e/terminal-details.e2e.test.ts	terminal command input, continuous output, error, raw copy and real Background Job entry work through Electron	passed	5.3	
+apps/desktop/e2e/thinking-levels.e2e.test.ts	创建时配置档位后 /api/models 列出 off 与已配置档位；关闭推理等级保存后只剩 off，重新打开表单档位仍在	passed	2.4	
+apps/desktop/e2e/third-party-notices.e2e.test.ts	the current packaged app includes the complete DeepSeek Harness MIT notice in Resources	passed	0.0	
+apps/desktop/e2e/titles.e2e.test.ts	first-send title is replaced in the real Electron list and details after its independent request completes	passed	2.9	
+apps/desktop/e2e/trace.e2e.test.ts	Trace tab trajectory ledger, exact Inspect navigation, live append, export, light/dark and 390px	failed	34.1	locator.waitFor: Timeout 30000ms exceeded.
+apps/desktop/e2e/update.e2e.test.ts	自动更新（打包的测试构建，本地 feed） feed 收到请求；204 → 已是最新；返回更新 → error 且应用不崩溃；按钮与键盘触发新请求；明暗主题	passed	5.6	
+apps/desktop/e2e/workbench.e2e.test.ts	CW-01/02：四角裁剪、会话与页面历史、设置返回保留草稿和列表	passed	4.7	
