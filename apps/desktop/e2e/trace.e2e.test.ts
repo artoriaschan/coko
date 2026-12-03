@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Locator, Page } from 'playwright'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, lastReply, launchApp, waitConnected, writeCokoHome, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, waitConnected, writeCokoHome, type LaunchedApp } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -101,9 +101,11 @@ describe('Trace tab', () => {
       await composer.fill(text)
       await composer.press('Enter')
     }
+    // 不用 harness 的 lastReply：它按 role 定位 article，轨迹页打开时对话不在可访问性树中，按 role 匹配不到；这里要在轨迹页上读回复，用 CSS 定位。
+    const lastReply = () => win.locator('[data-slot="assistant-message-body"]').last().textContent()
     await send('run something')
     await waitConnected(win)
-    await expect.poll(() => lastReply(win), { timeout: 30_000 }).toBe('First done.')
+    await expect.poll(lastReply, { timeout: 30_000 }).toBe('First done.')
 
     await win.getByRole('tab', { name: /^(Trajectory|轨迹)$/, exact: true }).click()
     const ledger = win.locator('[data-slot="trajectory-panel"]')
@@ -184,7 +186,7 @@ describe('Trace tab', () => {
 
     // A completed Run appends records without losing the selected call.
     await send('again')
-    await expect.poll(() => lastReply(win), { timeout: 30_000 }).toBe('Second done.')
+    await expect.poll(lastReply, { timeout: 30_000 }).toBe('Second done.')
     await expect.poll(() => ledger.locator('tr[data-kind="user"]').count()).toBe(2)
     expect(await ledger.locator('[data-selected="true"]').getAttribute('data-tool-call-id')).toBe('b1')
 
