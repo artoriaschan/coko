@@ -1,0 +1,47 @@
+.scratch/test-audit/issues/09-e2e-no-foreground.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,72-77
+.scratch/test-audit/issues/12-e2e-push-down.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,71-75
+.scratch/test-audit/issues/06-cap-workers.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,69-74
+.scratch/test-audit/issues/13-integration-test-clock.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,72-77
+.scratch/test-audit/issues/03-browser-settings-forms.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,48-51
+.scratch/test-audit/issues/10-e2e-isolate-shared-resources.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,40-42
+.scratch/test-audit/issues/02-integration-stable-failures.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,59-61
+.scratch/test-audit/issues/07-e2e-footer-and-mode.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,59-64
+.scratch/test-audit/issues/01-unit-stale-expectations.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,57-60
+.scratch/test-audit/issues/08-e2e-remaining-failures.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,58-61
+.scratch/test-audit/issues/15-e2e-dock-startup-flash.md
+  s_987ac589f43ee2::t_8b8eb8265731c1 1-19
+.scratch/test-audit/issues/11-e2e-parallel.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,74-79
+.scratch/test-audit/issues/14-remaining-intermittent-failures.md
+  s_987ac589f43ee2::t_19f9852da677c2 1-27
+.scratch/test-audit/issues/05-pre-push-unit-gate.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,53-58
+.scratch/test-audit/issues/04-browser-conversation-details.md
+  s_987ac589f43ee2::t_8419161558fcc1 5-6,46-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "25c62765e5dbdba109f667839e0a0b65f25b794d",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
