@@ -2,7 +2,7 @@ import { BrowserWindow, shell, type BrowserWindowConstructorOptions } from 'elec
 import { APP_ORIGIN } from './app-protocol.ts'
 
 export interface MainWindowMode {
-  /** E2E 后台模式（e2e-background.ts）：不激活、不聚焦，窗口透明且不接收鼠标。 */
+  /** E2E 后台模式（e2e-background.ts）：不激活、不聚焦，窗口从不显示。 */
   background: boolean
 }
 
@@ -31,7 +31,7 @@ export function mainWindowOptions(preload: string, mode: MainWindowMode = { back
       nodeIntegration: false,
       webSecurity: true,
       webviewTag: false,
-      // 后台模式的窗口总在其他窗口之下，关闭节流使 rAF 与计时器按前台节奏运行。
+      // 后台模式的窗口从不显示，关闭节流使 rAF 与计时器按前台节奏运行。
       ...(mode.background ? { backgroundThrottling: false } : {}),
     },
     ...(mode.background ? { skipTaskbar: true } : {}),
@@ -50,16 +50,11 @@ export function hardenWebContents(contents: Electron.WebContents): void {
 }
 
 /**
- * 显示主窗口（首次 ready-to-show 与第二实例启动时）。后台模式下 showInactive 不激活应用，透明度 0 且忽略鼠标，
- * 窗口仍在屏幕上合成，渲染、rAF 与计时器照常运行；Playwright 经 CDP 注入输入，不受 setIgnoreMouseEvents 影响。
+ * 显示主窗口（第二实例启动时）。后台模式下窗口从不显示：不在屏幕上的窗口不会在前台应用退出或隐藏时被系统选为下一个活动应用。
+ * 不显示的窗口照常渲染（backgroundThrottling 已关），Playwright 经 CDP 截图与注入输入，capturePage 同样可用。
  */
 export function revealMainWindow(window: BrowserWindow, mode: MainWindowMode): void {
-  if (mode.background) {
-    window.setOpacity(0)
-    window.setIgnoreMouseEvents(true)
-    window.showInactive()
-    return
-  }
+  if (mode.background) return
   if (window.isMinimized()) window.restore()
   window.show()
   window.focus()
@@ -67,7 +62,7 @@ export function revealMainWindow(window: BrowserWindow, mode: MainWindowMode): v
 
 export function createMainWindow(preload: string, mode: MainWindowMode = { background: false }): BrowserWindow {
   const window = new BrowserWindow(mainWindowOptions(preload, mode))
-  window.once('ready-to-show', () => (mode.background ? revealMainWindow(window, mode) : window.show()))
+  if (!mode.background) window.once('ready-to-show', () => window.show())
   void window.loadURL(`${APP_ORIGIN}/`)
   return window
 }
