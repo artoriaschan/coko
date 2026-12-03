@@ -1,0 +1,34 @@
+tests/integration/sidecar-storage.test.ts
+  s_987ac589f43ee2::t_5464fffe32b951 60
+.scratch/test-audit/issues/02-integration-stable-failures.md
+  s_987ac589f43ee2::t_40fd8c7837502e 25-26,29-55
+tests/integration/sidecar-attachments.test.ts
+  s_987ac589f43ee2::t_577565acf43573 155-158
+tests/integration/sidecar-recovery.test.ts
+  s_987ac589f43ee2::t_f27a715e7ac784 10,219,254-255
+tests/integration/sidecar-approvals.test.ts
+  s_987ac589f43ee2::t_5464fffe32b951 56,59,65,104-105
+tests/integration/sidecar-hooks-lifecycle.test.ts
+  s_987ac589f43ee2::t_577565acf43573 11,97,111,113
+tests/integration/sidecar-teams-restart.test.ts
+  s_987ac589f43ee2::t_b8457388b036c0 107-109,122-124
+  s_987ac589f43ee2::t_744aa9132d9f59 106
+tests/integration/sidecar-lsp.test.ts
+  s_987ac589f43ee2::t_577565acf43573 4,102-103,281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "944ed6ba8f8070854c81b915bc0017ad1b66df45",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
