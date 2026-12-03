@@ -1,0 +1,28 @@
+package.json
+  s_987ac589f43ee2::t_7a3548d208ce7e 18
+docs/TECH_STACK.md
+  s_987ac589f43ee2::t_01dbb006c846bf 49
+docs/tech-stack/testing.md
+  s_987ac589f43ee2::t_197465fce3d1df 52-53
+.husky/pre-push
+  s_987ac589f43ee2::t_7a3548d208ce7e 1
+.scratch/test-audit/issues/05-pre-push-unit-gate.md
+  s_987ac589f43ee2::t_d8afa1ddfcf0f8 37
+  s_987ac589f43ee2::t_cda7146857507c 17,19,22-36,38-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "e7b520a54e372442883514e0c429eeb2bd90fc53",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
