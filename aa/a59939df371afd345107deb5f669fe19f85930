@@ -1,0 +1,36 @@
+.scratch/m6-extensions-delivery/review-standards.md
+  s_47b4493d643650::t_ba8b801b940442 60
+  s_47b4493d643650::t_f87bfb2cfcba3b 54-55
+  s_47b4493d643650::t_058786579ffb6c 1-2,4-53,56-59,61-160
+  s_47b4493d643650::t_570fdf9eaacc56 3
+.scratch/m6-extensions-delivery/issues/17-review-fixes-headless.md
+  s_47b4493d643650::t_4e8acb722809ec 1-28
+.scratch/m6-extensions-delivery/issues/15-review-fixes-teams.md
+  s_47b4493d643650::t_3587001d0c9b2d 1-36
+.scratch/m6-extensions-delivery/retro.md
+  s_47b4493d643650::t_7d049ae8185f4f 1-2,4-7,9-14,17-19,21-23
+  s_47b4493d643650::t_570fdf9eaacc56 3,8,15-16,20
+.scratch/desktop-app/map.md
+  s_47b4493d643650::t_570fdf9eaacc56 81
+.scratch/m6-extensions-delivery/issues/16-review-fixes-plugins-mcp.md
+  s_47b4493d643650::t_71486eabb4b8ad 1-37
+.scratch/m6-extensions-delivery/review-spec.md
+  s_47b4493d643650::t_570fdf9eaacc56 3
+  s_47b4493d643650::t_4bbcc3d93e1fae 1-2,4-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "aaa59939df371afd345107deb5f669fe19f85930",
+  "prompts": {},
+  "sessions": {
+    "s_47b4493d643650": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b9e051b2-409a-4754-a18d-8bd81116ac00",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
