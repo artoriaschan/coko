@@ -13,7 +13,7 @@ export default defineProject({
     expect: { poll: { timeout: 10_000 } },
     // 同时运行的文件数：每个用例启动自己的 Electron 与 Sidecar，userData、COKO_HOME、临时目录与剪贴板替身各自隔离；
     // 读 out/ 产物的三个文件经 harness 的 holdPackagedApp 互斥。取值为 8 核机器上连续三次全量都通过的最大值，不随核数缩放。
-    maxWorkers: 4,
+    maxWorkers: 3,
     // pnpm run test 中排在其余项目全部结束之后运行（Vitest 只保证不同 groupOrder 先后执行，未设置时视为可并行）。
     sequence: { groupOrder: 1 },
   },
