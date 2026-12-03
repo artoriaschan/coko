@@ -92,14 +92,14 @@ describe('审批闭环（default 模式）', () => {
     expect(kinds(h.entries)).toEqual([
       'run_start',
       'user',
-      'assistant',
       'model_request',
+      'assistant',
       'approval_request',
       'approval_decision',
       'tool_exec',
       'toolResult',
-      'assistant',
       'model_request',
+      'assistant',
       'run_end',
     ])
     expect(h.entries.find((e) => e.kind === 'approval_decision')).toEqual({

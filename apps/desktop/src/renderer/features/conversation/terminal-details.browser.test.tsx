@@ -30,6 +30,12 @@ afterEach(async () => {
   await page.viewport(initialViewport.width, initialViewport.height)
 })
 
+// 29600adc 起每个工具外包一层默认展开的 process-tool-step 披露，名称同样含工具名；详情开关是 tool-card 内的行标题。
+async function openToolCard(name: RegExp) {
+  await expect.poll(() => document.querySelector('[data-slot="tool-card"]')).not.toBeNull()
+  await page.elementLocator(document.querySelector('[data-slot="tool-card"]')!).getByRole('button', { name }).click()
+}
+
 async function open(entries: SessionEntryRecord[], theme: 'light' | 'dark' = 'light', locale: 'zh' | 'en' = 'en') {
   const fixture = createFixtureChat({ entries: { 's-1': entries } })
   const appearance = createAppearanceStore({ theme, locale })
@@ -66,7 +72,7 @@ it('actual App: terminal preserves the real command, ANSI output and recorded ex
     result(3, 'b', raw, { output: raw, exit_code: 7, wall_time_seconds: 0.4, truncated: false }, true),
     entry(4, 'run_end', { status: 'error' }),
   ])
-  await page.getByRole('button', { name: /Bash/ }).click()
+  await openToolCard(/Bash/)
   const terminal = document.querySelector<HTMLElement>('[data-terminal]')!
   expect(terminal).not.toBeNull()
   expect([...terminal.querySelectorAll('[data-command-text]')].map((el) => el.textContent).join('')).toBe(command)
@@ -94,7 +100,7 @@ it('actual App: command is copyable before output; streaming and committed resul
     runId: 'run-1',
     event: { type: 'tool_start', toolCallId: 'b', toolName: 'bash', args: { command } },
   })
-  await page.getByRole('button', { name: /Bash/ }).click()
+  await openToolCard(/Bash/)
   const terminal = document.querySelector('[data-terminal]')!
   await page.getByRole('button', { name: 'Copy command', exact: true }).click()
   expect(clipboard).toHaveBeenLastCalledWith(command)
@@ -199,7 +205,7 @@ it('actual App: blocked commands show real arguments and rejection, without a te
     },
     entry(4, 'run_end', { status: 'error' }),
   ])
-  await page.getByRole('button', { name: /Bash/ }).click()
+  await openToolCard(/Bash/)
   const body = document.querySelector('[data-slot="tool-card-body"]')!
   expect(body.textContent).toContain('touch protected')
   expect(body.textContent).toContain('blocked by policy')
@@ -224,7 +230,7 @@ it('actual App: selecting an earlier output line survives appended output and se
       event: { type: 'tool_update', toolCallId: 'selection', toolName: 'bash', partialResult: { content: [{ type: 'text', text }] } },
     })
   update(raw)
-  await page.getByRole('button', { name: /Bash/ }).click()
+  await openToolCard(/Bash/)
   const output = document.querySelector('[data-terminal-output]')!
   const firstText = document.createTreeWalker(output, NodeFilter.SHOW_TEXT).nextNode()!
   const range = document.createRange()
