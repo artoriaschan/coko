@@ -1,0 +1,20 @@
+apps/desktop/e2e/trace.e2e.test.ts
+  s_987ac589f43ee2::t_1b60ac3e7008b8 104
+  s_987ac589f43ee2::t_26d0b92bf9bd41 8,105,108,189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "b0549d0eaeaa7c324168079acf3aa33e1660e990",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
