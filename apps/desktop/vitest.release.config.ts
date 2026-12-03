@@ -13,7 +13,7 @@ export default defineProject({
     testTimeout: 120_000,
     hookTimeout: 600_000,
     fileParallelism: false,
-    // 与 desktop-e2e 同组：都启动真实应用，排在其余项目之后、组内逐个文件运行。
-    sequence: { groupOrder: 1 },
+    // 排在 desktop-e2e 之后、逐个文件运行：两者都启动真实应用；同一 groupOrder 的项目必须有相同的 maxWorkers。
+    sequence: { groupOrder: 2 },
   },
 })

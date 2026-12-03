@@ -1,7 +1,8 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron, type ElectronApplication, type Page } from 'playwright'
 import { expect, inject } from 'vitest'
@@ -85,6 +86,27 @@ export function recordLaunch(pid: number | undefined): void {
   if (pid === undefined || log === undefined) return
   const { testPath, currentTestName } = expect.getState()
   appendFileSync(log, JSON.stringify({ pid, file: testPath === undefined ? undefined : relative(desktopRoot, testPath), test: currentTestName }) + '\n')
+}
+
+/** 等锁的上限：另一个产物文件整个跑完（package-smoke 在过载时可到数分钟）。 */
+export const PACKAGED_LOCK_TIMEOUT = 600_000
+
+/**
+ * 读 out/ 打包产物的用例文件（package-smoke、update、third-party-notices）彼此不重叠运行：它们共用同一个 Coko.app 包，
+ * 按 bundle id 存放的系统级状态（如自动更新的缓存）也可能共享。用作文件的 beforeAll，返回的函数在文件结束时释放。
+ * 锁是 globalSetup 临时目录下的一个目录（mkdir 原子），等待期间占着一个 worker。
+ */
+export async function holdPackagedApp(): Promise<() => Promise<void>> {
+  const lock = inject('e2ePackagedLock')
+  for (;;) {
+    try {
+      await mkdir(lock)
+      return () => rm(lock, { recursive: true, force: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    await delay(200)
+  }
 }
 
 /** 真实 Sidecar 是 Electron 进程以 ELECTRON_RUN_AS_NODE 启动的子进程，按父进程与入口识别。 */
