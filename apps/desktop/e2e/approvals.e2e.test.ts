@@ -3,7 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -78,9 +78,7 @@ describe('审批卡', () => {
     await reason.fill('put it under notes/')
     await reason.press('Enter')
 
-    await expect
-      .poll(() => app.window.getByRole('article', { name: 'Coko' }).last().textContent(), { timeout: 30_000 })
-      .toBe('Understood, I will use notes/ instead.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Understood, I will use notes/ instead.')
     await app.window.locator('[data-action="send"]').waitFor({ timeout: 30_000 })
     expect(await toolCard(app, 'bash').getAttribute('data-status')).toBe('error')
     expect(await toolCard(app, 'bash').locator('[data-approval-outcome="denied"]').textContent()).toContain('put it under notes/')
@@ -99,7 +97,7 @@ describe('审批卡', () => {
       .first()
       .click()
     await send(app, 'second session')
-    await expect.poll(() => app.window.getByRole('article', { name: 'Coko' }).last().textContent(), { timeout: 30_000 }).toBe('Second session reply.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Second session reply.')
     await expect.poll(() => app.window.locator('[data-session-id]').count()).toBe(2)
 
     const rows = app.window.locator('[data-session-id]')

@@ -55,14 +55,14 @@ describe('SDK：@coko/agent 作为库', () => {
     expect(committed).toEqual([
       'run_start',
       'user',
-      'assistant',
       'model_request',
+      'assistant',
       'approval_request',
       'approval_decision',
       'tool_exec',
       'toolResult',
-      'assistant',
       'model_request',
+      'assistant',
       'run_end',
     ])
     const progress = events.flatMap((e) => (e.kind === 'progress' ? [e.event.type] : []))

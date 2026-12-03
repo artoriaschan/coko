@@ -192,7 +192,7 @@ it('M6 的 Team tab 与团队按钮已交付并显示；代码智能分区已交
 })
 
 it('M5 的注册表行都已交付：设置菜单中有子代理并可打开；右栏 tab 与标题栏操作含子代理', async () => {
-  expect(visibleRightPanelTabs().map((tab) => tab.id)).toEqual(['plan', 'jobs', 'agents', 'schedules', 'team', 'trace'])
+  expect(visibleRightPanelTabs().map((tab) => tab.id)).toEqual(['plan', 'jobs', 'agents', 'schedules', 'team', 'browser'])
   expect(visibleHeaderActions().map((action) => action.id)).toEqual(['jobs', 'agents', 'schedules', 'team'])
   await page.viewport(1280, 800)
   const { screen, settingsPage } = renderSettings('en')

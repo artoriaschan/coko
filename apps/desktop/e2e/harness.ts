@@ -180,6 +180,18 @@ export async function waitConnected(window: Page): Promise<void> {
   )
 }
 
+/**
+ * 助手消息正文。助手 article 里正文之后还有页脚（用量、时间、操作按钮），整条 article 的 textContent 会把页脚文字
+ * 拼在正文后面（如 'first replyUsage unavailable16:50'）；读取回复文字一律经由这里，只取正文。
+ */
+export const assistantBodies = (page: Page) => page.getByRole('article', { name: 'Coko' }).locator('[data-slot="assistant-message-body"]')
+
+/** 最后一条助手消息的正文文字（不含页脚）。 */
+export const lastReply = (page: Page) => assistantBodies(page).last().textContent()
+
+/** 用户消息气泡（不含页脚的时间与操作按钮）；同理，不读整条用户 article 的文字。 */
+export const userBubbles = (page: Page) => page.locator('[data-slot="user-message"] [data-slot="user-bubble"]')
+
 /** 替换目录选择对话框：依次返回给定路径。 */
 export async function stubDirectoryPicker(app: ElectronApplication, paths: string[]): Promise<void> {
   await app.evaluate(({ dialog }, picks) => {
@@ -189,6 +201,22 @@ export async function stubDirectoryPicker(app: ElectronApplication, paths: strin
       return next === undefined ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: [next] }
     }) as typeof dialog.showOpenDialog
   }, paths)
+}
+
+/**
+ * 替换 renderer 当前文档的 navigator.clipboard.writeText：复制写入页面内的替身，不碰系统剪贴板，E2E 运行期间用户剪贴板里的
+ * 文本、图片或文件都不受影响。做法同 dialog、shell 的替换，只是复制发生在 renderer，替换点也在 renderer；readText 保持原样，
+ * 权限拒绝路径照常可测。页面重新加载后替身失效。返回读取最近一次写入内容的函数（未写入时为 null）。
+ */
+export async function stubClipboard(page: Page): Promise<() => Promise<string | null>> {
+  await page.evaluate(() => {
+    Reflect.set(window, '__cokoClipboard', null)
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      configurable: true,
+      value: async (text: string) => void Reflect.set(window, '__cokoClipboard', text),
+    })
+  })
+  return () => page.evaluate(() => Reflect.get(window, '__cokoClipboard') as string | null)
 }
 
 export { processExists }

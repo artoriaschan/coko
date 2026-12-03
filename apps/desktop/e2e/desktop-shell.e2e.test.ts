@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { electronPath } from '../tests/sidecar-fixture.ts'
-import { launchApp, launchSecondInstance, processExists, realSidecarEntry, waitFor, type LaunchedApp, type LaunchOptions } from './harness.ts'
+import { launchApp, launchSecondInstance, processExists, realSidecarEntry, waitFor, type LaunchedApp, type LaunchOptions, lastReply } from './harness.ts'
 import { readLogRecords } from './logs.ts'
 
 const apps: LaunchedApp[] = []
@@ -281,9 +281,7 @@ describe('桌面壳', () => {
     await composer.click()
     await composer.fill('still there?')
     await composer.press('Enter')
-    await expect
-      .poll(() => app.window.getByRole('article', { name: 'Coko' }).last().textContent(), { timeout: 30_000 })
-      .toBe('Answered by the restarted sidecar.')
+    await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Answered by the restarted sidecar.')
     await app.dispose()
     const records = await readLogRecords(join(root, 'coko-home', 'data', 'logs', 'desktop.jsonl'))
     expect(records.map((r) => r.message)).toEqual(expect.arrayContaining(['sidecar exited unexpectedly', 'sidecar restarting', 'sidecar restarted']))

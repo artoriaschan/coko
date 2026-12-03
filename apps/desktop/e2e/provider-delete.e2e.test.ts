@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished } from 'vitest'
-import { createProjectDraft, launchApp, waitConnected, type LaunchedApp } from './harness.ts'
+import { createProjectDraft, launchApp, waitConnected, type LaunchedApp, lastReply } from './harness.ts'
 
 const apps: LaunchedApp[] = []
 afterEach(async () => {
@@ -90,7 +90,7 @@ it('删除被会话引用的供应商：确认框写明引用数量，确认后�
   await dialog(app).waitFor({ state: 'detached' })
   await app.window.locator('[data-action="send"]').waitFor()
   await composer(app).press('Enter')
-  await expect.poll(() => app.window.getByRole('article', { name: 'Coko' }).last().textContent(), { timeout: 30_000 }).toBe('Hello from the fake model.')
+  await expect.poll(() => lastReply(app.window), { timeout: 30_000 }).toBe('Hello from the fake model.')
   const [session] = (await api<Sessions>(app, '/api/sessions')).sessions
   expect(session?.model).toEqual({ providerId: 'local-one', modelId: 'm1' })
 

@@ -1,4 +1,4 @@
-// Permission Mode 的选择入口（ADR 0029，票 02）：输入区菜单四项与勾选、说明文字、"自动审查"的图标与普通档位颜色（选择不确认）、
+// Permission Mode 的选择入口（ADR 0029）：输入区菜单四项与勾选、说明文字、"自动审查"的图标与普通档位颜色（选择不确认）、
 // Shift+Tab 的四档循环（full-access 回到 read-only）、设置页的默认模式选项与新会话的起始模式。菜单关闭后才结束用例（共用 setup 断言没有遗留的
 // aria-hidden 与 pointer-events）。
 import '../../styles.css'
