@@ -1,0 +1,43 @@
+.scratch/test-audit/issues/05-pre-push-unit-gate.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-21
+.scratch/test-audit/issues/01-unit-stale-expectations.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-28
+.scratch/test-audit/issues/11-e2e-parallel.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-22
+.scratch/test-audit/issues/03-browser-settings-forms.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-22
+.scratch/test-audit/issues/12-e2e-push-down.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-22
+.scratch/test-audit/issues/08-e2e-remaining-failures.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-21
+.scratch/test-audit/issues/06-cap-workers.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1,5,7,9,11,13-15,17-19
+.scratch/test-audit/issues/04-browser-conversation-details.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-18
+.scratch/test-audit/issues/09-e2e-no-foreground.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-22
+.scratch/test-audit/issues/13-integration-test-clock.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-27
+.scratch/test-audit/issues/02-integration-stable-failures.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-28
+.scratch/test-audit/issues/10-e2e-isolate-shared-resources.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-21
+.scratch/test-audit/issues/07-e2e-footer-and-mode.md
+  s_03c54931bf6cee::t_fe19f561e18c0d 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "2a660eacb674273d2d28f96f8a0d52de86c14ff7",
+  "prompts": {},
+  "sessions": {
+    "s_03c54931bf6cee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "34d70d83-6ad4-4c97-97d5-8186e3255c9a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
