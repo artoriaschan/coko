@@ -11,5 +11,7 @@ export default defineProject({
     hookTimeout: 60_000,
     // 每个用例启动一个 Electron 窗口；限制同时运行的文件数，资源各自隔离。
     fileParallelism: false,
+    // pnpm run test 中排在其余项目全部结束之后运行（Vitest 只保证不同 groupOrder 先后执行，未设置时视为可并行）。
+    sequence: { groupOrder: 1 },
   },
 })
