@@ -54,3 +54,19 @@
    - 修法：`project-git-menu.tsx` 记一个“悬停打开可用”标记：子菜单关闭（Escape、选择分支、Radix 的关闭回调）时置否，触发项上的指针移入、按键、点击时置是；置否期间忽略 `onOpenChange(true)`。指针离开触发项时 Radix 自己会清除计时器，再次移入是新的悬停，照常打开；键盘打开先经触发项的按键，也照常。新增 `branches.browser.test.tsx` 用例：指针移入期间扣住 100ms 计时器（替换 `window.setTimeout`，`finally` 恢复），点击打开、Escape 关闭后再执行它；改前 `expected <div data-side="left" …> to be null`，改后通过。修复后带同样插桩的 E2E 单跑 2/2 通过。
 
 **观察**：`timeline-navigation.browser` › `picker stays waiting after a miss…` 在 load 约 88 时 Playwright `click` 等满 20 秒超时一次（本票没有改这一例），没有单独复跑；如在下面的全量中再出现再处理。
+
+### 全量运行
+
+命令：`lockf e2e.lock pnpm run test --reporter=default --reporter=json`（脚本 `14-full.sh`，后台运行，`ELECTRON_RUN_AS_NODE` 已 unset）。
+
+| 次 | 提交 | 起步 load（1/5/15） | 结束 load | 墙钟 | 结果 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | a7412c72（已 merge 含票 15 的集成分支） | 10.65 / 12.29 / 25.87 | 26.74 / 33.51 / 33.82 | 1081 秒 | 580 个文件、4468 例：4455 通过、4 失败、9 跳过。本票 6 例与 CW-77 都通过；前台与 Dock 检查 1736 次采样 0 违规。失败的 4 例都是新出现的，见第 8–10 项 |
+| 2 | 180cc3a8（加第 8、9 项修复） | 9.44 / 13.86 / 22.48 | 28.68 / 28.64 / 27.89 | 859 秒 | 580 个文件、4468 例：4458 通过、1 失败、9 跳过。本票 6 例、CW-77、第 8–10 项都通过（reading-position.e2e 这次通过）；前台与 Dock 1508 次采样 0 违规。失败 1 例为新出现的，见第 11 项 |
+
+全量第 1 次新出现的失败：
+
+8. **`packages/agent/src/checkpoints/tracker.test.ts` › 同一锚点下对同一文件两次 edit 只备份一次…**（用例假设了并行执行的顺序）：第二批的 `e2`（改 notes.txt）与 `w1`（写 src/new.txt）在同一条助手消息里，不同文件的写类工具并行执行（`tools/builtin/file-mutation-queue.ts` 只串行同一路径），两者的 `file_change` 先后不定；失败时 new.txt 的记录排在 notes.txt 第二次修改之前。改为断言共 3 条、按文件过滤后各自的顺序（同一文件的记录仍要求按修改顺序）。单跑 5 次通过。
+9. **`packages/ui/src/app-frame/app-frame.browser.test.tsx` › 展开与收起平滑分配两栏宽度… / 拖拽会中断尚未结束的展开动画…**（`expected 0 to be greater than 0`，同第 3 例的类型）：开合是 240/180ms 的 CSS 过渡，经 Playwright 点击往返后再 `poll(getAnimations().length > 0)`，负载下过渡已经结束。复现：点击后加 400ms 等待，稳定得到同样的错误。修法：取中点的两例在渲染后把 `--local-right-panel-enter/exit-duration` 临时设为 1000s（frame 元素的内联样式），取到动画后照旧按时长的一半停住，进度与原时长相同；第一例在最后一次重新展开（要等它自然结束）之前恢复原时长。加 400ms 等待后改后通过、去掉保持则失败；整文件连跑 3 次通过。
+10. **`apps/desktop/e2e/reading-position.e2e.test.ts` › native App: a real reading gesture holds streamed output…**（点击“返回底部”等满 30 秒）：测出产品缺陷，超出本票，未修。用例只等内容高于 1000px 就滚轮，插桩单跑 3 次中 2 次手势落在 Run 结束之后（此时通过）；让第二次模型调用停在测试时钟上、在 Run 仍进行时做手势后放行，单跑 3 次全部失败：2 次离底部 549px 却没有“返回底部”（与全量的失败相同），1 次阅读位置移动 164px。复现补丁与分析见共享笔记 `followup-14-reading-position-held-after-run-end.md`、`followup-14-reading-position-gate.diff`。用例保持原样。
+11. **`apps/desktop/src/renderer/app/right-panel-shortcuts.browser.test.tsx` › zh: fullscreen and tab-close tooltips…**（第 45 行等“退出全屏”提示超时）：未修。插桩看到用例通过依赖点击全屏时 Chromium 补发的 `pointerleave`（按钮所在子树被重排、指针没动）先于悬停到达；按 testing.md 改为先 `unhover` 再悬停后反而 3/3 失败：指针移开再回到按钮，事件都到达，提示仍不打开。疑似全屏切换后再悬停不出提示的产品问题，原因未查清，单跑原用例 3/3 通过。证据与待办见共享笔记 `followup-14-fullscreen-tooltip-rehover.md`。
