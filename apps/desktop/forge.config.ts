@@ -61,6 +61,10 @@ const config = {
     appBundleId: 'dev.coko.desktop',
     icon: fileURLToPath(new URL('../../brand/rukie-app-icon', import.meta.url)),
     asar: true,
+    // 测试构建（桌面 E2E 的 globalSetup 打包，COKO_TEST_BUILD=1）带 LSUIElement：进程从登记起就是 accessory，后台模式下
+    // 不会在 main 切换激活策略之前短暂出现在 Dock；可见模式由 main 切回 regular（e2e-background.ts 的 activationPolicy）。
+    // 发布构建不带。extendInfo 只作用于 macOS 的 Info.plist。
+    extendInfo: process.env.COKO_TEST_BUILD === '1' ? { LSUIElement: true } : undefined,
     extraResource: ['dist/sidecar', 'dist/ripgrep', fileURLToPath(new URL('../../THIRD_PARTY_NOTICES.md', import.meta.url))],
     ignore,
     // electron-packager 默认在系统临时目录的固定子目录里组装应用；多个 worktree 同时打包会互相删除对方的文件。

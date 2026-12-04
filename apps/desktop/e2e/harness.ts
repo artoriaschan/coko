@@ -62,6 +62,9 @@ export async function writeCokoHome(dir: string, relative: string, content: stri
  */
 export const BACKGROUND_ENV = { COKO_E2E_BACKGROUND: '1' } as const
 
+/** desktop-e2e 的 globalSetup 准备的 Electron（macOS 上 Info.plist 带 LSUIElement）；其他项目复用本模块时为原件。 */
+const e2eElectronPath = (): string => inject('e2eElectronPath') ?? electronPath
+
 /** 测试环境：去掉 ELECTRON_RUN_AS_NODE 与凭据变量，使用独立 userData 与临时 COKO_HOME，默认后台模式。 */
 function testEnv(extra: Record<string, string>, dir: string, eventsPath: string, sidecar: 'real' | 'placeholder'): Record<string, string> {
   const env: Record<string, string> = {}
@@ -124,7 +127,7 @@ export async function launchApp(extra: Record<string, string> = {}, options: Lau
   const fixture =
     options.dir === undefined ? await createFixtureDir() : { dir: options.dir, eventsPath: join(options.dir, 'events.jsonl'), dispose: async () => {} }
   const env = testEnv(extra, fixture.dir, fixture.eventsPath, sidecar)
-  const app = await _electron.launch({ executablePath: electronPath, args: launchArgs, env })
+  const app = await _electron.launch({ executablePath: e2eElectronPath(), args: launchArgs, env })
   // 应用关闭后 process() 不再可用，启动时记录。
   const electronPid = app.process().pid
   recordLaunch(electronPid)
@@ -195,7 +198,7 @@ export async function waitFor(condition: () => boolean | Promise<boolean>, timeo
 /** 以相同环境再启动一个 Electron 进程（单实例锁测试），返回其退出码。 */
 export function launchSecondInstance(env: Record<string, string>): Promise<number | null> {
   return new Promise((resolve, reject) => {
-    const child = spawn(electronPath, launchArgs, { env, stdio: 'ignore' })
+    const child = spawn(e2eElectronPath(), launchArgs, { env, stdio: 'ignore' })
     recordLaunch(child.pid)
     const timer = setTimeout(() => {
       child.kill('SIGKILL')
