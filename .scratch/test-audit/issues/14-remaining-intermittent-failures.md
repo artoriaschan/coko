@@ -1,6 +1,6 @@
 # 14: 全量运行中剩余的 6 例偶发失败
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Category:** bug
 

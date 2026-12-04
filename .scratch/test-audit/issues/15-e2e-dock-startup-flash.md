@@ -1,6 +1,6 @@
 # 15: 后台 E2E 启动瞬间不再以普通应用登记
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Category:** bug
 
