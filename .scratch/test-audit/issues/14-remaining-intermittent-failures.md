@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** 01–13 完成后，`pnpm run test` 全量（集成分支 `440d68f3`，起步 load 13.3）仍有偶发失败：只在全量或负载下失败，单独运行大多通过。逐例定位并修复后，全量连续 3 次通过。
@@ -82,4 +84,13 @@
 已合入集成分支 `claude/test-audit-14-15`。合入后定向运行改动涉及的 12 个文件（起步 load 7.7，1/5/15 分钟为 7.73 / 23.97 / 27.53）：111 通过、1 失败，失败的是 `project-row.browser` 第 125 行新提前的"只剩一张详情卡"等待超时（没有保留实际计数）。之后 8 个浏览器文件连跑 2 次 87/87 通过，`project-row` 与 tracker、sidecar-process 一起连跑 6 次 21/21 通过，未再复现。第 1 例的修复可能还没覆盖全部时序，留待观察。
 
 验收项 2 未达到，本票不关闭。第 10、11、13、14 项和 `project-row` 这次复现需要另行处理。
+
+### 关闭（协调者，2026-12-04）
+
+按用户决定拆票后关闭。原定 6 例和 CW-77 已修好并合入，3 次全量里都没再失败；验收项 2 未达成，转入新票：
+
+- 第 10 项（Run 结束后阅读位置不保持）→ [票 16](16-reading-position-after-run-end.md)，复现补丁存为 [evidence](../evidence/2026-12-04-reading-position-gate.diff)
+- 第 11 项（全屏切换后提示不出现）→ [票 17](17-fullscreen-tooltip-rehover.md)
+- 第 7 项涉及的其他子菜单 → [票 18](18-submenu-hover-timer-reopen.md)
+- 第 13、14 项，“观察”中的 picker 用例，`project-row` 合入后的那次复现，以及“全量连续 3 次 0 失败”的验收 → [票 19](19-full-run-zero-failures.md)
 
