@@ -1,0 +1,27 @@
+apps/desktop/src/renderer/features/conversation/branches.browser.test.tsx
+  s_987ac589f43ee2::t_0bceb10d366a5c 302-339,342-364
+  s_987ac589f43ee2::t_8d29f11ef4cbe7 340-341
+apps/desktop/src/renderer/features/session-diagnostics/timeline-navigation.browser.test.tsx
+  s_987ac589f43ee2::t_ce41a3ec8313f0 363
+apps/desktop/src/renderer/features/conversation/project-git-menu.tsx
+  s_987ac589f43ee2::t_f93b4fdc020968 70-76,204-206,208-209,217-226,250
+  s_987ac589f43ee2::t_43f8fe6c827649 135,210-211
+.scratch/test-audit/issues/14-remaining-intermittent-failures.md
+  s_987ac589f43ee2::t_5e9592135ceac3 28-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "a7412c724703818166c3eba9fe0d416cdfe07150",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
