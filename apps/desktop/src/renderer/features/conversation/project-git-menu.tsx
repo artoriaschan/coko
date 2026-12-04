@@ -67,6 +67,13 @@ export function ProjectGitMenu({
   const branchTrigger = React.useRef<HTMLDivElement>(null)
   const searchInput = React.useRef<HTMLInputElement>(null)
   const composing = React.useRef(false)
+  // Radix 在指针移入子菜单触发项时排一个 100ms 的悬停打开计时器，点击打开不会清除它；在它到期前用键盘关闭（负载下按键先于计时器执行），
+  // 到期时会重新打开子菜单并把焦点移进搜索框。关闭后到下一次在触发项上的指针移入、按键或点击之前，不接受这个计时器的打开。
+  const hoverOpenArmed = React.useRef(true)
+  const closeSub = () => {
+    hoverOpenArmed.current = false
+    setSubOpen(false)
+  }
   const nameInput = React.useRef<HTMLInputElement>(null)
   const id = React.useId()
   const failure = (error: unknown) =>
@@ -125,7 +132,7 @@ export function ProjectGitMenu({
     try {
       if (!newWorktree && branch !== git?.current) await store.getState().checkout(project.id, { name: branch })
       configure({ branch })
-      setSubOpen(false)
+      closeSub()
       branchTrigger.current?.focus()
     } catch (error) {
       setError(failure(error))
@@ -194,17 +201,29 @@ export function ProjectGitMenu({
           <DropdownMenuSub
             open={subOpen}
             onOpenChange={(next) => {
-              setSubOpen(next)
-              if (next) {
-                setSearch('')
-                composing.current = false
+              if (!next) {
+                closeSub()
+                return
               }
+              if (!hoverOpenArmed.current) return
+              setSubOpen(true)
+              setSearch('')
+              composing.current = false
             }}
           >
             <DropdownMenuSubTrigger
               ref={branchTrigger}
               disabled={!project || !git?.available || loading || pending}
-              onClick={() => setSubOpen(true)}
+              onClick={() => {
+                hoverOpenArmed.current = true
+                setSubOpen(true)
+              }}
+              onPointerEnter={() => {
+                hoverOpenArmed.current = true
+              }}
+              onKeyDown={() => {
+                hoverOpenArmed.current = true
+              }}
               onPointerLeave={(event) => {
                 // The stacked child overlaps vertically; Radix's horizontal grace must not refocus its parent.
                 if (event.relatedTarget instanceof Node && searchInput.current?.closest('[role="menu"]')?.contains(event.relatedTarget)) event.preventDefault()
@@ -228,7 +247,7 @@ export function ProjectGitMenu({
                   return
                 }
                 event.preventDefault()
-                setSubOpen(false)
+                closeSub()
                 branchTrigger.current?.focus()
               }}
             >

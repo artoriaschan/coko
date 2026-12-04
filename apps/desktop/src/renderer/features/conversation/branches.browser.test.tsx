@@ -299,3 +299,66 @@ it('CW-37: worktree toggle is draft-only, hides branch creation, echoes base, an
   expect(mutations).toBe(0)
   await screen.unmount()
 })
+
+it('子菜单点击打开后很快用 Escape 关闭，指针移入时留下的悬停打开计时器不会再打开它', async () => {
+  await page.viewport(1280, 960)
+  const fixture = createFixtureChat({ sessions: [] })
+  const branches = createBranchesStore({
+    list: async () => ({ available: true, current: 'main', branches: [{ name: 'main', committedAt: 2 }] }),
+    checkout: async () => {
+      throw new Error('must not checkout')
+    },
+  })
+  const appearance = createAppearanceStore({ locale: 'zh', theme: 'light' })
+  const preferences = createPreferences({ appearance, settings: fixture.settings, onConflict() {}, onFailure() {} })
+  const screen = await render(
+    <div style={{ width: 1200, height: 900 }}>
+      <BranchesProvider store={branches}>
+        <App
+          store={appearance}
+          connection={createConnectionStore()}
+          chat={fixture.chat}
+          settings={fixture.settings}
+          preferences={preferences}
+          settingsPage={createSettingsPageStore()}
+          pickDirectory={async () => null}
+        />
+      </BranchesProvider>
+    </div>,
+  )
+  fixture.chat.newChat.getState().selectProject('project-w-coko')
+  await page.getByRole('button', { name: '项目配置', exact: true }).click()
+  const trigger = page.getByRole('menuitem', { name: '分支 main', exact: true })
+  await expect.element(trigger).toBeVisible()
+  // 交叠点：Radix 在指针移入触发项时排一个 100ms 的悬停打开计时器，点击打开不会清除它；负载下键盘关闭可能先于它执行。
+  // 扣住指针移入期间排下的 100ms 计时器，关闭之后再执行。
+  const held: (() => void)[] = []
+  const realSetTimeout = window.setTimeout
+  window.setTimeout = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => {
+    if (ms === 100 && typeof handler === 'function') {
+      held.push(() => handler(...args))
+      // 返回非 0 的句柄：Radix 以句柄判断计时器是否已排，0 会让之后的指针移动再排一个真实计时器。
+      return 2 ** 31 - held.length
+    }
+    return realSetTimeout(handler, ms, ...args)
+  }) as typeof window.setTimeout
+  try {
+    await userEvent.hover(trigger)
+  } finally {
+    window.setTimeout = realSetTimeout
+  }
+  expect(held.length).toBeGreaterThan(0)
+  await trigger.click()
+  const sub = page.getByRole('menu', { name: '搜索本地分支' })
+  await expect.element(page.getByRole('textbox', { name: '搜索本地分支' })).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(sub).not.toBeInTheDocument()
+  await expect.element(trigger).toHaveFocus()
+  for (const fire of held) fire()
+  await new Promise(requestAnimationFrame)
+  await new Promise(requestAnimationFrame)
+  expect(document.querySelector('[role="menu"][aria-label="搜索本地分支"]')).toBeNull()
+  await expect.element(trigger).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await screen.unmount()
+})
