@@ -357,7 +357,10 @@ it('actual App can finish locating while another group animates and another Run 
   }
   onTestFinished(() => cancelAnimationFrame(frame))
   frame = requestAnimationFrame(pump)
-  await panel.getByRole('button', { name: 'Inspect record 4', exact: true }).click()
+  await new Promise(requestAnimationFrame)
+  // 每帧的 live 文本都在记录列表末尾追加一行，列表填满后跟随末尾、目标按钮每帧上移 30px，Playwright 的 stable 检查等不到连续两帧不动；
+  // 负载下点击往返变长就会落到这一段。定位与 pump 的交叠才是被测对象，在页面内直接点击。
+  panel.getByRole('button', { name: 'Inspect record 4', exact: true }).element().click()
   await expect.poll(() => document.querySelector('[data-slot="timeline-highlight"]')).not.toBeNull()
   expect(updates).toBeGreaterThan(1)
   expect(otherGroup.querySelector('[data-flow-motion]')).not.toBeNull()

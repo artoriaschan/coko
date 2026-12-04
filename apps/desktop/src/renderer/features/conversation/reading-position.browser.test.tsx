@@ -3,6 +3,7 @@ import { SessionEntry, type SessionEntryRecord } from '@coko/protocol'
 import { Value } from 'typebox/value'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { flushSync } from 'react-dom'
 import { render } from 'vitest-browser-react'
 import { App } from '../../app/app.tsx'
 import { createAppearanceStore } from '../../app/appearance-store.ts'
@@ -473,16 +474,19 @@ it('actual App: reversing a manual fold continues from the displayed height and 
   const group = document.querySelector<HTMLElement>('[data-slot="process-group-body"]')!
   await expect.poll(() => getComputedStyle(group).overflowY).toBe('auto')
   const seat = document.querySelector<HTMLElement>('[data-slot="process-seat"]')!
-  await whole.click()
+  // 折叠动画只有 160ms：经 Playwright 的点击要等驱动往返才返回，负载下返回时动画可能已经结束。在页面内用 flushSync 同步点击并提交，
+  // 动画由布局 effect 在同一任务里创建，立即暂停。
+  const button = whole.element() as HTMLButtonElement
+  flushSync(() => button.click())
   const closing = seat.getAnimations()[0]!
   closing.pause()
   closing.currentTime = 100
   await new Promise(requestAnimationFrame)
   const mid = seat.getBoundingClientRect().height
   expect(mid).toBeGreaterThan(30)
-  await whole.click()
-  await expect.poll(() => seat.getAnimations()[0] !== closing).toBe(true)
+  flushSync(() => button.click())
   const opening = seat.getAnimations()[0]!
+  expect(opening).not.toBe(closing)
   opening.pause()
   opening.currentTime = 0
   await new Promise(requestAnimationFrame)

@@ -6,6 +6,7 @@ import { Toaster, TooltipProvider, toast } from '@coko/ui'
 import { ChatStoreProvider } from '../../app/chat.tsx'
 import { I18nProvider } from '../../app/i18n.tsx'
 import { createFixtureChat, fixtureSessions } from '../../testing/fixture-chat.ts'
+import { settled } from '../../testing/animations.ts'
 import { ProjectDialogsProvider } from '../projects/project-dialogs.tsx'
 import { WorkbenchNavigationContext } from '../../app/workbench.tsx'
 import { createWorkbenchNavigation } from '../../app/workbench-navigation.ts'
@@ -178,7 +179,9 @@ it.each(['light', 'dark'])('%s submenu search keeps keyboard access, flips only 
     await page.getByRole('menuitem', { name: 'Move to project', exact: true }).click()
     const submenu = page.getByRole('menu', { name: 'Move to project', exact: true })
     await expect.element(submenu).toBeVisible()
-    await expect.poll(() => submenu.element().getBoundingClientRect().right).toBeLessThanOrEqual(382)
+    // 子菜单打开时从右侧 8px 滑入并缩放：读最终位置，不读动画中途的包围盒。
+    await settled()
+    expect(submenu.element().getBoundingClientRect().right).toBeLessThanOrEqual(382)
     expect(submenu.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(8)
     expect(submenu.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(432)
     await page.getByRole('textbox', { name: 'Search projects' }).fill('pi')

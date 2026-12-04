@@ -67,7 +67,8 @@ export function SessionMoveMenu({ session, close }: { session: Session; close: (
         aria-label={t('sidebar.moveToProject')}
         aria-labelledby={undefined}
         collisionPadding={8}
-        className="w-70 max-w-(--radix-dropdown-menu-content-available-width) max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
+        // min-w-0 取消子菜单默认的 min-w-40：窄窗口中两侧可用宽度都不到 160px 时，min-width 会压过 max-width，菜单越过 8px 边距。
+        className="w-70 min-w-0 max-w-(--radix-dropdown-menu-content-available-width) max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
         onEscapeKeyDown={(event) => {
           if (!open) return
           if (composing.current || event.isComposing || event.keyCode === 229) {
