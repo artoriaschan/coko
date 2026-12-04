@@ -63,6 +63,9 @@
 | --- | --- | --- | --- | --- | --- |
 | 1 | a7412c72（已 merge 含票 15 的集成分支） | 10.65 / 12.29 / 25.87 | 26.74 / 33.51 / 33.82 | 1081 秒 | 580 个文件、4468 例：4455 通过、4 失败、9 跳过。本票 6 例与 CW-77 都通过；前台与 Dock 检查 1736 次采样 0 违规。失败的 4 例都是新出现的，见第 8–10 项 |
 | 2 | 180cc3a8（加第 8、9 项修复） | 9.44 / 13.86 / 22.48 | 28.68 / 28.64 / 27.89 | 859 秒 | 580 个文件、4468 例：4458 通过、1 失败、9 跳过。本票 6 例、CW-77、第 8–10 项都通过（reading-position.e2e 这次通过）；前台与 Dock 1508 次采样 0 违规。失败 1 例为新出现的，见第 11 项 |
+| 3 | 180cc3a8（第 2 次之后只改了本文件） | 5.68 / 9.81 / 17.80 | 49.72 / 46.62 / 34.58 | 911 秒 | 580 个文件、4468 例：4455 通过、4 失败、9 跳过。本票 6 例、CW-77、第 8、9、11 项都通过；前台与 Dock 1534 次采样 0 违规。失败：第 10 项（reading-position.e2e，这次是第 75 行内外层滚动断言 `3941.5` ≠ `3443.5`）与新出现的 3 例，见第 12–14 项 |
+
+验收项 2（连续 3 次 0 失败）**未达到**：3 次全量里本票 6 例与 CW-77 都没有再失败，但每次都冒出此前没见过的负载下偶发失败（结束 load 27–50，其他子代理同时在跑），其中第 10、11 项指向产品问题、超出本票。
 
 全量第 1 次新出现的失败：
 
@@ -70,3 +73,6 @@
 9. **`packages/ui/src/app-frame/app-frame.browser.test.tsx` › 展开与收起平滑分配两栏宽度… / 拖拽会中断尚未结束的展开动画…**（`expected 0 to be greater than 0`，同第 3 例的类型）：开合是 240/180ms 的 CSS 过渡，经 Playwright 点击往返后再 `poll(getAnimations().length > 0)`，负载下过渡已经结束。复现：点击后加 400ms 等待，稳定得到同样的错误。修法：取中点的两例在渲染后把 `--local-right-panel-enter/exit-duration` 临时设为 1000s（frame 元素的内联样式），取到动画后照旧按时长的一半停住，进度与原时长相同；第一例在最后一次重新展开（要等它自然结束）之前恢复原时长。加 400ms 等待后改后通过、去掉保持则失败；整文件连跑 3 次通过。
 10. **`apps/desktop/e2e/reading-position.e2e.test.ts` › native App: a real reading gesture holds streamed output…**（点击“返回底部”等满 30 秒）：测出产品缺陷，超出本票，未修。用例只等内容高于 1000px 就滚轮，插桩单跑 3 次中 2 次手势落在 Run 结束之后（此时通过）；让第二次模型调用停在测试时钟上、在 Run 仍进行时做手势后放行，单跑 3 次全部失败：2 次离底部 549px 却没有“返回底部”（与全量的失败相同），1 次阅读位置移动 164px。复现补丁与分析见共享笔记 `followup-14-reading-position-held-after-run-end.md`、`followup-14-reading-position-gate.diff`。用例保持原样。
 11. **`apps/desktop/src/renderer/app/right-panel-shortcuts.browser.test.tsx` › zh: fullscreen and tab-close tooltips…**（第 45 行等“退出全屏”提示超时）：未修。插桩看到用例通过依赖点击全屏时 Chromium 补发的 `pointerleave`（按钮所在子树被重排、指针没动）先于悬停到达；按 testing.md 改为先 `unhover` 再悬停后反而 3/3 失败：指针移开再回到按钮，事件都到达，提示仍不打开。疑似全屏切换后再悬停不出提示的产品问题，原因未查清，单跑原用例 3/3 通过。证据与待办见共享笔记 `followup-14-fullscreen-tooltip-rehover.md`。
+12. **`apps/desktop/src/renderer/features/conversation/integrated-detail.browser.test.tsx` › actual App joint: read height changes follow the group…**（`expected 0 to be greater than 0`）：与第 3 例同型，经 Playwright 点击收起后再 `poll(getAnimations().length > 0)`，160ms 的收起动画已结束。同样改为 `flushSync(() => groupHeader.click())` 后同步取动画；整文件连跑 3 次通过（未另做延迟复现）。
+13. **`tests/integration/sidecar-goal.test.ts` › wait_jobs：Goal 进入 waiting-external…**（第 485 行 `starts` 只有 2 条，少了第 2 轮 `goal` 触发的 run_start）：未定位，未修。用例在 Goal `complete` 后立即读事件流，疑似最后一轮的 run_start 与 Goal 状态更新到达顺序在负载下不同；需要单独复现。
+14. **`apps/desktop/e2e/terminal-details.e2e.test.ts` › terminal command input…**（第 51 行等 `first output\n` 超过 10 秒）：未定位，未修。用例已用文件闸门同步命令就绪；失败时 load 约 50，可能是输出到达或渲染超过 E2E 的 10 秒默认等待，需要单独复现后按 testing.md 给出依据再决定。
