@@ -109,9 +109,14 @@ describe('checkpoint tracker', () => {
     ])
     expect(snapshots.blobs.get(sha256(original))?.toString()).toBe(original)
     expect(await readFile(notes, 'utf8')).toBe('ALPHA\nBETA\n')
-    expect(h.of('file_change').map((e) => e.payload)).toEqual([
+    // 同一批里的 e2 与 w1 改不同文件、并行执行，两者的 file_change 先后不定；同一文件的记录按修改顺序。
+    const changes = h.of('file_change').map((e) => e.payload as { path: string })
+    expect(changes).toHaveLength(3)
+    expect(changes.filter((change) => change.path === notes)).toEqual([
       { anchorSeq: anchor, path: notes, afterHash: sha256('ALPHA\nbeta\n') },
       { anchorSeq: anchor, path: notes, afterHash: sha256('ALPHA\nBETA\n') },
+    ])
+    expect(changes.filter((change) => change.path === ws.path('src/new.txt'))).toEqual([
       { anchorSeq: anchor, path: ws.path('src/new.txt'), afterHash: sha256('fresh') },
     ])
     // 备份在执行记录之前：被备份的内容一定是执行前的版本。

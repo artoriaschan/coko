@@ -48,3 +48,9 @@
 6. **`packages/ui/src/index.test.ts` › 经包名的 exports 解析到源码入口**（冷启动接近 5 秒）
    - 根因：用例名说的是解析，却 `await import('@coko/ui')` 转换并求值整个 ui 包（load 17 下 0.8 秒，load 25 冷启动贴近 5 秒）；而且原断言只检查“是个对象”，解析到别处也通过。
    - 修法：改为 `expect(import.meta.resolve('@coko/ui')).toBe(new URL('./index.ts', import.meta.url).href)`，直接断言解析到源码入口，不导入；包的求值由大量导入 `@coko/ui` 的渲染层测试覆盖。改后 1.3 秒（含转换）。
+7. **（协调者转来，票 15 全量中出现）`branches.e2e` › CW-77 第 68 行 Escape 后等焦点回到“分支”项超时**（产品缺陷）
+   - 复现：在用例里记录焦点与按键、在页面里记录 `onOpenChange` 调用栈后单跑，2/3 次失败：Escape 关闭子菜单、焦点回到触发项后约 20ms 子菜单又打开，焦点移进搜索框。再打开来自 Radix 子菜单触发项的计时器回调，时间正好是点击后 100ms。CPU 节流（renderer 4–12 倍）下未复现，说明不是渲染慢，而是按键早于计时器到期。
+   - 根因：Radix 的 `MenuSubTrigger` 在指针移入（`pointermove`，子菜单未开时）排 100ms 悬停打开计时器，点击打开时不清除；用例点击后到第二次 Escape 之间的键盘操作有时不到 100ms（负载下输入事件先于到期的计时器执行），计时器到期时子菜单已关，于是 `onOpenChange(true)` 重新打开它。真实用户在悬停后 100ms 内点击并按 Escape 也会遇到。
+   - 修法：`project-git-menu.tsx` 记一个“悬停打开可用”标记：子菜单关闭（Escape、选择分支、Radix 的关闭回调）时置否，触发项上的指针移入、按键、点击时置是；置否期间忽略 `onOpenChange(true)`。指针离开触发项时 Radix 自己会清除计时器，再次移入是新的悬停，照常打开；键盘打开先经触发项的按键，也照常。新增 `branches.browser.test.tsx` 用例：指针移入期间扣住 100ms 计时器（替换 `window.setTimeout`，`finally` 恢复），点击打开、Escape 关闭后再执行它；改前 `expected <div data-side="left" …> to be null`，改后通过。修复后带同样插桩的 E2E 单跑 2/2 通过。
+
+**观察**：`timeline-navigation.browser` › `picker stays waiting after a miss…` 在 load 约 88 时 Playwright `click` 等满 20 秒超时一次（本票没有改这一例），没有单独复跑；如在下面的全量中再出现再处理。

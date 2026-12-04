@@ -322,6 +322,17 @@ describe('AppFrame 窄窗口', () => {
 })
 
 describe('AppFrame 右栏', () => {
+  // 开合过渡只有 240/180ms，经 Playwright 点击往返后再去取，负载下过渡可能已经结束。取中点的用例先把时长放大，
+  // 取到后按时长的一半停住，进度与原时长相同；返回的函数恢复原时长。
+  const holdTransitions = () => {
+    const frame = document.querySelector<HTMLElement>('[data-slot="app-frame"]')!
+    frame.style.setProperty('--local-right-panel-enter-duration', '1000s')
+    frame.style.setProperty('--local-right-panel-exit-duration', '1000s')
+    return () => {
+      frame.style.removeProperty('--local-right-panel-enter-duration')
+      frame.style.removeProperty('--local-right-panel-exit-duration')
+    }
+  }
   it('展开与收起平滑分配两栏宽度，退出期间保留正文并立即禁止交互', async () => {
     await page.viewport(1440, 800)
     await render(<Harness />)
@@ -329,6 +340,7 @@ describe('AppFrame 右栏', () => {
     const column = document.querySelector<HTMLElement>('[data-slot="app-frame-right-column"]')!
     const animations = () =>
       [...document.querySelectorAll('[data-slot="app-frame-main-column"], [data-slot="app-frame-right-column"]')].flatMap((node) => node.getAnimations())
+    const release = holdTransitions()
     const pauseHalfway = async () => {
       await expect.poll(() => column.getAnimations().length).toBeGreaterThan(0)
       const current = animations()
@@ -358,6 +370,7 @@ describe('AppFrame 右栏', () => {
     for (const animation of closing) animation.finish()
     await settle(() => panel.hidden === true)
     expect(widthOf('[data-slot="app-frame-main"]')).toBe(1160)
+    release()
     await page.getByRole('button', { name: 'open preview' }).click()
     await settle(() => widthOf('[data-slot="app-frame-right"]') === 648)
     expect(panel.querySelector('details')).toBe(disclosure)
@@ -381,6 +394,7 @@ describe('AppFrame 右栏', () => {
   it('拖拽会中断尚未结束的展开动画并立即调整列宽', async () => {
     await page.viewport(1440, 800)
     await render(<Harness />)
+    holdTransitions()
     await page.getByRole('button', { name: 'open preview' }).click()
     const column = document.querySelector('[data-slot="app-frame-right-column"]')!
     await expect.poll(() => column.getAnimations().length).toBeGreaterThan(0)
