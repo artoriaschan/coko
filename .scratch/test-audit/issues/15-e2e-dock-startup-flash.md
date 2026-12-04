@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** 后台模式（`COKO_E2E_BACKGROUND=1`）下，每个 Electron 主进程启动时先以 `type="Foreground"` 登记，约 0.3–0.4 秒后才变成 `UIElement`。实测 4 次启动有 1 次出现在 Dock 的可见进程列表中。改完后从第一个样本起就是 `UIElement`，并去掉 `apps/desktop/e2e/foreground-watch.ts` 的启动宽限（`STARTUP_GRACE_MS`）。
@@ -36,3 +38,7 @@
 - 全量唯一失败：`branches.e2e` › CW-77，第 68 行 `expect.poll` 等 Escape 后焦点回到分支菜单项超时（10 秒）。当时 load 升到 60–76。之后锁内单独跑 3 次：3/3 通过（起步 load 64.15、66.24、102.34，各 63–90 秒），前台检查 0 违规，探针首样本均为 `UIElement`。焦点由 Playwright 的焦点仿真决定，与激活策略无关；本票没有改动该用例或焦点逻辑，判断为负载下的偶发失败。
 - 可见模式与开发启动：可见模式要显示窗口、抢前台，没有在 E2E 里跑。用最小 main（不建窗口、不激活）验证机制：LSUIElement 克隆不设策略或设 `accessory` 4 次启动首样本都是 `UIElement`、`app.dock.isVisible()` 为 false；设 `regular` 后为 `Foreground` 且在 `visibleProcessList` 中、`dock.isVisible()` 为 true。原版 `node_modules/electron/dist/Electron.app` 改动后 inode 不变、`Info.plist` 无 `LSUIElement`，以同一最小 main 启动仍是 `Foreground`（开发启动行为不变）。发布构建没有重新 make 验证，依据是 `extendInfo` 只在 `COKO_TEST_BUILD=1` 时设置、`activationPolicy` 对非测试构建可见模式返回 undefined（单元测试覆盖）。
 - 检查：`pnpm run typecheck`、`pnpm run lint`（经 `rtk proxy`）通过；`check:docs` 484 个文件 0 问题；`format:check` 只剩集成分支原有的 6 个文件；`e2e-background.test.ts` 7 例通过（新增 3 例先红后绿）。
+
+### 关闭（协调者，2026-12-04）
+
+已合入集成分支 `claude/test-audit-14-15`（`11bbc8b0`），验收项见上。之后票 14 的 3 次全量里前台与 Dock 检查分别 1736、1508、1534 次采样，均 0 违规。未验证：`COKO_E2E_VISIBLE=1` 下的 E2E（会抢前台，只用最小应用验证了机制）和正式 `make` 产物。AGENTS.md 的静默调试启动（`electron-forge start` 用原版 Electron.app）仍有启动瞬间的闪现，不在本票范围。

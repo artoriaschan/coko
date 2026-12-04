@@ -76,3 +76,10 @@
 12. **`apps/desktop/src/renderer/features/conversation/integrated-detail.browser.test.tsx` › actual App joint: read height changes follow the group…**（`expected 0 to be greater than 0`）：与第 3 例同型，经 Playwright 点击收起后再 `poll(getAnimations().length > 0)`，160ms 的收起动画已结束。同样改为 `flushSync(() => groupHeader.click())` 后同步取动画；整文件连跑 3 次通过（未另做延迟复现）。
 13. **`tests/integration/sidecar-goal.test.ts` › wait_jobs：Goal 进入 waiting-external…**（第 485 行 `starts` 只有 2 条，少了第 2 轮 `goal` 触发的 run_start）：未定位，未修。用例在 Goal `complete` 后立即读事件流，疑似最后一轮的 run_start 与 Goal 状态更新到达顺序在负载下不同；需要单独复现。
 14. **`apps/desktop/e2e/terminal-details.e2e.test.ts` › terminal command input…**（第 51 行等 `first output\n` 超过 10 秒）：未定位，未修。用例已用文件闸门同步命令就绪；失败时 load 约 50，可能是输出到达或渲染超过 E2E 的 10 秒默认等待，需要单独复现后按 testing.md 给出依据再决定。
+
+### 协调者记录（2026-12-04）
+
+已合入集成分支 `claude/test-audit-14-15`。合入后定向运行改动涉及的 12 个文件（起步 load 7.7，1/5/15 分钟为 7.73 / 23.97 / 27.53）：111 通过、1 失败，失败的是 `project-row.browser` 第 125 行新提前的"只剩一张详情卡"等待超时（没有保留实际计数）。之后 8 个浏览器文件连跑 2 次 87/87 通过，`project-row` 与 tracker、sidecar-process 一起连跑 6 次 21/21 通过，未再复现。第 1 例的修复可能还没覆盖全部时序，留待观察。
+
+验收项 2 未达到，本票不关闭。第 10、11、13、14 项和 `project-row` 这次复现需要另行处理。
+
