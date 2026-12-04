@@ -21,7 +21,10 @@ async function launch(mode: string, extra: Record<string, string> = {}, timeouts
   return { sidecar, fixture }
 }
 
-describe('SidecarProcess', () => {
+// 用例等待的是真实 Electron（RUN_AS_NODE）子进程启动到 ready，以及 stop 的固定升级等待（shutdown 1s → SIGTERM 1s → SIGKILL 2s）。
+// 启动的内部上限 readyMs 是 15s，默认 5s 的用例预算比它还短：全量负载下冷启动实测 4.8s（load 63），加上升级等待就超出 5s，
+// 报出的是用例超时而不是 sidecar-timeout。预算取最长用例的内部上限之和（两次启动 2×15s + inspect 0.5s）再留余量，让内部 deadline 先报。
+describe('SidecarProcess', { timeout: 40_000 }, () => {
   it('以 ELECTRON_RUN_AS_NODE 启动，ready 带回端口与令牌，并传递启动参数', async () => {
     const { sidecar, fixture } = await launch('normal')
     const ready = await sidecar.start()

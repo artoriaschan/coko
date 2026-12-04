@@ -121,6 +121,8 @@ it.each(['light', 'dark'] as const)('%s：项目置顶失败保留原位，折�
   // 悬停时长项目名自动横向滚动。
   const rowTitle = row.element().querySelector<HTMLElement>('[data-scrollable-title]')!
   await expect.poll(() => Number(rowTitle.dataset.offset), { timeout: 5_000 }).toBeGreaterThan(0)
+  // 渲染时停在旁边项目行上的指针（上一用例留下的位置）也会打开它的详情，点击本行后才关闭；严格定位前等只剩一张。
+  await expect.poll(() => document.querySelectorAll('[aria-label="Project details"]').length).toBe(1)
   // 长项目名与源文件夹地址都不省略，在卡片宽度内折行。
   const card = page.getByRole('region', { name: 'Project details' }).element()
   const longTitle = card.querySelector<HTMLElement>('[data-user-content]')!
@@ -129,7 +131,6 @@ it.each(['light', 'dark'] as const)('%s：项目置顶失败保留原位，折�
   for (const item of card.querySelectorAll<HTMLElement>('li[data-user-content]')) {
     expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth + 1)
   }
-  await expect.poll(() => document.querySelectorAll('[aria-label="Project details"]').length).toBe(1)
   await page.screenshot({
     element: page.getByRole('region', { name: 'Project details' }).element(),
     path: `../../../../../../.vitest/cw14-project-${theme}.png`,
