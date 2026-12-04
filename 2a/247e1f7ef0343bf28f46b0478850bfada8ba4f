@@ -1,0 +1,21 @@
+.scratch/test-audit/issues/15-e2e-dock-startup-flash.md
+  s_987ac589f43ee2::t_774f20c88bf2c1 5-6,41-44
+.scratch/test-audit/issues/14-remaining-intermittent-failures.md
+  s_987ac589f43ee2::t_774f20c88bf2c1 79-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "2a247e1f7ef0343bf28f46b0478850bfada8ba4f",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
