@@ -93,6 +93,7 @@ main 在 Electron ready 后安装自定义应用菜单。macOS 的应用菜单�
 | 打包方 | 桌面 E2E 的 globalSetup（`pnpm run package`，`out/`） | `pnpm run make`；发布构建 E2E 的 globalSetup 打到 `out-release/` |
 | `COKO_FAUX_SCRIPT`、`COKO_SANDBOX_EXEC`、`COKO_TEST_*` | 交给 Sidecar 并生效 | main 不交给 Sidecar，Sidecar 带 `--packaged` 也不读 |
 | `COKO_E2E_BACKGROUND` / `COKO_E2E_VISIBLE` | 生效 | 忽略，窗口正常出现 |
+| Info.plist 的 `LSUIElement` | 带（进程从登记起就是 accessory，不在 Dock 中闪现；`COKO_E2E_VISIBLE=1` 时 main 切回 regular） | 不带 |
 | `COKO_TEST_UPDATE_FEED_URL` | 替换更新源 | 忽略 |
 | 日志 | — | main 记 `test hooks ignored in a packaged build { variables }`（只列名字，含 main 自己读取的 `COKO_E2E_*`） |
 

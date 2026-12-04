@@ -39,7 +39,7 @@ import { createSecretBridge } from './secrets.ts'
 import { SidecarProcess } from './sidecar-process.ts'
 import { SidecarSupervisor } from './sidecar-supervisor.ts'
 import { decideWebSocketHeaders } from './websocket-headers.ts'
-import { e2eBackgroundEnabled } from './e2e-background.ts'
+import { activationPolicy, e2eBackgroundEnabled } from './e2e-background.ts'
 import { createMainWindow, hardenWebContents, revealMainWindow, type MainWindowMode } from './window.ts'
 
 // 必须在 ready 之前：standard 让 coko-app://app 拥有正常的 origin，secure 让其视为安全上下文。
@@ -53,9 +53,10 @@ if (userDataOverride !== undefined && userDataOverride !== '') {
   app.setPath('userData', resolve(userDataOverride))
 }
 
-// E2E 后台模式：在单实例锁之前切换为 accessory，第二实例在退出前也不显示 Dock 图标、不激活。
+// E2E 后台模式：在单实例锁之前切换为 accessory，第二实例在退出前也不显示 Dock 图标、不激活；测试构建的可见模式切回 regular。
 const windowMode: MainWindowMode = { background: e2eBackgroundEnabled(process.env, { packaged: app.isPackaged, testBuild: TEST_BUILD }) }
-if (windowMode.background && process.platform === 'darwin') app.setActivationPolicy('accessory')
+const policy = activationPolicy({ background: windowMode.background, testBuild: TEST_BUILD })
+if (policy !== undefined && process.platform === 'darwin') app.setActivationPolicy(policy)
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
