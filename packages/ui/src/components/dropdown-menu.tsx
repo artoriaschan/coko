@@ -186,23 +186,71 @@ function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<'spa
   return <span data-slot="dropdown-menu-shortcut" className={cn('ml-auto text-ui-small text-muted-foreground', className)} {...props} />
 }
 
-function DropdownMenuSub({ ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
-  return <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub" {...props} />
+/** 子菜单是否接受打开；由 DropdownMenuSub 持有，DropdownMenuSubTrigger 在用户操作触发项时重新放行。 */
+const SubOpenArmed = React.createContext<React.RefObject<boolean> | null>(null)
+
+/**
+ * Radix 在指针移入子菜单触发项时排一个 100ms 的悬停打开计时器，点击打开不会清除它；在它到期前关闭子菜单（负载下按键先于计时器执行），
+ * 或关闭后指针停在触发项上移动，计时器都会重新打开子菜单。子菜单关闭后，到下一次在触发项上的指针移入、点击或按键之前不接受打开。
+ */
+function DropdownMenuSub({ open: openProp, defaultOpen = false, onOpenChange, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen)
+  const open = openProp ?? uncontrolledOpen
+  const armed = React.useRef(true)
+  const wasOpen = React.useRef(open)
+  // 任何关闭途径（Escape、方向键、业务受控关闭、父菜单关闭）都在提交时收回放行；键盘关闭是离散更新，提交先于计时器到期。
+  React.useLayoutEffect(() => {
+    if (wasOpen.current && !open) armed.current = false
+    wasOpen.current = open
+  }, [open])
+  return (
+    <SubOpenArmed.Provider value={armed}>
+      <DropdownMenuPrimitive.Sub
+        data-slot="dropdown-menu-sub"
+        open={open}
+        onOpenChange={(next) => {
+          if (next && !armed.current) return
+          if (openProp === undefined) setUncontrolledOpen(next)
+          onOpenChange?.(next)
+        }}
+        {...props}
+      />
+    </SubOpenArmed.Provider>
+  )
 }
 
 function DropdownMenuSubTrigger({
   className,
   inset,
   children,
+  onPointerEnter,
+  onClick,
+  onKeyDown,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
   inset?: boolean
 }) {
+  const armed = React.useContext(SubOpenArmed)
+  const arm = () => {
+    if (armed) armed.current = true
+  }
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
       data-inset={inset}
       className={cn(menuItem, 'data-[inset]:pl-8 data-[state=open]:bg-accent data-[state=open]:text-accent-foreground', className)}
+      onPointerEnter={(event) => {
+        arm()
+        onPointerEnter?.(event)
+      }}
+      onClick={(event) => {
+        arm()
+        onClick?.(event)
+      }}
+      onKeyDown={(event) => {
+        arm()
+        onKeyDown?.(event)
+      }}
       {...props}
     >
       {children}
