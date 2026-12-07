@@ -1,13 +1,21 @@
 import { createStore } from 'zustand/vanilla'
 import { createRendererLog } from '../../app/renderer-log.ts'
-import { INITIAL_RIGHT_PANEL_LAYOUT, parseRightPanelLayout, RIGHT_PANEL_LAYOUT_PREFIX, RIGHT_PANEL_PAGE_KINDS } from './layout-persistence.ts'
+import {
+  INITIAL_RIGHT_PANEL_LAYOUT,
+  parseRightPanelLayout,
+  RIGHT_PANEL_LAYOUT_PREFIX,
+  RIGHT_PANEL_MULTI_INSTANCE_KINDS,
+  RIGHT_PANEL_PAGE_KINDS,
+} from './layout-persistence.ts'
 
-/** 页面种类就是 tab 身份；开始页也遵守单例规则。 */
+/** 页面种类；默认单实例，开始页也遵守单例规则。 */
 export type RightPanelTabId = 'plan' | 'jobs' | 'agents' | 'schedules' | 'team' | 'diagnostics' | 'artifacts' | 'browser'
 export type RightPanelPageKind = RightPanelTabId | 'start'
+/** tab 标识 = 种类 + 实例：单实例页面的实例固定为空，标识就是种类本身；多实例页面为 `种类:实例`。 */
+export type RightPanelTabKey = RightPanelPageKind | `${RightPanelPageKind}:${string}`
 export interface RightPanelLayout {
-  tabs: readonly RightPanelPageKind[]
-  active: RightPanelPageKind | null
+  tabs: readonly RightPanelTabKey[]
+  active: RightPanelTabKey | null
   expanded: boolean
   mode: 'normal' | 'fullscreen'
 }
@@ -21,6 +29,7 @@ export const rightPanelLayoutStore = createStore<{ sessions: Record<string, Righ
 // 缓存依附 sessions 快照，测试或宿主重置快照后不会沿用旧的读回值。
 const restored = new WeakMap<Record<string, RightPanelLayout>, Map<string, RightPanelLayout>>()
 let availablePages = RIGHT_PANEL_PAGE_KINDS
+let multiInstancePages = RIGHT_PANEL_MULTI_INSTANCE_KINDS
 let storageFailureReported = false
 
 export function getRightPanelLayout(sessionId: string | null): RightPanelLayout {
@@ -38,7 +47,7 @@ export function getRightPanelLayout(sessionId: string | null): RightPanelLayout 
       const storage = window.localStorage
       const raw = storage.getItem(key)
       if (raw !== null) {
-        const parsed = parseRightPanelLayout(JSON.parse(raw), availablePages)
+        const parsed = parseRightPanelLayout(JSON.parse(raw), availablePages, multiInstancePages)
         if (parsed) layout = parsed
         else storage.removeItem(key)
       }
@@ -66,9 +75,14 @@ export function setAvailableRightPanelPages(kinds: readonly RightPanelPageKind[]
   if (next.length === availablePages.length && next.every((kind) => availablePages.includes(kind))) return
   availablePages = next
   const sessions = Object.fromEntries(
-    Object.entries(adoptedLayouts()).map(([id, layout]) => [id, parseRightPanelLayout(layout, availablePages) ?? INITIAL_LAYOUT]),
+    Object.entries(adoptedLayouts()).map(([id, layout]) => [id, parseRightPanelLayout(layout, availablePages, multiInstancePages) ?? INITIAL_LAYOUT]),
   )
   rightPanelLayoutStore.setState({ sessions, attention: null })
+}
+
+/** 替换多实例种类的声明（默认 RIGHT_PANEL_MULTI_INSTANCE_KINDS）；只影响之后的读回与打开，在恢复布局前调用。 */
+export function setMultiInstanceRightPanelPages(kinds: readonly RightPanelPageKind[]) {
+  multiInstancePages = kinds
 }
 
 /** 永久删除按协议返回的身份清理；归档不调用，也不从当前列表猜测子 Session。 */
@@ -113,17 +127,19 @@ function update(sessionId: string, layout: RightPanelLayout) {
   }
 }
 
+/** 单实例种类打开或聚焦已有 tab；多实例种类每次新建一个实例。 */
 export function openPage(sessionId: string | null, kind: RightPanelPageKind) {
   if (sessionId === null || !availablePages.includes(kind)) return false
+  const key: RightPanelTabKey = multiInstancePages.includes(kind) ? `${kind}:${crypto.randomUUID()}` : kind
   const layout = getRightPanelLayout(sessionId)
   const attention = rightPanelLayoutStore.getState().attention
-  rightPanelLayoutStore.setState({ attention: layout.expanded && layout.active === kind ? { sessionId, revision: (attention?.revision ?? 0) + 1 } : null })
+  rightPanelLayoutStore.setState({ attention: layout.expanded && layout.active === key ? { sessionId, revision: (attention?.revision ?? 0) + 1 } : null })
   let tabs = layout.tabs
-  if (!tabs.includes(kind)) {
+  if (!tabs.includes(key)) {
     const start = tabs.indexOf('start')
-    tabs = start < 0 ? [...tabs, kind] : tabs.map((tab, index) => (index === start ? kind : tab))
+    tabs = start < 0 ? [...tabs, key] : tabs.map((tab, index) => (index === start ? key : tab))
   }
-  update(sessionId, { ...layout, tabs, active: kind, expanded: true })
+  update(sessionId, { ...layout, tabs, active: key, expanded: true })
   return true
 }
 
@@ -134,9 +150,9 @@ export function setRightPanelExpanded(sessionId: string | null, expanded: boolea
   update(sessionId, { ...layout, expanded })
 }
 
-export function selectPage(sessionId: string, kind: RightPanelPageKind) {
+export function selectPage(sessionId: string, key: RightPanelTabKey) {
   const layout = getRightPanelLayout(sessionId)
-  if (layout.tabs.includes(kind)) update(sessionId, { ...layout, active: kind })
+  if (layout.tabs.includes(key)) update(sessionId, { ...layout, active: key })
 }
 
 /** 只保存用户选择；窄窗口的自动全屏不写入布局。 */
@@ -144,38 +160,38 @@ export function setRightPanelMode(sessionId: string | null, mode: RightPanelLayo
   if (sessionId !== null) update(sessionId, { ...getRightPanelLayout(sessionId), mode })
 }
 
-export function closePage(sessionId: string, kind: RightPanelPageKind) {
+export function closePage(sessionId: string, key: RightPanelTabKey) {
   const layout = getRightPanelLayout(sessionId)
-  if (layout.tabs.length === 1 && kind === 'start') return
-  const index = layout.tabs.indexOf(kind)
+  if (layout.tabs.length === 1 && key === 'start') return
+  const index = layout.tabs.indexOf(key)
   if (index < 0) return
-  const tabs = layout.tabs.filter((tab) => tab !== kind)
-  const active = layout.active === kind ? (tabs[Math.min(index, tabs.length - 1)] ?? null) : layout.active
+  const tabs = layout.tabs.filter((tab) => tab !== key)
+  const active = layout.active === key ? (tabs[Math.min(index, tabs.length - 1)] ?? null) : layout.active
   update(sessionId, { ...layout, tabs, active, expanded: tabs.length > 0 && layout.expanded })
 }
 
 /** 只移动本 Session 的页面，活动项保持不变。 */
-export function movePage(sessionId: string, kind: RightPanelPageKind, index: number) {
+export function movePage(sessionId: string, key: RightPanelTabKey, index: number) {
   const layout = getRightPanelLayout(sessionId)
-  const from = layout.tabs.indexOf(kind)
+  const from = layout.tabs.indexOf(key)
   if (from < 0) return
   const tabs = [...layout.tabs]
   tabs.splice(from, 1)
-  tabs.splice(Math.max(0, Math.min(tabs.length, index)), 0, kind)
+  tabs.splice(Math.max(0, Math.min(tabs.length, index)), 0, key)
   update(sessionId, { ...layout, tabs })
 }
 
 /** 批量关闭限定在当前 Session；选择被关闭时落到仍存在的相邻项。 */
-export function closeOtherPages(sessionId: string, kind: RightPanelPageKind) {
+export function closeOtherPages(sessionId: string, key: RightPanelTabKey) {
   const layout = getRightPanelLayout(sessionId)
-  if (!layout.tabs.includes(kind)) return
-  update(sessionId, { ...layout, tabs: [kind], active: kind })
+  if (!layout.tabs.includes(key)) return
+  update(sessionId, { ...layout, tabs: [key], active: key })
 }
 
-export function closePagesToRight(sessionId: string, kind: RightPanelPageKind) {
+export function closePagesToRight(sessionId: string, key: RightPanelTabKey) {
   const layout = getRightPanelLayout(sessionId)
-  const index = layout.tabs.indexOf(kind)
+  const index = layout.tabs.indexOf(key)
   if (index < 0) return
   const tabs = layout.tabs.slice(0, index + 1)
-  update(sessionId, { ...layout, tabs, active: layout.active && tabs.includes(layout.active) ? layout.active : kind })
+  update(sessionId, { ...layout, tabs, active: layout.active && tabs.includes(layout.active) ? layout.active : key })
 }
