@@ -340,13 +340,11 @@ export function availableTools(
 export function onDemandCatalog(contributed: readonly ContributedTool[], available: readonly CokoTool[], scope: ContextScope): OnDemandTool[] {
   if (!scope.config.mcp.toolSearch || scope.parentSessionId) return []
   const availableByName = new Map(available.map((tool) => [tool.name, tool]))
-  const origins = new Map(
-    contributed
-      .filter((item) => item.mcpServer && !item.mcpAlwaysLoad && availableByName.get(item.tool.name) === item.tool)
-      .map((item) => [item.tool.name, item.mcpServer!]),
+  const groups = new Map(
+    contributed.filter((item) => item.onDemandGroup && availableByName.get(item.tool.name) === item.tool).map((item) => [item.tool.name, item.onDemandGroup!]),
   )
   return available.flatMap((tool) =>
-    origins.has(tool.name) ? [{ name: tool.name, server: origins.get(tool.name)!, description: tool.description, parameters: tool.parameters }] : [],
+    groups.has(tool.name) ? [{ name: tool.name, group: groups.get(tool.name)!, description: tool.description, parameters: tool.parameters }] : [],
   )
 }
 

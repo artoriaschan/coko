@@ -25,6 +25,8 @@ export interface SidecarConfig {
   sandboxExec?: string
   /** COKO_TEST_TOOLS=1：注册测试用宿主工具（secret_probe），仅测试使用。 */
   testTools?: boolean
+  /** COKO_TEST_ON_DEMAND_TOOL=1：注册声明为按需的测试用宿主工具（test_host_lookup，分组 Test host tools），仅测试使用。 */
+  testOnDemandTool?: boolean
   /** COKO_TEST_CLOCK=1：定时任务与 MCP 退避重连等使用可控时钟并挂载 POST /api/test/clock，仅测试使用。 */
   testClock?: boolean
   /** COKO_TEST_CLOCK_START=<UTC 毫秒>（需 COKO_TEST_CLOCK=1）：测试时钟的起点（重启后定时任务的启动扫描），仅测试使用。 */
@@ -74,7 +76,16 @@ function testHooks(
   env: Env,
 ): Pick<
   SidecarConfig,
-  'fauxScript' | 'sandboxExec' | 'testTools' | 'testHold' | 'testClock' | 'testClockStart' | 'testScheduleHold' | 'testNoFts' | 'testPlugins'
+  | 'fauxScript'
+  | 'sandboxExec'
+  | 'testTools'
+  | 'testOnDemandTool'
+  | 'testHold'
+  | 'testClock'
+  | 'testClockStart'
+  | 'testScheduleHold'
+  | 'testNoFts'
+  | 'testPlugins'
 > {
   const testClock = env.COKO_TEST_CLOCK
   if (testClock !== undefined && testClock !== '1') throw new ConfigError('COKO_TEST_CLOCK must be 1 when set')
@@ -89,6 +100,8 @@ function testHooks(
   const testTools = env.COKO_TEST_TOOLS
   if (testTools !== undefined && testTools !== '1') throw new ConfigError('COKO_TEST_TOOLS must be 1 when set')
   const hold = testTools ? env.COKO_TEST_HOLD_AFTER_TOOL : undefined
+  const onDemandTool = env.COKO_TEST_ON_DEMAND_TOOL
+  if (onDemandTool !== undefined && onDemandTool !== '1') throw new ConfigError('COKO_TEST_ON_DEMAND_TOOL must be 1 when set')
   const noFts = env.COKO_TEST_NO_FTS
   if (noFts !== undefined && noFts !== '1') throw new ConfigError('COKO_TEST_NO_FTS must be 1 when set')
   const testPlugins = env.COKO_TEST_PLUGINS
@@ -99,6 +112,7 @@ function testHooks(
     ...(fauxScript ? { fauxScript } : {}),
     ...(sandboxExec ? { sandboxExec } : {}),
     ...(testTools ? { testTools: true } : {}),
+    ...(onDemandTool ? { testOnDemandTool: true } : {}),
     ...(testClock ? { testClock: true } : {}),
     ...(clockStart !== undefined ? { testClockStart: Number(clockStart) } : {}),
     ...(scheduleHold ? { testScheduleHold: true } : {}),

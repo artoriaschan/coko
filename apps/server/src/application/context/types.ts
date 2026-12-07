@@ -71,8 +71,11 @@ export interface ContributedTool {
   permissionClass?: PermissionClass
   /** MCP tool origin captured with this Run; resource Host Tools do not carry it. */
   mcpServer?: string
-  /** The MCP server opts out of on-demand loading for this Run. */
-  mcpAlwaysLoad?: boolean
+  /**
+   * 声明为按需工具（On-demand Tool）时的目录分组名：开关打开的根 Run 中起初不提供给模型，目录里列在该分组下，经 tool_search 加载。
+   * MCP 工具以 Server 名为分组（始终加载的 Server 不设）；未设置的 Host Tool 照旧直接提供。
+   */
+  onDemandGroup?: string
 }
 
 /**

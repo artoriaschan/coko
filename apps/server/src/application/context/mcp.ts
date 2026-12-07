@@ -471,7 +471,12 @@ export function mcpContribution(options: ContextContributionOptions): ContextCon
     async tools(scope) {
       const { tools, resources, servers, alwaysLoad } = await manager.runTools(scope)
       return [
-        ...tools.map((tool) => ({ tool, permissionClass: 'external' as const, mcpServer: servers.get(tool.name), mcpAlwaysLoad: alwaysLoad.has(tool.name) })),
+        ...tools.map((tool) => ({
+          tool,
+          permissionClass: 'external' as const,
+          mcpServer: servers.get(tool.name),
+          ...(alwaysLoad.has(tool.name) ? {} : { onDemandGroup: servers.get(tool.name) }),
+        })),
         ...resources.map((tool) => ({ tool, permissionClass: 'context-read' as const })),
       ]
     },

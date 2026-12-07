@@ -95,7 +95,7 @@ describe('tool search keywords and visibility through Sidecar', () => {
       query: '数据库',
       totalOnDemand: 6,
       matches: [],
-      availableServers: [
+      availableGroups: [
         { name: 'demo', toolCount: 5 },
         { name: 'english', toolCount: 1 },
       ],

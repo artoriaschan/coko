@@ -240,12 +240,12 @@ async function mountMcp(mcp: Record<string, unknown>, theme: 'light' | 'dark' = 
 for (const locale of ['en', 'zh'] as const) {
   it(`按需加载全局开关默认开启，保存与重新读取保留其他配置（${locale}）`, async () => {
     const { dialog, configPuts } = await mountMcp({ enabled: true, servers: [], global: {}, globalRevision: 0, diagnostics: [] }, 'light', locale)
-    const label = locale === 'en' ? 'Load MCP tools on demand' : '按需加载 MCP 工具'
+    const label = locale === 'en' ? 'Load tools on demand' : '按需加载工具'
     const title = locale === 'en' ? 'Tool search' : '工具搜索'
     const hint =
       locale === 'en'
-        ? "When on, MCP tool definitions aren't sent with every request; the model searches for the tools it needs and then calls them. When off, every MCP tool is provided up front."
-        : '开启后不再每次请求都发送全部 MCP 工具定义，模型先搜索需要的工具，再直接调用。关闭后一次提供全部 MCP 工具。'
+        ? "When on, definitions of on-demand tools such as MCP tools aren't sent with every request; the model searches for the tools it needs and then calls them. When off, every tool is provided up front."
+        : '开启后，MCP 工具等按需工具的定义不再随每次请求发送，模型先搜索需要的工具，再直接调用。关闭后一次提供全部工具。'
     await expect.element(dialog.getByRole('heading', { name: title, exact: true })).toBeVisible()
     const toggle = dialog.getByRole('checkbox', { name: label, exact: true })
     await expect.element(toggle).toBeChecked()
@@ -277,8 +277,8 @@ for (const locale of ['en', 'zh'] as const) {
     const label = locale === 'en' ? 'Always load' : '始终加载'
     const hint =
       locale === 'en'
-        ? 'This server\'s tools are always in the tool list, without a search first. Suited to servers used in almost every conversation. Only applies when "Load MCP tools on demand" is on.'
-        : '此 Server 的工具始终出现在工具列表中，不需要先搜索。适合几乎每次对话都会用到的 Server。仅在开启「按需加载 MCP 工具」时生效。'
+        ? 'This server\'s tools are always in the tool list, without a search first. Suited to servers used in almost every conversation. Only applies when "Load tools on demand" is on.'
+        : '此 Server 的工具始终出现在工具列表中，不需要先搜索。适合几乎每次对话都会用到的 Server。仅在开启「按需加载工具」时生效。'
     const edit = dialog.getByRole('button', { name: locale === 'en' ? 'Edit' : '编辑', exact: true })
     const save = locale === 'en' ? 'Save' : '保存'
     await edit.click()

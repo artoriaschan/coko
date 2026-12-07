@@ -4,7 +4,7 @@ import { estimateCatalogTokens } from './catalog.ts'
 
 const tool = (server: string, name: string, description = 'Read application logs. More detail.') => ({
   name: `mcp__${server}__${name}`,
-  server,
+  group: server,
   description,
   parameters: { secretSchemaMarker: true },
 })
