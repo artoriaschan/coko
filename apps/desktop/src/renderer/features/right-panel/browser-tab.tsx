@@ -1,38 +1,269 @@
-import { Input } from '@coko/ui'
-import { IconArrowUpRight, IconChevronLeft, IconChevronRight, IconRefresh } from '@tabler/icons-react'
+import { Button, Input } from '@coko/ui'
+import { IconArrowUpRight, IconChevronLeft, IconChevronRight, IconLoader2, IconRefresh, IconX } from '@tabler/icons-react'
+import * as React from 'react'
+import { createStore } from 'zustand/vanilla'
+import { BROWSER_PARTITION, parseAddress } from '../../../shared/browser-address.ts'
 import { useI18n } from '../../app/i18n.tsx'
 import { IconButton } from '../../app/icon-button.tsx'
+import { createRendererLog } from '../../app/renderer-log.ts'
+import type { RightPanelTabProps } from './tabs.ts'
 
-/**
- * 右栏浏览器页的占位：工具栏的排布已就位，页面承载尚未提供，所有控件禁用。
- * ponytail: 没有 webview、导航状态或地址校验；提供浏览能力时在此接入载体，并启用这些控件。
- */
-export function BrowserTab() {
+/** 浏览器页用到的网页容器能力：Electron `<webview>` 的子集，Browser Mode 中由替身实现。事件名与字段同 `<webview>`。 */
+export interface WebPage extends EventTarget {
+  loadURL(url: string): Promise<void>
+  goBack(): void
+  goForward(): void
+  reload(): void
+  stop(): void
+  canGoBack(): boolean
+  canGoForward(): boolean
+  getURL(): string
+  getTitle(): string
+}
+
+/** 主进程拦下这个容器的一次导航（main/browser-guest.ts）；真实容器由桥的通知转成这个事件，替身直接派发。 */
+export const BLOCKED_EVENT = 'coko-blocked'
+
+/** 网页容器：首次挂载时加载 src，之后的导航经 onPage 交出的对象。onPage 须为稳定的函数。 */
+export type WebPageSurface = (props: { src: string; onPage: (page: WebPage | null) => void }) => React.ReactNode
+
+/** 真实容器。主进程在附着时只放行这个分区的容器，并强制覆盖其配置。 */
+function WebviewSurface({ src, onPage }: { src: string; onPage: (page: WebPage | null) => void }) {
+  const node = React.useRef<(WebPage & { getWebContentsId(): number }) | null>(null)
+  React.useEffect(
+    () =>
+      window.coko?.onBrowserBlocked((webContentsId) => {
+        const webview = node.current
+        try {
+          if (webview?.getWebContentsId() === webContentsId) webview.dispatchEvent(new Event(BLOCKED_EVENT))
+        } catch {
+          /* 尚未附着，不会是它。 */
+        }
+      }),
+    [],
+  )
+  const ref = React.useCallback(
+    (element: HTMLWebViewElement | null) => {
+      node.current = element as unknown as (WebPage & { getWebContentsId(): number }) | null
+      onPage(node.current)
+    },
+    [onPage],
+  )
+  return <webview ref={ref} src={src} partition={BROWSER_PARTITION} className="flex min-h-0 flex-1" />
+}
+
+export const BrowserSurfaceContext = React.createContext<WebPageSurface>(WebviewSurface)
+
+/** 每个 Session 的网页标题，供右栏 tab 显示；页面卸载时移除。 */
+export const browserTitleStore = createStore<Record<string, string>>()(() => ({}))
+
+/** tab 标题：页面标题；没有标题时（Chromium 以网址代替）为主机名；没有网页时为 null。 */
+export function browserPageLabel(title: string, url: string): string | null {
+  if (title !== '' && !url.includes(title)) return title
+  try {
+    return new URL(url).hostname || null
+  } catch {
+    return null
+  }
+}
+
+const warn = (message: string, properties: Record<string, unknown>) =>
+  createRendererLog(typeof window === 'undefined' ? undefined : window.coko).send({ level: 'warning', category: ['browser'], message, properties })
+/** Chromium 的 net 错误码：主动中止（停止、被新导航取代）不算失败。 */
+const ERR_ABORTED = -3
+
+interface Navigation {
+  url: string
+  title: string
+  back: boolean
+  forward: boolean
+}
+interface Failure {
+  url: string
+  description: string
+}
+type Hint = 'invalidAddress' | 'blockedAddress'
+
+export function BrowserTab({ sessionId }: RightPanelTabProps) {
+  // 每个 Session 一个网页：切换 Session 时换一个新的网页容器。
+  return <BrowserPage key={sessionId ?? ''} sessionId={sessionId} />
+}
+
+function BrowserPage({ sessionId }: RightPanelTabProps) {
   const { t } = useI18n()
+  const Surface = React.useContext(BrowserSurfaceContext)
+  const webPage = React.useRef<WebPage | null>(null)
+  const [src, setSrc] = React.useState<string | null>(null)
+  const [nav, setNav] = React.useState<Navigation>({ url: '', title: '', back: false, forward: false })
+  const [loading, setLoading] = React.useState(false)
+  const [failure, setFailure] = React.useState<Failure | null>(null)
+  const [hint, setHint] = React.useState<Hint | null>(null)
+  const [draft, setDraft] = React.useState<string | null>(null)
+  const hintId = React.useId()
+
+  // 容器挂载后订阅它的导航事件；<webview> 在首次 dom-ready 之前读取状态会抛错，此时跳过，等后续事件再读。
+  const attach = React.useCallback((element: WebPage | null) => {
+    webPage.current = element
+    if (!element) return
+    const refresh = () => {
+      try {
+        setNav({ url: element.getURL(), title: element.getTitle(), back: element.canGoBack(), forward: element.canGoForward() })
+      } catch {
+        /* 尚未 dom-ready。 */
+      }
+    }
+    const on = (type: string, listener: (event: Event & Record<string, unknown>) => void) =>
+      element.addEventListener(type, listener as unknown as EventListener)
+    on('did-start-loading', () => {
+      setLoading(true)
+      setFailure(null)
+    })
+    on('did-stop-loading', () => {
+      setLoading(false)
+      refresh()
+    })
+    for (const type of ['dom-ready', 'did-navigate', 'did-navigate-in-page', 'page-title-updated']) on(type, refresh)
+    on('did-fail-load', (event) => {
+      if (!event.isMainFrame || event.errorCode === ERR_ABORTED) return
+      warn('page failed to load', { errorCode: event.errorCode, description: event.errorDescription })
+      setFailure({ url: event.validatedURL as string, description: event.errorDescription as string })
+    })
+    // 主进程拦下的导航（页面自身的跳转、地址栏里的 Sidecar 端口）：网页留在原处，这里只负责提示。
+    on(BLOCKED_EVENT, () => setHint('blockedAddress'))
+    // file: 由 Chromium 在网页进程里直接拒绝，不产生导航事件，只留下这条控制台错误；
+    // ponytail: 按 Chromium 的固定文案识别，页面里引用 file: 子资源时也会提示。
+    on('console-message', (event) => {
+      if (String(event.message).startsWith('Not allowed to load local resource:')) setHint('blockedAddress')
+    })
+  }, [])
+
+  const label = browserPageLabel(nav.title, nav.url)
+  React.useEffect(() => {
+    if (sessionId === null || label === null) return
+    browserTitleStore.setState({ [sessionId]: label })
+  }, [sessionId, label])
+  React.useEffect(
+    () => () => {
+      if (sessionId === null) return
+      const { [sessionId]: _removed, ...rest } = browserTitleStore.getState()
+      browserTitleStore.setState(rest, true)
+    },
+    [sessionId],
+  )
+
+  // 方法在容器就绪前会抛错；loadURL 的失败由 did-fail-load 呈现，这里只吞掉拒绝。
+  const command = (run: (page: WebPage) => void) => {
+    const page = webPage.current
+    if (!page) return
+    try {
+      run(page)
+    } catch (error) {
+      warn('page command failed', { message: (error as Error).message })
+    }
+  }
+  const load = (url: string) => {
+    if (src === null) setSrc(url)
+    else command((page) => void page.loadURL(url).catch(() => {}))
+  }
+  const submit = () => {
+    const result = parseAddress(draft ?? nav.url)
+    if (!result.ok) {
+      setHint(result.reason === 'invalid' ? 'invalidAddress' : 'blockedAddress')
+      return
+    }
+    setHint(null)
+    setDraft(null)
+    // 先显示目标网址；页面提交或失败后以容器报告的网址为准。
+    setNav((current) => ({ ...current, url: result.url }))
+    load(result.url)
+  }
+
   return (
     <div data-slot="browser-tab" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-1 border-b-hairline border-border px-1.5 py-[5px]">
-        <IconButton size="icon-sm" tooltipSide="bottom" label={t('browser.back')} disabled>
+      <div role="toolbar" aria-label={t('browser.tab')} className="flex shrink-0 items-center gap-1 border-b-hairline border-border px-1.5 py-[5px]">
+        <IconButton size="icon-sm" tooltipSide="bottom" label={t('browser.back')} disabled={!nav.back} onClick={() => command((page) => page.goBack())}>
           <IconChevronLeft aria-hidden className="size-4" />
         </IconButton>
-        <IconButton size="icon-sm" tooltipSide="bottom" label={t('browser.forward')} disabled>
+        <IconButton
+          size="icon-sm"
+          tooltipSide="bottom"
+          label={t('browser.forward')}
+          disabled={!nav.forward}
+          onClick={() => command((page) => page.goForward())}
+        >
           <IconChevronRight aria-hidden className="size-4" />
         </IconButton>
-        <IconButton size="icon-sm" tooltipSide="bottom" label={t('browser.reload')} disabled>
-          <IconRefresh aria-hidden className="size-4" />
-        </IconButton>
-        <Input
-          className="h-7 flex-1 rounded-sm px-2 text-ui-small"
-          aria-label={t('browser.address')}
-          placeholder={t('browser.address')}
-          spellCheck={false}
-          disabled
-        />
-        <IconButton size="icon-sm" tooltipSide="bottom" label={t('browser.external')} disabled>
+        {loading ? (
+          <IconButton size="icon-sm" tooltipSide="bottom" label={t('browser.stop')} onClick={() => command((page) => page.stop())}>
+            <IconX aria-hidden className="size-4" />
+          </IconButton>
+        ) : (
+          <IconButton size="icon-sm" tooltipSide="bottom" label={t('browser.reload')} disabled={src === null} onClick={() => command((page) => page.reload())}>
+            <IconRefresh aria-hidden className="size-4" />
+          </IconButton>
+        )}
+        <div className="relative flex min-w-0 flex-1 items-center">
+          {loading && (
+            <span role="status" aria-label={t('browser.loading')} className="pointer-events-none absolute left-2 flex text-muted-foreground">
+              <IconLoader2 aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none" />
+            </span>
+          )}
+          <Input
+            className={`h-7 rounded-sm px-2 text-ui-small ${loading ? 'pl-7' : ''}`}
+            aria-label={t('browser.address')}
+            placeholder={t('browser.address')}
+            aria-invalid={hint !== null}
+            aria-describedby={hint === null ? undefined : hintId}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoComplete="off"
+            value={draft ?? nav.url}
+            onChange={(event) => {
+              setDraft(event.target.value)
+              setHint(null)
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (event.key === 'Enter') submit()
+              else if (event.key === 'Escape') {
+                setDraft(null)
+                setHint(null)
+              }
+            }}
+          />
+        </div>
+        <IconButton
+          size="icon-sm"
+          tooltipSide="bottom"
+          label={t('browser.external')}
+          disabled={nav.url === ''}
+          // 主窗口的新窗口处理把 http(s) 交给系统浏览器（main/window.ts）。
+          onClick={() => window.open(nav.url, '_blank', 'noopener')}
+        >
           <IconArrowUpRight aria-hidden className="size-4" />
         </IconButton>
       </div>
-      <p className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-ui-body text-muted-foreground">{t('browser.unavailable')}</p>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {src !== null && <Surface src={src} onPage={attach} />}
+        {failure && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background p-6 text-center text-ui-body">
+            <p>{t('browser.loadFailed')}</p>
+            <p className="break-all text-ui-small text-muted-foreground">{failure.description}</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => command((page) => void page.loadURL(failure.url).catch(() => {}))}>
+              {t('browser.retry')}
+            </Button>
+          </div>
+        )}
+        {hint && (
+          <p
+            id={hintId}
+            role="alert"
+            className="absolute inset-x-0 top-0 border-b-hairline border-border bg-background px-3 py-1.5 text-ui-small text-foreground"
+          >
+            {t(`browser.${hint}`)}
+          </p>
+        )}
+      </div>
     </div>
   )
 }

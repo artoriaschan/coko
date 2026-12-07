@@ -41,6 +41,7 @@ import { SidecarSupervisor } from './sidecar-supervisor.ts'
 import { decideWebSocketHeaders } from './websocket-headers.ts'
 import { activationPolicy, e2eBackgroundEnabled } from './e2e-background.ts'
 import { createMainWindow, hardenWebContents, revealMainWindow, type MainWindowMode } from './window.ts'
+import { guardBrowserRequests, hardenBrowserGuest } from './browser-guest.ts'
 
 // 必须在 ready 之前：standard 让 coko-app://app 拥有正常的 origin，secure 让其视为安全上下文。
 protocol.registerSchemesAsPrivileged([
@@ -497,7 +498,12 @@ function run(): void {
     revealMainWindow(mainWindow, windowMode)
   })
 
-  app.on('web-contents-created', (_event, contents) => hardenWebContents(contents))
+  // 网页容器（<webview>）不受主窗口的应用协议限制，改用内置浏览器的地址规则。
+  // ponytail: 只按当前就绪的端口拦截；重启换端口后旧端口已无人监听。
+  const sidecarPort = () => (supervisor.state.phase === 'ready' ? supervisor.state.port : undefined)
+  app.on('web-contents-created', (_event, contents) =>
+    contents.getType() === 'webview' ? hardenBrowserGuest(contents, sidecarPort) : hardenWebContents(contents),
+  )
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
@@ -519,6 +525,7 @@ function run(): void {
         }),
       ),
     )
+    guardBrowserRequests(sidecarPort)
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*'] }, (details, callback) => {
       callback(
         decideWebSocketHeaders({

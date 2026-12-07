@@ -30,6 +30,8 @@ export const IPC = {
   getUpdateStatus: 'coko:get-update-status',
   checkForUpdates: 'coko:check-for-updates',
   installUpdate: 'coko:install-update',
+  /** main → renderer：内置浏览器拦下了某个网页容器的一次导航；参数为该容器的 webContents id。 */
+  browserBlocked: 'coko:browser-blocked',
 } as const
 
 /**
@@ -177,6 +179,8 @@ export interface CokoBridge {
   checkForUpdates(): Promise<void>
   /** 已下载时经退出确认后重启并安装；其他状态不做任何事。 */
   installUpdate(): Promise<void>
+  /** 内置浏览器拦下网页容器的导航时通知（参数为容器的 webContents id，不含网址）；返回取消订阅。 */
+  onBrowserBlocked(listener: (webContentsId: number) => void): () => void
 }
 
 // 声明放在契约旁：renderer 与 E2E（经 page.evaluate 访问 window.coko）分属不同 tsconfig 项目，都导入本文件。

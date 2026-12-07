@@ -1,5 +1,6 @@
 import { BrowserWindow, shell, type BrowserWindowConstructorOptions } from 'electron'
 import { APP_ORIGIN } from './app-protocol.ts'
+import { guardWebviewAttach } from './browser-guest.ts'
 
 export interface MainWindowMode {
   /** E2E 后台模式（e2e-background.ts）：不激活、不聚焦，窗口从不显示。 */
@@ -30,7 +31,8 @@ export function mainWindowOptions(preload: string, mode: MainWindowMode = { back
       sandbox: true,
       nodeIntegration: false,
       webSecurity: true,
-      webviewTag: false,
+      // 右栏浏览器页的网页容器；附着时由 guardWebviewAttach 校验并覆盖配置。
+      webviewTag: true,
       // 后台模式的窗口从不显示，关闭节流使 rAF 与计时器按前台节奏运行。
       ...(mode.background ? { backgroundThrottling: false } : {}),
     },
@@ -38,8 +40,9 @@ export function mainWindowOptions(preload: string, mode: MainWindowMode = { back
   }
 }
 
-/** 只允许停留在 coko-app://app；外部 http(s) 链接交给系统浏览器，其余拒绝。 */
+/** 只允许停留在 coko-app://app；外部 http(s) 链接交给系统浏览器，其余拒绝；<webview> 只放行浏览器页的容器。 */
 export function hardenWebContents(contents: Electron.WebContents): void {
+  guardWebviewAttach(contents)
   contents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }

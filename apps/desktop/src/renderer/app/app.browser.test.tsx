@@ -759,12 +759,12 @@ it('opens Start on demand, replaces it with a singleton page and collapses after
   await entry.click()
   await expect.element(panel.getByRole('tab', { name: 'Browser', exact: true })).toHaveAttribute('aria-selected', 'true')
   expect(panel.getByRole('tab').all().length).toBe(1)
-  await expect.element(panel.getByText('The browser is not available yet')).toBeVisible()
+  // 还没有网页：只有地址栏可用（浏览器页本身见 features/right-panel/browser-tab.browser.test.tsx）。
+  await expect.element(panel.getByRole('textbox', { name: 'Enter a URL', exact: true })).toBeEnabled()
   await page.screenshot({ element: panel.element(), path: '../../../../../.vitest/sidebar-browser-desktop.png' })
   for (const name of ['Back', 'Forward', 'Reload', 'Open in system browser']) {
     await expect.element(panel.getByRole('button', { name, exact: true })).toBeDisabled()
   }
-  await expect.element(panel.getByRole('textbox', { name: 'Enter an HTTP(S) address', exact: true })).toBeDisabled()
   await expect.element(panel.getByRole('button', { name: 'New tab', exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Close Browser', exact: true }).click()
   await expect.element(page.getByRole('button', { name: 'Open sidebar', exact: true })).toHaveFocus()
