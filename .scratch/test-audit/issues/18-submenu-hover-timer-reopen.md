@@ -48,5 +48,6 @@ Radix `MenuSubTrigger`（@radix-ui/react-menu 2.1.25）在 `pointermove` 时若�
 
 - `pnpm exec vitest run --project=desktop-renderer` 选 `session-menu`、`conversation-search`、`session-move`、`model-picker`、`branches` 五个文件：71 例全过。
 - `packages/ui/src/guards/style-guard.test.ts`：40 例全过。
+- E2E（lockf 串行、后台模式，起步 load 86.76）：`pnpm exec vitest run --project=desktop-e2e apps/desktop/e2e/session-move.e2e.test.ts apps/desktop/e2e/branches.e2e.test.ts`，2 文件 2 例通过，28.9s。
 - `pnpm run typecheck`、`pnpm run lint` 通过；`pnpm run format:check` 报 6 个文件（`process-timeline.css` 与 `docs/ui/*.html`），均非本票改动、集成分支上已存在。
 
