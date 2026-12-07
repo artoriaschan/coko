@@ -12,3 +12,14 @@ export function e2eBackgroundEnabled(env: NodeJS.ProcessEnv, kind: BuildKind): b
   if (kind.packaged && !kind.testBuild) return false
   return env[E2E_BACKGROUND_ENV] === '1' && env[E2E_VISIBLE_ENV] !== '1'
 }
+
+/**
+ * macOS 激活策略。E2E 用的 Electron.app（desktop-e2e 的 globalSetup 克隆）与测试构建产物（forge.config.ts）的 Info.plist 带
+ * LSUIElement，进程从登记起就是 accessory，不会在 main 执行到这里之前以普通应用短暂出现在 Dock；所以测试构建的可见模式要切回
+ * regular，窗口照常显示、出现在 Dock。后台模式仍显式设 accessory：开发启动（原版 Electron.app）的后台调试靠它。
+ * 开发启动与发布构建的可见模式返回 undefined，不调用，沿用 Info.plist 的默认。
+ */
+export function activationPolicy(mode: { background: boolean; testBuild: boolean }): 'accessory' | 'regular' | undefined {
+  if (mode.background) return 'accessory'
+  return mode.testBuild ? 'regular' : undefined
+}

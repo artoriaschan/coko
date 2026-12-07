@@ -3,6 +3,7 @@ import { SessionEntry, type SessionEntryRecord } from '@coko/protocol'
 import { Value } from 'typebox/value'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { flushSync } from 'react-dom'
 import { render } from 'vitest-browser-react'
 import { App } from '../../app/app.tsx'
 import { createAppearanceStore } from '../../app/appearance-store.ts'
@@ -162,8 +163,9 @@ for (const specialized of specializations) {
     expect(tool.querySelector('[data-slot="tool-card-body"]')).toBe(body)
     expect(tool.querySelector(specialized.selector)).toBe(original)
     expect(Math.abs(marker.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1)
-    await page.elementLocator(groupHeader).click()
-    await expect.poll(() => group.getAnimations().length).toBeGreaterThan(0)
+    // 收起动画只有 160ms：经 Playwright 点击要等驱动往返，负载下返回时动画可能已结束（同 reading-position 的处理）。
+    // 在页面内用 flushSync 同步点击并提交，布局 effect 在同一任务里创建动画。
+    flushSync(() => groupHeader.click())
     const closing = group.getAnimations()[0]!
     closing.pause()
     closing.currentTime = 80
