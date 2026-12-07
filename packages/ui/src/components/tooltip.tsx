@@ -1,5 +1,5 @@
 import { Tooltip as TooltipPrimitive } from 'radix-ui'
-import type * as React from 'react'
+import * as React from 'react'
 import { cn } from '../lib/utils.ts'
 
 // 由 shadcn CLI 4.21.4 生成后改写：紧凑 R8、text-ui-small、tooltip 语义色；去掉方角箭头。
@@ -7,8 +7,22 @@ function TooltipProvider({ delayDuration = 300, ...props }: React.ComponentProps
   return <TooltipPrimitive.Provider data-slot="tooltip-provider" delayDuration={delayDuration} {...props} />
 }
 
-function Tooltip({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+// Radix 打开提示时派发全局 tooltip.open 事件关闭其余提示；本提示的内容若还在退出动画中，也会收到这条事件把自己关掉，
+// 且触发处已记下“指针移动打开过”，指针不离开就不再打开。一律以受控方式交给 Radix：受控 setter 以当次渲染的 open 判断，
+// 这次自关是把 false 设成 false，不回调；其余提示仍正常关闭。
+function Tooltip({ open: openProp, defaultOpen = false, onOpenChange, ...props }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen)
+  return (
+    <TooltipPrimitive.Root
+      data-slot="tooltip"
+      open={openProp ?? uncontrolledOpen}
+      onOpenChange={(next) => {
+        setUncontrolledOpen(next)
+        onOpenChange?.(next)
+      }}
+      {...props}
+    />
+  )
 }
 
 function TooltipTrigger({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {

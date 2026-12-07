@@ -13,7 +13,24 @@
 - 已知：原用例能通过，是因为点击全屏时子树重排，Chromium 补发的 `pointerleave` 先于悬停到达。改成先 `userEvent.unhover` 再悬停后，单跑 3/3 失败。
 - 怀疑（未证实）：点击关闭提示、内容退出期间，Radix Provider 的 `isPointerInTransitRef` 被置上后没有复位。
 
-- [ ] 在真实应用中确认是否复现，Comments 记录结论与根因
-- [ ] 用例先移开指针再悬停，整文件连跑 3 次通过
+- [x] 在真实应用中确认是否复现，Comments 记录结论与根因
+- [x] 用例先移开指针再悬停，整文件连跑 3 次通过
 
 ## Comments
+
+分支 `test-audit/17-fullscreen-tooltip-rehover`。结论：产品缺陷，已修；原用例失败里另有一类是 Radix 的过渡区与单次指针移动的交叠，属用例环境差异，用例显式等待后稳定。
+
+1. **根因（产品缺陷）：提示在退出动画期间被重新打开时，把自己关掉。** Radix Tooltip 1.3.0 打开时派发全局 `tooltip.open` 事件让其余提示关闭；本提示的内容在退出动画（`animate-out`，约 150ms）期间仍挂载，也监听这条事件，于是刚打开就被自己关掉。触发处的 `hasPointerMoveOpenedRef` 已置上，指针不离开按钮，再怎么移动也不会打开。票 14 怀疑的 `isPointerInTransitRef` 不是这一例的原因（见第 2 项）。插桩证据：Browser Mode 单跑中失败那次，回到按钮的 `pointermove` 之后同一帧内 `data-state` 先开后关、退出中的内容被移除，之后再在按钮上移动仍为 `closed`；通过的两次，回到按钮时退出内容已卸载。
+2. **用例环境差异：第一次指针移动被过渡区吞掉。** 指针离开触发处或内容时，挂载中的内容（包括正在退出的）建立“移向内容”的过渡区，`isPointerInTransitRef` 置上，检查过渡区的 document `pointermove` 监听要到下一次渲染后才挂上。Playwright 的 `hover()` 只发一次移动，这一次落在其他触发处时被忽略，提示不开；真实鼠标随后的移动会打开它。本票改测试后出现的第 55 行“关闭浏览器”提示超时就是这一类：点“退出全屏”后其提示还在退出，指针经侧栏入口移到关闭按钮，唯一一次移动被忽略（插桩：`pointermove Close Browser` 之后 1 秒仍 `closed`）。
+3. **真实应用确认。** 临时 E2E 探针（已删除）用 harness 启动打包应用、建会话、打开右栏，用 `page.mouse` 分步移动模拟真实指针：悬停“全屏”出提示 → 点击 → 移开（3 步）→ 回到按钮（3 步）→ 在按钮上抖动 8 次（每次 60ms）→ 再等 3.4 秒。经 CDP `Animation.setPlaybackRate(0.1)` 把退出动画放慢到约 1.5 秒，使返回稳定落在退出期间（相当于负载高或手快）；未放慢时在 load 56–75 下驱动往返超过 150ms，返回都晚于退出结束，7/7 正常，复现不了。
+   - 修复前（起步 load 49.2，结束 114.3）：快速返回 5/5 停在 `closed`、无提示；退出后再返回 2/2 正常。
+   - 修复后（起步 load 97.6，结束 44.7）：7/7 打开（快速返回 2 次 instant-open、3 次 delayed-open）。
+4. **修法。** `packages/ui/src/components/tooltip.tsx` 的 `Tooltip` 一律以受控方式交给 Radix（未传 `open` 时用内部 state 承接 `defaultOpen`），注释写明原因。Radix 受控 setter 以当次渲染的 `open` 判断：自关发生在 `onOpenChange(true)` 回调内、React 还没提交时，是 false→false，不回调；其余提示的 `open` 为 true，仍照常关闭。现有 3 处受控用法（`session-status-bar`、`context-ring`、`panel-tabs`）本就走受控分支，不变。
+5. **先红后绿。** 新增 `packages/ui/src/components/tooltip.browser.test.tsx`：悬停出提示后在页面内 `flushSync` 点击、同步暂停退出动画，移到另一按钮再回来，断言触发处进入 `*-open` 且 400ms 后仍保持。修复前失败（`data-state="closed"`），修复后通过，连跑 3 次通过；`ui-browser` 全项目 20 文件 93 例通过（起步 load 63.9）。
+6. **用例改动。** `right-panel-shortcuts.browser.test.tsx` 加 `tooltipExited()`（等 `[data-slot="tooltip-content"]` 卸载），在两处点击关闭提示之后、移动指针之前调用；点击全屏后改为先 `unhover` 再 `hover`，由用例设定指针状态，不再依赖重排时 Chromium 补发的 `pointerleave`。断言未放宽。
+   - 只加 `unhover`/`hover`、未修复未等待时整文件 2 次：第 1 次失败 3 例（en 第 47 行“退出全屏”超时；zh 第 55 行；另有第 88 行 `expect.poll` 超时，load 8.8→12.1）；第 2 次失败 2 例（en 第 47 行、zh 第 55 行）。
+   - 修复后未等待：3 次中 1 次失败（en、zh 都在第 55 行，即第 2 项），load 52.6→74.7。
+   - 修复 + 等待：整文件连跑 3 次 5/5 通过，起步 load 28.3、31.7、48.0，结束 78.0。
+7. **其他。** 回归时 `app.browser.test.tsx` › keeps the right page mounted through fullscreen… 在 7 文件并行（load 63.9→46.3）中失败一次：`expected 512 to be 512.390625`（第 817 行）。`centerWidth` 在面板宽度四舍五入到 648 时就读取，面板过渡可能还差亚像素；单跑 2/2 通过，与 tooltip 无关，未改，留给票 19。`typecheck`、`lint` 通过；`format:check` 报 6 个本票未改的文件（`process-timeline.css` 与 `docs/ui/*.html`），集成分支原样如此。共享笔记：`17-tooltip-exit-races.md`。
+
+8. **合入集成分支后。** 合入 `claude/test-audit-16-19`（含票 18 的 dropdown-menu 改动）后重跑：`tooltip.browser` 1/1、`right-panel-shortcuts.browser` 5/5 通过，`typecheck` 通过；起步 load 18.4。
