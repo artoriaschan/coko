@@ -478,6 +478,9 @@ describe('Goal', { timeout: 120_000 }, () => {
     const jobId = (of(stream, sessionId, 'job_start')[0]!.payload as { jobId: string; goalId?: string }).jobId
     expect(of(stream, sessionId, 'job_start')[0]!.payload).toMatchObject({ goalId: 'goal-1' })
     expect(goals(stream, sessionId).at(-1)).toMatchObject({ waitingFor: { jobIds: [jobId] }, reason: { code: 'waiting-jobs', message: 'build running' } })
+    // waiting-external 在第一轮的工具结果中提交，此时第一轮还在跑；Job 若在它结束前结束，通知会进入这一轮（不开始下一轮）。
+    // 等第一轮的 run_end 再放行，本例验证的是 Session 空闲时 Job 结束开始下一轮。
+    await stream.waitFor(() => of(stream, sessionId, 'run_end').length >= 2, 30_000)
     await release(build)
     await waitGoal(stream, sessionId, (g) => g.phase === 'complete')
 
