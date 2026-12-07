@@ -61,7 +61,10 @@
 | 次 | 提交 | 起步 load | 结束 load | 墙钟 | 结果 |
 | --- | --- | --- | --- | --- | --- |
 | 预跑 | a50cde7a（集成分支） | 8.03 / 10.79 / 30.83 | 17.99 / 19.88 / 26.68 | 760 秒 | 581 个文件、4477 例：4465 通过、3 失败、9 跳过；前台与 Dock 1421 次采样 0 违规。失败见下面 a、b，修后从第 1 次重新计数 |
+| 预跑 2 | 41ffcdb5（a、b 修复） | 16.95 / 19.57 / 25.18 | 23.43 / 29.23 / 34.46 | 805 秒 | 4477 例：4466 通过、2 失败、9 跳过；前台与 Dock 1411 次采样 0 违规。失败见下面 c、d，修后从第 1 次重新计数 |
 
 a. **`app.browser` › project pin, rename and edit… 与 `project-row.browser` › CW-13/14/21/22**（第一阶段 ab6e82db 引入的产品回归，已修）：两例都在悬停行后等详情卡里的按钮（Edit project、Pin project）超时；`app` 那例单跑稳定失败，换回改前的 `hover-card.tsx` 后通过。插桩看到置顶后项目行在 DOM 中移到“已置顶”分组，Trigger 收到两次 `pointerenter`、中间没有 leave（指向已脱离节点的 pointerout 不经过 React 根，React 合成不出 leave）。这正是两次 enter 的真实来源；但 ab6e82db 把第二次 enter 直接跳过，第一次 enter 的打开请求又被行自己的逻辑拒绝（菜单、对话框刚关），卡片就再也打不开。
    - 改为：`HoverCard` 的受控用法只在 Trigger 处于 `:hover` 或 `:focus-within` 时接受 `onOpenChange(true)`（Trigger 的元素经 context 传给 Root），不再拦截 pointerenter；泄漏的打开计时器在指针离开后到期时被忽略，指针仍在行上时照常打开。`flushSync` 不变；非受控用法（`queue-card`）不变。第一阶段的回归用例（两次 enter 后离开不打开）改前红、改后绿；`app.browser`、sidebar、dock 与 hover-card 共 14 个文件 168 例通过。
 b. **`scripts/source-references.test.ts`**（用例注释缺陷，已修）：票 16 合入的 `reading-position.browser.test.tsx:587` 注释写了“票 16 Comments 第 10 项”，违反源码不引用任务材料的检查。删去括号内的引用，注释其余不变。
+c. **`session-row.browser` › keyboard focus does not open details…**（41ffcdb5 引入，已修）：第 263 行 Escape 后焦点应回到行，实际在 body。单跑该文件 5 次 1 次失败；换回改前的 `hover-card.tsx` 后 8/8 通过。41ffcdb5 的 `HoverCardTrigger` 每次渲染换一个新的回调 ref，Radix 的 Trigger 把它与 Popper 锚点等引用合成，每次渲染都先置空再设回。改为 `useCallback` 稳定的回调 ref 后单跑 16 次通过（其中 6 次加压 10，load 60–219）；`app.browser`、sidebar、dock、hover-card 共 14 个文件 168 例通过。置空如何让焦点落到 body 没有逐步核实。
+d. **`run-control.e2e` › Run 中输入并回车 → 进入 Queue 卡…**（用例同步缺陷，已修）：第 59 行在看到 `started` 标记后立即 `isVisible()` 读暂停按钮，读到 false。标记只说明 Sidecar 里的命令已开始执行，界面的运行状态可能稍后到达；而且命令只 `sleep 3`，负载下这 3 秒可能在读之前就过完、Run 已结束。没有单独复现。改为：命令写标记后等闸门文件 `release`（`until [ -f release ]`），第一例在追加指令被接受（输入区清空）后放行，第二例（暂停）在 `POST …/pause` 成功返回后放行；暂停按钮的可见性改为 `expect.poll`。第三例（停止）原本用 `sleep 30` 撑住 Run，不变。改后整文件 3 例通过（load 5.5）。

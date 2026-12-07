@@ -31,11 +31,15 @@ function HoverCard({ openDelay = 300, closeDelay = 150, onOpenChange, ...props }
 
 function HoverCardTrigger({ ref, ...props }: React.ComponentProps<typeof HoverCardPrimitive.Trigger>) {
   const trigger = React.useContext(TriggerRef)
-  const setRef = (node: HTMLAnchorElement | null) => {
-    if (trigger) trigger.current = node
-    if (typeof ref === 'function') ref(node)
-    else if (ref) ref.current = node
-  }
+  // 引用保持稳定：每次渲染换新的回调会让 Radix 的锚点引用先置空再设回。
+  const setRef = React.useCallback(
+    (node: HTMLAnchorElement | null) => {
+      if (trigger) trigger.current = node
+      if (typeof ref === 'function') ref(node)
+      else if (ref) ref.current = node
+    },
+    [trigger, ref],
+  )
   return <HoverCardPrimitive.Trigger data-slot="hover-card-trigger" ref={setRef} {...props} />
 }
 
