@@ -53,3 +53,15 @@
 - 修法：`packages/ui/src/components/hover-card.tsx` 的 `HoverCardTrigger` 与 `HoverCardContent` 记录指针是否已在元素内，重复的 `pointerenter` 调 `preventDefault()`，Radix 的 `composeEventHandlers` 随之跳过 `handleOpen`；调用方传入的 `onPointerEnter` / `onPointerLeave` 照常先调用。`HoverCard` 的受控 `flushSync` 未动。sidebar、dock 与 hover-card 的 browser 测试 13 个文件 123 例通过（load 6）。
 - `pi` 行怎样收到两次 enter：没有复现。实验（临时文件，已删除）中指针静止时把指针下的子元素重新挂载或换成另一种元素，Chromium 补发的 `pointerover` 的 relatedTarget 是仍在文档中的父元素，React 视为内部移动，不再合成 enter；40 次插桩运行里 `pi` 都只排过一个 300ms 计时器。React 只在 relatedTarget 不属于 React 根（BODY、根外节点）或其 fiber 已被摘除时合成 enter，而指针离开 Trigger 时的 `pointerout` 目标在根内，React 会合成 leave，所以真实的“两次 enter 之间没有 leave”需要 `pointerout` 丢失（例如派发给已脱离文档的节点），本票没能构造出来，因此没有补 project-row 层的用例。
 - 另一个同型入口没有改：Trigger 的 `onFocus` 也调用 `handleOpen`，悬停的打开计时器未到期时获得焦点同样会泄漏一个计时器。project-row 与 session-row 在焦点进入时把 `allowOpen` 置否，泄漏的计时器回调 `onOpenChange(true)` 会被忽略；`queue-card` 是非受控用法，未查。
+
+### 第二阶段：全量
+
+命令：`lockf e2e.lock pnpm run test --reporter=default --reporter=json`（脚本 `19-full.sh`，后台运行，`ELECTRON_RUN_AS_NODE` 已 unset），起止 load 为 1/5/15 分钟。
+
+| 次 | 提交 | 起步 load | 结束 load | 墙钟 | 结果 |
+| --- | --- | --- | --- | --- | --- |
+| 预跑 | a50cde7a（集成分支） | 8.03 / 10.79 / 30.83 | 17.99 / 19.88 / 26.68 | 760 秒 | 581 个文件、4477 例：4465 通过、3 失败、9 跳过；前台与 Dock 1421 次采样 0 违规。失败见下面 a、b，修后从第 1 次重新计数 |
+
+a. **`app.browser` › project pin, rename and edit… 与 `project-row.browser` › CW-13/14/21/22**（第一阶段 ab6e82db 引入的产品回归，已修）：两例都在悬停行后等详情卡里的按钮（Edit project、Pin project）超时；`app` 那例单跑稳定失败，换回改前的 `hover-card.tsx` 后通过。插桩看到置顶后项目行在 DOM 中移到“已置顶”分组，Trigger 收到两次 `pointerenter`、中间没有 leave（指向已脱离节点的 pointerout 不经过 React 根，React 合成不出 leave）。这正是两次 enter 的真实来源；但 ab6e82db 把第二次 enter 直接跳过，第一次 enter 的打开请求又被行自己的逻辑拒绝（菜单、对话框刚关），卡片就再也打不开。
+   - 改为：`HoverCard` 的受控用法只在 Trigger 处于 `:hover` 或 `:focus-within` 时接受 `onOpenChange(true)`（Trigger 的元素经 context 传给 Root），不再拦截 pointerenter；泄漏的打开计时器在指针离开后到期时被忽略，指针仍在行上时照常打开。`flushSync` 不变；非受控用法（`queue-card`）不变。第一阶段的回归用例（两次 enter 后离开不打开）改前红、改后绿；`app.browser`、sidebar、dock 与 hover-card 共 14 个文件 168 例通过。
+b. **`scripts/source-references.test.ts`**（用例注释缺陷，已修）：票 16 合入的 `reading-position.browser.test.tsx:587` 注释写了“票 16 Comments 第 10 项”，违反源码不引用任务材料的检查。删去括号内的引用，注释其余不变。

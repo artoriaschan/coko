@@ -8,33 +8,35 @@ import { menuSurface } from './dropdown-menu.tsx'
 // 内边距 12px、text-ui-body；portal 脱离输入区的 overflow；窗口边缘按 collisionPadding 平移与翻转。
 // 受控用法同步提交 onOpenChange：Radix 的关闭计时器用指针离开时那次渲染的 open prop 比较，打开计时器触发后、React 提交 open=true 前离开
 // （负载下输入事件先于渲染任务），关闭时比较到旧的 false 而不调用 onOpenChange，卡片停在打开状态。非受控时 Radix 在 effect 中回调，不能 flushSync。
+// 受控用法只在指针悬停于 Trigger 或焦点在其中时接受打开：Radix 的打开处理只覆盖 openTimerRef、不清除上一个打开计时器，Trigger 进入后没有
+// 离开又收到一次 pointerenter（行在 DOM 中移动或重新插入时，指向已脱离节点的 pointerout 不经过 React 根，React 合成不出 leave）时，第一个计时器
+// 泄漏，离开只清除第二个，泄漏的计时器到期后打开卡片且不再有关闭计时器。
+const TriggerRef = React.createContext<React.RefObject<HTMLAnchorElement | null> | null>(null)
+
 function HoverCard({ openDelay = 300, closeDelay = 150, onOpenChange, ...props }: React.ComponentProps<typeof HoverCardPrimitive.Root>) {
-  const change = props.open === undefined || !onOpenChange ? onOpenChange : (open: boolean) => flushSync(() => onOpenChange(open))
-  return <HoverCardPrimitive.Root data-slot="hover-card" openDelay={openDelay} closeDelay={closeDelay} onOpenChange={change} {...props} />
+  const trigger = React.useRef<HTMLAnchorElement>(null)
+  const change =
+    props.open === undefined || !onOpenChange
+      ? onOpenChange
+      : (open: boolean) => {
+          if (open && trigger.current && !trigger.current.matches(':hover, :focus-within')) return
+          flushSync(() => onOpenChange(open))
+        }
+  return (
+    <TriggerRef.Provider value={trigger}>
+      <HoverCardPrimitive.Root data-slot="hover-card" openDelay={openDelay} closeDelay={closeDelay} onOpenChange={change} {...props} />
+    </TriggerRef.Provider>
+  )
 }
 
-/**
- * Radix 的打开处理只覆盖 openTimerRef、不清除上一个打开计时器：进入后未离开又收到 pointerenter（pointerover 的 relatedTarget 在 React 根之外
- * 或已脱离文档时 React 会再合成一次），第一个计时器泄漏，离开只清除第二个，泄漏的计时器到期后打开卡片且不再有关闭计时器。
- * 重复的进入调用 preventDefault，composeEventHandlers 随之跳过 Radix 的处理；Trigger 与 Content 都要用。
- */
-function useSingleEnter<T extends Element>(onPointerEnter?: React.PointerEventHandler<T>, onPointerLeave?: React.PointerEventHandler<T>) {
-  const inside = React.useRef(false)
-  return {
-    onPointerEnter: (event: React.PointerEvent<T>) => {
-      onPointerEnter?.(event)
-      if (inside.current) event.preventDefault()
-      inside.current = true
-    },
-    onPointerLeave: (event: React.PointerEvent<T>) => {
-      inside.current = false
-      onPointerLeave?.(event)
-    },
+function HoverCardTrigger({ ref, ...props }: React.ComponentProps<typeof HoverCardPrimitive.Trigger>) {
+  const trigger = React.useContext(TriggerRef)
+  const setRef = (node: HTMLAnchorElement | null) => {
+    if (trigger) trigger.current = node
+    if (typeof ref === 'function') ref(node)
+    else if (ref) ref.current = node
   }
-}
-
-function HoverCardTrigger({ onPointerEnter, onPointerLeave, ...props }: React.ComponentProps<typeof HoverCardPrimitive.Trigger>) {
-  return <HoverCardPrimitive.Trigger data-slot="hover-card-trigger" {...props} {...useSingleEnter(onPointerEnter, onPointerLeave)} />
+  return <HoverCardPrimitive.Trigger data-slot="hover-card-trigger" ref={setRef} {...props} />
 }
 
 function HoverCardContent({
@@ -42,11 +44,8 @@ function HoverCardContent({
   align = 'center',
   sideOffset = 6,
   collisionPadding = 8,
-  onPointerEnter,
-  onPointerLeave,
   ...props
 }: React.ComponentProps<typeof HoverCardPrimitive.Content>) {
-  const enter = useSingleEnter(onPointerEnter, onPointerLeave)
   return (
     <HoverCardPrimitive.Portal>
       <HoverCardPrimitive.Content
@@ -61,7 +60,6 @@ function HoverCardContent({
           className,
         )}
         {...props}
-        {...enter}
       />
     </HoverCardPrimitive.Portal>
   )
