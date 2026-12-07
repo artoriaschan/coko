@@ -1,6 +1,6 @@
 # 17: 全屏切换后移开再悬停，“退出全屏”提示不出现
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Category:** bug
 

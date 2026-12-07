@@ -1,6 +1,6 @@
 # 19: 全量运行剩余偶发失败，连续 3 次 0 失败
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Category:** bug
 

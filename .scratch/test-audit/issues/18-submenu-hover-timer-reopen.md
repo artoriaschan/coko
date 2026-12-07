@@ -1,6 +1,6 @@
 # 18: 其他子菜单键盘关闭后可能被悬停计时器重新打开
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Category:** bug
 

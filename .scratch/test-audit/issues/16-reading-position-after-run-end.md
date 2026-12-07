@@ -1,6 +1,6 @@
 # 16: Run 进行中向上阅读，Run 结束后阅读位置不保持
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 **Category:** bug
 
