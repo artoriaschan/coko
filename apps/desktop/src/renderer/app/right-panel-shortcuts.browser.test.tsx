@@ -29,6 +29,12 @@ async function renderApp(locale: 'en' | 'zh' = 'en') {
   return fixture
 }
 
+// 提示退出动画期间，Radix 把指针离开触发处后的移动当作移向提示内容，忽略落在其他触发处的第一次移动；
+// 真实鼠标会继续移动，测试只发一次，所以先等上一个提示卸载再移动指针。
+async function tooltipExited() {
+  await expect.poll(() => document.querySelector('[data-slot="tooltip-content"]')).toBeNull()
+}
+
 it.each([
   ['en', 'Fullscreen', 'Exit fullscreen', 'Browser', 'Close Browser'],
   ['zh', '全屏', '退出全屏', '浏览器', '关闭浏览器'],
@@ -41,6 +47,9 @@ it.each([
   await expect.element(maximize).toHaveAttribute('aria-keyshortcuts', 'Meta+Alt+Enter Control+Alt+Enter')
   await maximize.click()
   const restore = page.getByRole('button', { name: exit, exact: true })
+  // 由用例设定指针状态：等点击关闭的提示退出后，先移开再回到按钮，不依赖全屏重排时浏览器补发的边界事件。
+  await tooltipExited()
+  await userEvent.unhover(restore)
   await userEvent.hover(restore)
   await expect.element(page.getByRole('tooltip', { name: exit, exact: true })).toBeVisible()
   await restore.click()
@@ -48,6 +57,7 @@ it.each([
     .getByRole('region', { name: locale === 'en' ? 'Sidebar' : '侧边栏', exact: true })
     .getByRole('button', { name: entry, exact: true })
     .click()
+  await tooltipExited()
   const closeTab = page.getByRole('button', { name: close, exact: true })
   await userEvent.hover(closeTab)
   await expect.element(page.getByRole('tooltip', { name: close, exact: true })).toBeVisible()
