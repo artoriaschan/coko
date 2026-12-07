@@ -1,0 +1,50 @@
+{
+  "runtime": {
+    "node": "24.14.0",
+    "electron": "41.0.3",
+    "runAsNode": "1"
+  },
+  "wasm": "<repo>/apps/desktop/out/Coko-darwin-arm64/Coko.app/Contents/Resources/sidecar-proto/quickjs.wasm",
+  "worker": "<repo>/apps/desktop/out/Coko-darwin-arm64/Coko.app/Contents/Resources/sidecar-proto/codemode-worker.mjs",
+  "ok": true,
+  "value": {
+    "title": "Proto page",
+    "caught": "element 404 not found"
+  },
+  "output": [
+    {
+      "type": "text",
+      "text": "title: Proto page"
+    },
+    {
+      "type": "image",
+      "mimeType": "image/png",
+      "bytes": 96
+    },
+    {
+      "type": "text",
+      "text": "[ok] click [3] button \"Press me\" -> page changed"
+    },
+    {
+      "type": "text",
+      "text": "caught: element 404 not found"
+    },
+    {
+      "type": "text",
+      "text": "undefined undefined undefined undefined undefined",
+      "console": true
+    }
+  ],
+  "hostCalls": [
+    "page.title",
+    "page.screenshot",
+    "bu.click {\"id\":3}",
+    "bu.click {\"id\":404}"
+  ],
+  "elapsedMs": 125,
+  "busyLoop": {
+    "ok": false,
+    "kind": "timeout",
+    "message": "Execution timed out after 10000 ms"
+  }
+}

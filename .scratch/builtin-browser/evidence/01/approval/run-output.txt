@@ -1,0 +1,23 @@
+ RUN  v5.0.3 <repo>/.scratch/builtin-browser/evidence/01/approval
+stdout | nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 询问时脚本暂停；允许后继续；拒绝（带反馈）时那一步在脚本里抛错，Run 继续
+[proto] allow/deny-with-feedback {"events":[{"at":13,"what":"browser start"},{"at":84,"what":"approval_request b1.1 a.test"},{"at":388,"what":"approval_decision allowed"},{"at":388,"what":"browser_fn executed click@a.test"},{"at":389,"what":"approval_request b1.2 b.test"},{"at":390,"what":"approval_decision denied"},{"at":391,"what":"browser end ok=true"}],"kinds":["run_start","user","model_request","assistant","tool_exec","approval_request","approval_decision","approval_request","approval_decision","toolResult","model_request","assistant","run_end"]}
+stdout | nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 无反馈的拒绝：那一步抛错，同一脚本后续的嵌套调用被跳过，Run 在本批结束后停止
+[proto] deny-no-feedback {"status":"aborted","text":"a.test threw: The user rejected this tool call. Stop and wait for the user to tell you how to proceed.\nb.test threw: Skipped: the user rejected an earlier tool call in this batch.\nreturn: \"done\"","approvals":1}
+ ✓ |proto-01| nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 询问时脚本暂停；允许后继续；拒绝（带反馈）时那一步在脚本里抛错，Run 继续 390ms
+ ✓ |proto-01| nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 无反馈的拒绝：那一步抛错，同一脚本后续的嵌套调用被跳过，Run 在本批结束后停止 45ms
+stdout | nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 外层调用占用执行槽：同批的 read 调用等外层脚本（含审批等待）结束后才执行
+[proto] slot [{"at":440,"what":"browser start"},{"at":475,"what":"approval_request b1.1 a.test"},{"at":976,"what":"answering"},{"at":976,"what":"approval_decision allowed"},{"at":976,"what":"browser_fn executed click@a.test"},{"at":977,"what":"browser end ok=true"},{"at":977,"what":"probe executed"}]
+ ✓ |proto-01| nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 外层调用占用执行槽：同批的 read 调用等外层脚本（含审批等待）结束后才执行 539ms
+stdout | nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 统一超时（withTimeout）把审批等待计入外层时限：超时后等待中的审批以 cancelled 结束
+[proto] unified-timeout {"text":"\nerror(aborted): Tool browser timed out after 400ms","isError":false,"decision":{"requestId":"a0d55e9c-bd27-4957-95b5-87f5af58ff96","outcome":"cancelled"},"events":[{"at":980,"what":"browser start"},{"at":1009,"what":"approval_request b1.1 a.test"},{"at":1383,"what":"approval_decision cancelled"},{"at":1383,"what":"browser end ok=false"}]}
+ ✓ |proto-01| nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 统一超时（withTimeout）把审批等待计入外层时限：超时后等待中的审批以 cancelled 结束 406ms
+stdout | nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 外层关闭统一超时（timeoutMs 0）、工具自管时限并在审批等待期间暂停计时：等待超过时限也能完成
+[proto] self-managed-budget {"text":"\nreturn: \"ran click on a.test\"","details":{"budgetUsedMs":34},"events":[{"at":1386,"what":"browser start"},{"at":1421,"what":"approval_request b1.1 a.test"},{"at":2322,"what":"approval_decision allowed"},{"at":2323,"what":"browser_fn executed click@a.test"},{"at":2323,"what":"browser end ok=true"}]}
+stdout | nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 暂停 Run：等待中的嵌套审批被取消，那一步以“暂停前未批准”抛错
+[proto] pause {"status":"paused","text":"\nerror(script): Not run: the user paused the run before this call was approved."}
+ ✓ |proto-01| nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 外层关闭统一超时（timeoutMs 0）、工具自管时限并在审批等待期间暂停计时：等待超过时限也能完成 939ms
+ ✓ |proto-01| nested-approval.proto.test.ts > 脚本中途的站点审批经 runToolCall 进入现有审批流程 > 暂停 Run：等待中的嵌套审批被取消，那一步以“暂停前未批准”抛错 61ms
+ Test Files  1 passed (1)
+      Tests  6 passed (6)
+   Start at  20:17:31
+   Duration  3.66s (tests 67%, import 18%, transform 15%)

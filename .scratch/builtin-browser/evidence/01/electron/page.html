@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Proto page</title>
+    <style>
+      body { font: 16px sans-serif; margin: 0; padding: 12px; }
+      #box { width: 200px; height: 80px; background: rgb(220, 40, 40); }
+      #tall { height: 2000px; }
+    </style>
+  </head>
+  <body>
+    <h1>Proto heading</h1>
+    <div id="box"></div>
+    <button id="btn" onclick="window.__clicks = (window.__clicks || 0) + 1; this.textContent = 'Pressed ' + window.__clicks">Press me</button>
+    <input id="field" aria-label="Name field" />
+    <a href="/page.html?v=linked">A link</a>
+    <iframe id="frame" title="cross site frame" width="300" height="80"></iframe>
+    <div id="tall"></div>
+    <button id="far">Far button</button>
+    <script>
+      // 跨站 iframe：localhost 与 127.0.0.1 属不同站点，站点隔离下为跨进程 iframe。
+      const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost'
+      document.getElementById('frame').src = `http://${other}:${location.port}/frame.html`
+    </script>
+  </body>
+</html>
