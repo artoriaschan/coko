@@ -37,3 +37,46 @@ it('指针在提示退出动画期间移开再回到触发处，提示重新打�
   for (const animation of animations) animation.finish()
   await userEvent.unhover(trigger)
 })
+
+it.each([
+  [
+    '指针离开',
+    (trigger: HTMLElement) => {
+      const rect = trigger.getBoundingClientRect()
+      const init = { pointerType: 'mouse', clientX: rect.right + 1, clientY: rect.top + rect.height / 2, relatedTarget: document.body }
+      trigger.dispatchEvent(new PointerEvent('pointerout', { ...init, bubbles: true }))
+      trigger.dispatchEvent(new PointerEvent('pointerleave', init))
+    },
+  ],
+  ['点击', (trigger: HTMLElement) => trigger.click()],
+] as const)('打开计时器触发后、渲染提交前%s，提示随后关闭', async (_, interrupt) => {
+  await render(
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button>Copy</button>
+        </TooltipTrigger>
+        <TooltipContent>Copy</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>,
+  )
+  const trigger = page.getByRole('button', { name: 'Copy', exact: true }).element() as HTMLElement
+  // 交叠点：打开计时器（delayDuration 300ms）的回调刚返回、React 还没提交 open=true 时处理一次输入（负载下输入事件先于渲染任务）。
+  const setTimeout = window.setTimeout
+  window.setTimeout = ((handler: () => void, delay?: number) =>
+    setTimeout(() => {
+      handler()
+      if (delay === 300) queueMicrotask(() => interrupt(trigger))
+    }, delay)) as typeof window.setTimeout
+  try {
+    await userEvent.hover(trigger)
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    // 离开之后指针继续在远处移动（Playwright 的真实指针仍停在按钮上，这里只派发事件）。
+    document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: 590, clientY: 300 }))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  } finally {
+    window.setTimeout = setTimeout
+  }
+  expect(trigger.getAttribute('data-state')).toBe('closed')
+  await userEvent.unhover(trigger)
+})

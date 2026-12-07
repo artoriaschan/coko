@@ -34,3 +34,9 @@
 7. **其他。** 回归时 `app.browser.test.tsx` › keeps the right page mounted through fullscreen… 在 7 文件并行（load 63.9→46.3）中失败一次：`expected 512 to be 512.390625`（第 817 行）。`centerWidth` 在面板宽度四舍五入到 648 时就读取，面板过渡可能还差亚像素；单跑 2/2 通过，与 tooltip 无关，未改，留给票 19。`typecheck`、`lint` 通过；`format:check` 报 6 个本票未改的文件（`process-timeline.css` 与 `docs/ui/*.html`），集成分支原样如此。共享笔记：`17-tooltip-exit-races.md`。
 
 8. **合入集成分支后。** 合入 `claude/test-audit-16-19`（含票 18 的 dropdown-menu 改动）后重跑：`tooltip.browser` 1/1、`right-panel-shortcuts.browser` 5/5 通过，`typecheck` 通过；起步 load 18.4。
+9. **审查追问：一律受控后，打开计时器与渲染提交之间的关闭会落空（确认为回归，已修）。** Radix 受控 setter 以当次渲染的 `open` 判断是否回调：打开计时器调用 `onOpenChange(true)` 后、React 提交前，经 `handleClose` 的关闭（点击、失焦、滚动、其他提示打开）比较到旧的 `false`，不回调，提示停在打开状态。`tooltip.browser.test.tsx` 新增两例：替换 `window.setTimeout`，在 300ms 打开计时器回调返回后的微任务里分别派发“指针离开”（`pointerout` + 原生 `pointerleave`，随后在远处派发一次 `pointermove`）和“点击”，与各实现在何处回调 `onOpenChange` 无关。三种实现的结果：
+   - 原实现（非受控）：退出期间重开 ×，离开 ×，点击 ✓。离开这一例原实现也失败：离开时内容还没挂载，没有建立过渡区，之后的移动不会关闭它（Radix 原有行为，只经 `onTriggerLeave` 清计时器）。
+   - 第一版（一律受控）：退出期间重开 ✓，离开 ×，点击 ×（回归，`expected 'delayed-open' to be 'closed'`）。
+   - 现版（一律受控 + `flushSync` 提交开关，同 hover-card）：3 例全过，连跑 3 次通过。
+   - `flushSync` 不破坏自关 no-op：Radix 的 `onChange` 先派发 `tooltip.open`、后调用 `onOpenChange`，自关比较时 `open` 仍为 `false`。打开在计时器回调内同步提交，内容挂载并登记离开监听，之后的关闭都拿到 `open=true` 的 setter。
+   - 回归：`ui-browser` 全项目 20 文件 95 例通过；`right-panel-shortcuts.browser` 连跑 3 次 5/5；`app.browser` 整文件 2 次 45/45；`context-ring`、`session-status-bar`、`composer` 通过，日志无 `flushSync` 警告。5 文件并行那次（load 约 210）`app.browser` › sidebar tabs reorder 与 `session-row` › long titles（截图等满 20 秒）失败，单跑分别通过，整文件 `app.browser` 又 2/2 通过，判断为负载所致。`typecheck` 通过；`lint` 第一次在 load 约 200 时退出码 1 且无输出，重跑通过。起步 load 225.5（极高）。
