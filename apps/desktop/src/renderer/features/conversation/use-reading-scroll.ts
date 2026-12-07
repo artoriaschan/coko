@@ -132,7 +132,10 @@ export function useReadingScroll(
       if (!changed) return
       const resized = sampledHeight !== element.clientHeight || sampledContent !== element.scrollHeight
       const folding = element.querySelector('[data-flow-motion]') !== null
-      if (changed && ((!resized && !folding) || pendingGesture || !event.isTrusted)) {
+      // 本滚动区关闭了 overflow-anchor，范围变化只会把 scrollTop 向上夹到新的底部；其余未确认的位移是读者或浏览器要去的位置
+      // （scrollIntoView、焦点、滚动条拖动），折叠途中也按手势接受，不拉回旧锚点。
+      const clamped = element.scrollTop < writtenTop && floor - element.scrollTop <= 0.5
+      if (changed && ((!resized && !folding) || !clamped || pendingGesture || !event.isTrusted)) {
         focusPosition = undefined
         following = floor - element.scrollTop <= tolerance
       } else if (changed) {

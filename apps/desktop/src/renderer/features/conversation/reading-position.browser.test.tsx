@@ -555,6 +555,40 @@ it('actual App: an upward reading gesture during an active completion fold inter
   expect(distance(scroller)).toBeGreaterThan(100)
 })
 
+it('actual App: a scroll into view during an active completion fold is kept rather than pulled back to the old anchor', async () => {
+  await page.viewport(1000, 800)
+  const fixture = await open([
+    entry(1, 'run_start', { trigger: 'submit' }),
+    ...Array.from({ length: 24 }, (_, i) => call(2 + i, `into-view-${i}`, 'custom', {})),
+    ...longReplies().map((record) => ({ ...record, seq: record.seq + 30 })),
+  ])
+  const scroller = outer()
+  await expect.poll(() => distance(scroller)).toBeLessThanOrEqual(1)
+  const seat = scroller.querySelector<HTMLElement>('[data-slot="process-seat"]')!
+  fixture.sendServer({ type: 'entry', sessionId: 's-1', entry: entry(60, 'run_end', { status: 'completed' }) })
+  await expect.poll(() => seat.getAnimations().length).toBeGreaterThan(0)
+  // 整轮与其中的组同时折叠：全部停在 80ms，几何在滚动前后保持不变。
+  const motions = scroller.getAnimations({ subtree: true })
+  for (const motion of motions) {
+    motion.pause()
+    motion.currentTime = 80
+  }
+  await new Promise(requestAnimationFrame)
+  // 浏览器自己的滚动（Playwright 点击前的 scrollIntoView、键盘焦点、滚动条拖动）不经 wheel/键盘意图，同样是读者要去的位置。
+  const target = scroller.querySelectorAll<HTMLElement>('.conversation-assistant-message')[4]!
+  expect(target.getBoundingClientRect().top).toBeLessThan(scroller.getBoundingClientRect().top)
+  // 与 Playwright 的 scrollIntoViewIfNeeded 一样在独立任务里滚动：下一帧先派发 scroll 事件，再布局与 ResizeObserver。
+  await new Promise((resolve) => setTimeout(resolve))
+  target.scrollIntoView({ block: 'start' })
+  const top = target.getBoundingClientRect().top
+  await new Promise(requestAnimationFrame)
+  await new Promise(requestAnimationFrame)
+  expect(Math.abs(target.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1)
+  // 折叠结束后的落点不在本例断言：折叠中被裁剪的过程行仍被当作可见锚点，同位置的滚轮手势也落不准（票 16 Comments 第 10 项）。
+  for (const motion of motions) motion.finish()
+  await expect.poll(() => seat.hidden).toBe(true)
+})
+
 it('actual App: restoring the cap keeps a focused tail tool inside the visible group and outer viewport', async () => {
   await page.viewport(1000, 800)
   const fixture = await open([
