@@ -1,0 +1,31 @@
+.scratch/test-audit/issues/16-reading-position-after-run-end.md
+  s_987ac589f43ee2::t_c82ae89e6cbb21 16-17,20-40
+apps/desktop/src/renderer/features/conversation/use-reading-scroll.ts
+  s_987ac589f43ee2::t_1ad9121ad90254 119-122,167-171
+apps/desktop/e2e/reading-position.e2e.test.ts
+  s_987ac589f43ee2::t_2812b68c5c7880 46,48-50
+  s_987ac589f43ee2::t_ae2f2aa74a9874 1,14,20,28-29,33,45,47,51,53-54,57,63-68
+  s_987ac589f43ee2::t_45c7a0631237a9 69,71
+apps/desktop/src/renderer/features/conversation/reading-position.browser.test.tsx
+  s_987ac589f43ee2::t_4a99246cacec15 714-730
+  s_987ac589f43ee2::t_bc123b78e64158 662,693,695-696,700-701,710-713
+  s_987ac589f43ee2::t_88ee025441a777 663-670
+  s_987ac589f43ee2::t_ea1ef5ea7f2154 671-692,694,697-698,702-709
+  s_987ac589f43ee2::t_34a5cc8c78affa 699
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "50a8ff6301c60a0f88bc6f4d4487ebdebed8b8b8",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
