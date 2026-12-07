@@ -210,3 +210,43 @@ it('direct move failures retain the original ownership and allow retry', async (
   toast.dismiss()
   await expect.poll(() => document.querySelector('[data-sonner-toast]')).toBeNull()
 })
+
+it.each([
+  ['Escape', '{Escape}'],
+  ['ArrowLeft from a project', '{ArrowDown}{ArrowLeft}'],
+])('a submenu opened by click and soon closed with %s stays closed when the hover-open timer fires', async (_, keys) => {
+  await setup()
+  await userEvent.hover(page.getByRole('button', { name: 'Move source', exact: true }))
+  await page.getByRole('button', { name: 'More conversation actions' }).click()
+  const trigger = page.getByRole('menuitem', { name: 'Move to project', exact: true })
+  await expect.element(trigger).toBeVisible()
+  // 交叠点：Radix 在指针移入触发项时排一个 100ms 的悬停打开计时器，点击打开不会清除它；负载下键盘关闭可能先于它执行。
+  // 扣住指针移入期间排下的 100ms 计时器，关闭之后再执行；返回非 0 句柄，Radix 以句柄判断计时器是否已排。
+  const held: (() => void)[] = []
+  const realSetTimeout = window.setTimeout
+  window.setTimeout = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => {
+    if (ms === 100 && typeof handler === 'function') {
+      held.push(() => handler(...args))
+      return 2 ** 31 - held.length
+    }
+    return realSetTimeout(handler, ms, ...args)
+  }) as typeof window.setTimeout
+  try {
+    await userEvent.hover(trigger)
+  } finally {
+    window.setTimeout = realSetTimeout
+  }
+  expect(held.length).toBeGreaterThan(0)
+  await trigger.click()
+  const submenu = page.getByRole('menu', { name: 'Move to project', exact: true })
+  await expect.element(page.getByRole('textbox', { name: 'Search projects' })).toHaveFocus()
+  await userEvent.keyboard(keys)
+  await expect.element(submenu).not.toBeInTheDocument()
+  await expect.element(trigger).toHaveFocus()
+  for (const fire of held) fire()
+  await new Promise(requestAnimationFrame)
+  await new Promise(requestAnimationFrame)
+  expect(document.querySelector('[role="menu"][aria-label="Move to project"]')).toBeNull()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(page.getByRole('menu', { name: 'Conversation actions' })).not.toBeInTheDocument()
+})
