@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** 点击右栏“全屏”后，指针移开再回到同一按钮，`pointerover` 和 `pointermove` 都到了，但 600ms 后 tooltip 仍是 `closed`。先确认真实应用里是否也复现：复现就修实现；不复现就说明用例环境的差异。用例改为由测试显式设定指针状态（先移开再悬停）后应稳定通过。
@@ -40,3 +42,7 @@
    - 现版（一律受控 + `flushSync` 提交开关，同 hover-card）：3 例全过，连跑 3 次通过。
    - `flushSync` 不破坏自关 no-op：Radix 的 `onChange` 先派发 `tooltip.open`、后调用 `onOpenChange`，自关比较时 `open` 仍为 `false`。打开在计时器回调内同步提交，内容挂载并登记离开监听，之后的关闭都拿到 `open=true` 的 setter。
    - 回归：`ui-browser` 全项目 20 文件 95 例通过；`right-panel-shortcuts.browser` 连跑 3 次 5/5；`app.browser` 整文件 2 次 45/45；`context-ring`、`session-status-bar`、`composer` 通过，日志无 `flushSync` 警告。5 文件并行那次（load 约 210）`app.browser` › sidebar tabs reorder 与 `session-row` › long titles（截图等满 20 秒）失败，单跑分别通过，整文件 `app.browser` 又 2/2 通过，判断为负载所致。`typecheck` 通过；`lint` 第一次在 load 约 200 时退出码 1 且无输出，重跑通过。起步 load 225.5（极高）。
+
+### 关闭（协调者，2026-12-07）
+
+已合入集成分支 `claude/test-audit-16-19`，验收项见上。修法为 `Tooltip` 在 `onOpenChange` 中用 `flushSync` 同步提交，覆盖退出动画中重新悬停、提交前离开、提交前点击三种时序；票 19 的 3 次全量均通过。遗留：Radix Tooltip 有时在生命周期内回调 `onOpenChange`，每次全量因此输出约 40 条“flushSync was called from inside a lifecycle method”警告，相关用例都通过，未处理。Trigger 的 `onFocus` 同样会排打开计时器，未专门覆盖。

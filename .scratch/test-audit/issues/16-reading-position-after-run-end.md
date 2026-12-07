@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** 第一段回复和工具调用已完成、模型还在生成下一步时，用户向上滚 500px；Run 输出最终回答并结束后，出现两种错误之一：离底部约 549px 却没有“返回底部”按钮，或者第一条助手消息的位置移动了 164px。修好后应保持阅读位置，并显示“返回底部”。
@@ -45,3 +47,7 @@
    - **验证**：修复后 `reading-position`、`integrated-detail`、`timeline-navigation` 三个文件连跑 4 次 43/43（load 10–12）；新用例单跑 6/6；`reading-position.e2e.test.ts` 单跑通过（32.8 秒，load 10.4）；typecheck、lint 通过，format:check 仍只有集成分支上原有的 6 个文件。没有人为制造负载重跑 4 次连跑场景，“负载下 Playwright 点击”的结论依据上面的确定复现。
 10. **未修，留作后续**（共享笔记 `followup-16-clipped-fold-anchors.md`）：折叠动画进行中，被收起容器裁剪掉的过程行仍满足 `visible()`（已连接、未 hidden、高度 > 0），会被取为阅读锚点；折叠完成后它们隐藏，落点取决于剩下的锚点。上面的新用例在同一时刻改用滚轮手势、折叠完成后回复移动 682px，说明与滚动来源无关；新用例因此只断言折叠途中不被拉回，不断言折叠后的落点。
 11. **合入集成分支 888b09ba（票 19 hover-card 修复）后重跑**：`reading-position`、`integrated-detail`、`timeline-navigation` 三个文件 43/43 通过（起步 load 6.6）。
+
+### 关闭（协调者，2026-12-07）
+
+已合入集成分支 `claude/test-audit-16-19`（阅读位置 `a50cde7a`，含 integrated-detail 第 173 行的滚动回写修复），验收项见上。票 19 在 `b84531f0` 上的 3 次全量中，reading-position 的 browser 与 E2E 用例、integrated-detail 均通过。遗留：整轮折叠进行中（约 160ms），被收起容器裁掉的过程行仍可能被选为阅读锚点，影响仅限这段窗口内的阅读移动，未修，记在共享笔记 `followup-16-clipped-fold-anchors.md`。

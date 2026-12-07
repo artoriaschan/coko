@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** Radix 的 `MenuSubTrigger` 在指针移入时排一个 100ms 的悬停打开计时器，点击打开不会清除它。在这 100ms 内用键盘关闭子菜单，计时器到期后会把它重新打开。票 14 只在 `project-git-menu.tsx`（分支子菜单）处理了这个问题。逐个检查其余子菜单（至少 `session-move-menu.tsx` 的“移动到项目”），有同样窗口的就修；如果需要修的不止一处，考虑放到共用的 `DropdownMenuSub` 层统一处理。
@@ -51,3 +53,6 @@ Radix `MenuSubTrigger`（@radix-ui/react-menu 2.1.25）在 `pointermove` 时若�
 - E2E（lockf 串行、后台模式，起步 load 86.76）：`pnpm exec vitest run --project=desktop-e2e apps/desktop/e2e/session-move.e2e.test.ts apps/desktop/e2e/branches.e2e.test.ts`，2 文件 2 例通过，28.9s。
 - `pnpm run typecheck`、`pnpm run lint` 通过；`pnpm run format:check` 报 6 个文件（`process-timeline.css` 与 `docs/ui/*.html`），均非本票改动、集成分支上已存在。
 
+### 关闭（协调者，2026-12-07）
+
+已合入集成分支 `claude/test-audit-16-19`，验收项见上。修法收在 `packages/ui` 的 `DropdownMenuSub`：子菜单关闭后，在指针重新进入、点击或键盘操作 SubTrigger 之前，不接受打开请求；`project-git-menu` 与 `session-move-menu` 删去各自的补丁。票 19 的 3 次全量均通过。
