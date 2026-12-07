@@ -122,7 +122,10 @@ it.each(['light', 'dark'] as const)('%s：项目置顶失败保留原位，折�
   const rowTitle = row.element().querySelector<HTMLElement>('[data-scrollable-title]')!
   await expect.poll(() => Number(rowTitle.dataset.offset), { timeout: 5_000 }).toBeGreaterThan(0)
   // 渲染时停在旁边项目行上的指针（上一用例留下的位置）也会打开它的详情，点击本行后才关闭；严格定位前等只剩一张。
-  await expect.poll(() => document.querySelectorAll('[aria-label="Project details"]').length).toBe(1)
+  // 按卡片标题比较，超时时报出仍打开的是哪几张。
+  await expect
+    .poll(() => [...document.querySelectorAll('[aria-label="Project details"] span[data-user-content]')].map((title) => title.textContent))
+    .toEqual(['A long project name with its full readable contents'])
   // 长项目名与源文件夹地址都不省略，在卡片宽度内折行。
   const card = page.getByRole('region', { name: 'Project details' }).element()
   const longTitle = card.querySelector<HTMLElement>('[data-user-content]')!
