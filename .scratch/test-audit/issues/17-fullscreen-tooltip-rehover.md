@@ -33,3 +33,4 @@
    - 修复 + 等待：整文件连跑 3 次 5/5 通过，起步 load 28.3、31.7、48.0，结束 78.0。
 7. **其他。** 回归时 `app.browser.test.tsx` › keeps the right page mounted through fullscreen… 在 7 文件并行（load 63.9→46.3）中失败一次：`expected 512 to be 512.390625`（第 817 行）。`centerWidth` 在面板宽度四舍五入到 648 时就读取，面板过渡可能还差亚像素；单跑 2/2 通过，与 tooltip 无关，未改，留给票 19。`typecheck`、`lint` 通过；`format:check` 报 6 个本票未改的文件（`process-timeline.css` 与 `docs/ui/*.html`），集成分支原样如此。共享笔记：`17-tooltip-exit-races.md`。
 
+8. **合入集成分支后。** 合入 `claude/test-audit-16-19`（含票 18 的 dropdown-menu 改动）后重跑：`tooltip.browser` 1/1、`right-panel-shortcuts.browser` 5/5 通过，`typecheck` 通过；起步 load 18.4。
