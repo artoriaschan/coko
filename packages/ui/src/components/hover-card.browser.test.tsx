@@ -40,3 +40,37 @@ it('受控用法：打开计时器触发后、渲染提交前指针离开，卡�
   await expect.element(page.getByRole('region', { name: 'Details' })).not.toBeInTheDocument()
   await userEvent.unhover(trigger)
 })
+
+it('进入后未离开又收到一次 pointerenter：离开后卡片不再打开', async () => {
+  const changes: boolean[] = []
+  function Controlled() {
+    const [open, setOpen] = React.useState(false)
+    return (
+      <HoverCard
+        open={open}
+        onOpenChange={(next) => {
+          changes.push(next)
+          setOpen(next)
+        }}
+      >
+        <HoverCardTrigger asChild>
+          <button>Row</button>
+        </HoverCardTrigger>
+        <HoverCardContent aria-label="Details" role="region">
+          Details
+        </HoverCardContent>
+      </HoverCard>
+    )
+  }
+  await render(<Controlled />)
+  const trigger = page.getByRole('button', { name: 'Row' }).element()
+  // relatedTarget 在 React 根之外（BODY）的 pointerover，React 每次都合成一次 pointerenter；两次之间没有离开。
+  const over = () => trigger.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse', relatedTarget: document.body }))
+  over()
+  over()
+  trigger.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse', relatedTarget: document.body }))
+  // 屏障：此后排定的 300ms（openDelay）计时器晚于第一次进入排的打开计时器到期，届时它若泄漏已经回调。
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(changes).toEqual([])
+  expect(document.querySelector('[aria-label="Details"]')).toBeNull()
+})
