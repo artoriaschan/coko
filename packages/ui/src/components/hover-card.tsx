@@ -1,5 +1,5 @@
 import { HoverCard as HoverCardPrimitive } from 'radix-ui'
-import type * as React from 'react'
+import * as React from 'react'
 import { flushSync } from 'react-dom'
 import { cn } from '../lib/utils.ts'
 import { menuSurface } from './dropdown-menu.tsx'
@@ -13,8 +13,28 @@ function HoverCard({ openDelay = 300, closeDelay = 150, onOpenChange, ...props }
   return <HoverCardPrimitive.Root data-slot="hover-card" openDelay={openDelay} closeDelay={closeDelay} onOpenChange={change} {...props} />
 }
 
-function HoverCardTrigger({ ...props }: React.ComponentProps<typeof HoverCardPrimitive.Trigger>) {
-  return <HoverCardPrimitive.Trigger data-slot="hover-card-trigger" {...props} />
+/**
+ * Radix 的打开处理只覆盖 openTimerRef、不清除上一个打开计时器：进入后未离开又收到 pointerenter（pointerover 的 relatedTarget 在 React 根之外
+ * 或已脱离文档时 React 会再合成一次），第一个计时器泄漏，离开只清除第二个，泄漏的计时器到期后打开卡片且不再有关闭计时器。
+ * 重复的进入调用 preventDefault，composeEventHandlers 随之跳过 Radix 的处理；Trigger 与 Content 都要用。
+ */
+function useSingleEnter<T extends Element>(onPointerEnter?: React.PointerEventHandler<T>, onPointerLeave?: React.PointerEventHandler<T>) {
+  const inside = React.useRef(false)
+  return {
+    onPointerEnter: (event: React.PointerEvent<T>) => {
+      onPointerEnter?.(event)
+      if (inside.current) event.preventDefault()
+      inside.current = true
+    },
+    onPointerLeave: (event: React.PointerEvent<T>) => {
+      inside.current = false
+      onPointerLeave?.(event)
+    },
+  }
+}
+
+function HoverCardTrigger({ onPointerEnter, onPointerLeave, ...props }: React.ComponentProps<typeof HoverCardPrimitive.Trigger>) {
+  return <HoverCardPrimitive.Trigger data-slot="hover-card-trigger" {...props} {...useSingleEnter(onPointerEnter, onPointerLeave)} />
 }
 
 function HoverCardContent({
@@ -22,8 +42,11 @@ function HoverCardContent({
   align = 'center',
   sideOffset = 6,
   collisionPadding = 8,
+  onPointerEnter,
+  onPointerLeave,
   ...props
 }: React.ComponentProps<typeof HoverCardPrimitive.Content>) {
+  const enter = useSingleEnter(onPointerEnter, onPointerLeave)
   return (
     <HoverCardPrimitive.Portal>
       <HoverCardPrimitive.Content
@@ -38,6 +61,7 @@ function HoverCardContent({
           className,
         )}
         {...props}
+        {...enter}
       />
     </HoverCardPrimitive.Portal>
   )
