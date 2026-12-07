@@ -37,4 +37,4 @@
    - Browser Mode：`reading-position.browser.test.tsx` 21 例修复后连续 3 次全过（load 13–127）。相邻的 `integrated-detail` 与 `timeline-navigation` 两个文件修复后第 1 次（load 48）各有 1 例超时/断言失败；切回原 hook 在 load 80 下同样出现 `integrated-detail` 超时（bash 变体 20.8 秒），之后修复版连续 3 次 21/21 通过（load 49–68），判定为负载所致，不是本改动引入。
    - `pnpm run typecheck`、`pnpm run lint` 通过；`pnpm run format:check` 报 6 个文件（`process-timeline.css` 与 `docs/ui/*.html`），都不在本票改动内，集成分支上已存在。
 7. **未覆盖**：票 14 全量第 3 次在同一 E2E 第 75 行（组内滚轮时外层 `scrollTop` 应不变，`3941.5` ≠ `3443.5`）的失败本票没有复现，不确定是否同源，留给票 19。没有静默验证真实触控板的惯性滚动（多帧 wheel），修法对每个 wheel 都按当时实际位置结算，原理上覆盖。
-
+8. **合入集成分支后（含票 18 的 15913908）重跑**：`reading-position.browser.test.tsx` 21/21 通过（起步 load 17.6）；`reading-position.e2e.test.ts` 单跑通过，29.4 秒（起步 load 16.3）。
