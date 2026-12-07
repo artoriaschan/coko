@@ -2,6 +2,8 @@
 
 **Status:** ready-for-agent
 
+**Closed:** true
+
 **Category:** bug
 
 **What:** 承接票 14 未达成的验收。票 14 修完原定的 6 例后，3 次全量（`pnpm run test`，结束时 load 27–50）每次仍有新的偶发失败。产品问题已拆到 16、17；本票逐例定位下表的失败，判断方式同票 01：用例同步有缺陷就修用例；测出产品缺陷就修实现或另开票，不放宽断言。
@@ -77,3 +79,12 @@ d. **`run-control.e2e` › Run 中输入并回车 → 进入 Queue 卡…**（�
 验收项 1 仍未勾：第 3 例（project-row 第 125 行）只复现过一次，修了一条会让卡片停住的路径（a 所述），但没证明就是那次失败的原因；第 4 例（picker）始终没有复现。两例的记录见上面第 3、4 项与共享笔记 `followup-19-project-row-neighbor-card-stuck.md`。
 
 观察：3 次全量的 stderr 各有 40 条 React 警告“flushSync was called from inside a lifecycle method”，来自 app、frame-widths、right-panel-shortcuts、business-timeline、session-menu、layout-persistence、live-progress、timeline-navigation、developer 等 browser 文件。`hover-card.tsx` 之外只有票 17 的 `tooltip.tsx` 调用 flushSync（Radix Tooltip 会在生命周期内回调 `onOpenChange`），这些用例都通过，未处理。
+
+### 关闭（协调者，2026-12-07）
+
+用户决定关闭。已合入集成分支 `claude/test-audit-16-19`（`d14af0dc`）。验收项 2 达成：`b84531f0` 上连续 3 次全量 0 失败（起步 load 66.7、20.4、14.0，非空闲起步）。验收项 1 只部分达成，两例按观察记录关闭，不另开票：
+
+- `project-row.browser` 第 125 行：只复现过一次。已修一条会让卡片停住的路径（受控 HoverCard 只在 Trigger 悬停或聚焦时接受打开），没证明是那次失败的原因；等待条件已改为按卡片标题比较，再失败会报出还开着的卡片。记录见共享笔记 `followup-19-project-row-neighbor-card-stuck.md`。
+- `timeline-navigation.browser` picker：累计 80 次以上运行与 3 次全量都未复现。再出现时按失败行号与 Playwright 调用日志定位。
+
+其他遗留：每次全量约 40 条 React “flushSync was called from inside a lifecycle method” 警告（用例都通过）；Trigger 的 `onFocus` 打开计时器路径没有专门用例覆盖。
