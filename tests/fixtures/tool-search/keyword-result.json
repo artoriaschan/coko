@@ -4,7 +4,7 @@
   "matches": [
     {
       "name": "mcp__demo__query_cn",
-      "server": "demo",
+      "group": "demo",
       "description": "查询应用日志",
       "alreadyAvailable": false,
       "parameters": {

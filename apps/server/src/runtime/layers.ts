@@ -17,7 +17,7 @@ import { probeNodePty } from '../adapters/pty.ts'
 import { createWorkspaceTools, probeRipgrep, type WorkspaceToolsOptions } from '../adapters/ripgrep.ts'
 import { createSeatbeltSandbox, DEFAULT_SANDBOX_EXEC, probeSeatbelt } from '../adapters/seatbelt.ts'
 import { join } from 'node:path'
-import { createSecretProbeTool, createTestSeamContribution } from '../adapters/test-tools.ts'
+import { createSecretProbeTool, createTestOnDemandContribution, createTestSeamContribution } from '../adapters/test-tools.ts'
 import { createTestClock, systemClock, type ClockPort, type TestClock } from '../adapters/clock.ts'
 import { createM5SeamContribution } from '../adapters/m5-test-seams.ts'
 import { createGitRunner } from '../adapters/git.ts'
@@ -380,8 +380,11 @@ const AssemblyLive = Layer.effect(
       goals,
       ...(sidecar.testScheduleHold ? { holdAfterRecord: true } : {}),
     })
-    // 测试工具另带 M5 seam 的测试贡献（beforeSubmit、onStop 等，按消息中的标记触发）。
-    const extra = sidecar.testTools ? [createTestSeamContribution(), createM5SeamContribution()] : []
+    // 测试工具另带 M5 seam 的测试贡献（beforeSubmit、onStop 等，按消息中的标记触发）；COKO_TEST_ON_DEMAND_TOOL 另注册一个按需的测试宿主工具。
+    const extra = [
+      ...(sidecar.testTools ? [createTestSeamContribution(), createM5SeamContribution()] : []),
+      ...(sidecar.testOnDemandTool ? [createTestOnDemandContribution()] : []),
+    ]
     // 领域自己的条目（todo_list 等）：与运行时条目相同的脱敏（toNewEntry）后入库，再推送。
     const entries: SessionEntryAccess = {
       list: (sessionId) => store.sessions.listEntries(sessionId),

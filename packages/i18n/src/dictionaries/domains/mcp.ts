@@ -6,9 +6,9 @@ export const mcp = defineDomain(
     title: 'MCP',
     toolSearch: {
       title: '工具搜索',
-      label: '按需加载 MCP 工具',
+      label: '按需加载工具',
       rejectedHint: '如果该服务不支持，请在 Provider 设置中关闭「加载新工具时保留提示词缓存」后重试。',
-      hint: '开启后不再每次请求都发送全部 MCP 工具定义，模型先搜索需要的工具，再直接调用。关闭后一次提供全部 MCP 工具。',
+      hint: '开启后，MCP 工具等按需工具的定义不再随每次请求发送，模型先搜索需要的工具，再直接调用。关闭后一次提供全部工具。',
     },
     description: '连接 MCP Server 以使用外部工具。工具调用默认需要审批，可按工具或 Server（mcp__名称）保存规则。',
     disabled: 'MCP 已在能力配置中关闭，Server 不会连接',
@@ -77,7 +77,7 @@ export const mcp = defineDomain(
       timeout: '请求超时（秒）',
       disabledTools: '不注册的工具（逗号分隔）',
       alwaysLoad: '始终加载',
-      alwaysLoadHint: '此 Server 的工具始终出现在工具列表中，不需要先搜索。适合几乎每次对话都会用到的 Server。仅在开启「按需加载 MCP 工具」时生效。',
+      alwaysLoadHint: '此 Server 的工具始终出现在工具列表中，不需要先搜索。适合几乎每次对话都会用到的 Server。仅在开启「按需加载工具」时生效。',
       nameRequired: '请填写名称',
       targetRequired: '请填写命令或地址',
       invalidLine: '这一行的格式不对：{line}',
@@ -142,9 +142,9 @@ export const mcp = defineDomain(
     title: 'MCP',
     toolSearch: {
       title: 'Tool search',
-      label: 'Load MCP tools on demand',
+      label: 'Load tools on demand',
       rejectedHint: 'If this service doesn\'t support it, turn off "Keep the prompt cache when loading tools" in the provider settings and retry.',
-      hint: "When on, MCP tool definitions aren't sent with every request; the model searches for the tools it needs and then calls them. When off, every MCP tool is provided up front.",
+      hint: "When on, definitions of on-demand tools such as MCP tools aren't sent with every request; the model searches for the tools it needs and then calls them. When off, every tool is provided up front.",
     },
     description: 'Connect MCP servers to use external tools. Tool calls need approval by default; save rules per tool or per server (mcp__name).',
     disabled: 'MCP is turned off in the capability settings; servers will not connect',
@@ -215,7 +215,7 @@ export const mcp = defineDomain(
       disabledTools: 'Tools not to register (comma-separated)',
       alwaysLoad: 'Always load',
       alwaysLoadHint:
-        'This server\'s tools are always in the tool list, without a search first. Suited to servers used in almost every conversation. Only applies when "Load MCP tools on demand" is on.',
+        'This server\'s tools are always in the tool list, without a search first. Suited to servers used in almost every conversation. Only applies when "Load tools on demand" is on.',
 
       nameRequired: 'Enter a name',
       targetRequired: 'Enter a command or a URL',

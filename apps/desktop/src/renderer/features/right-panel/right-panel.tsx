@@ -6,7 +6,18 @@ import { useI18n } from '../../app/i18n.tsx'
 import { useSettings } from '../../app/settings.tsx'
 import { IconButton } from '../../app/icon-button.tsx'
 import { browserTitleStore } from './browser-tab.tsx'
-import { closeOtherPages, closePage, closePagesToRight, getRightPanelLayout, movePage, openPage, rightPanelLayoutStore, selectPage } from './layout-store.ts'
+import { pageKindOf } from './layout-persistence.ts'
+import {
+  closeOtherPages,
+  closePage,
+  closePagesToRight,
+  getRightPanelLayout,
+  movePage,
+  openPage,
+  rightPanelLayoutStore,
+  selectPage,
+  type RightPanelTabKey,
+} from './layout-store.ts'
 import { RIGHT_PANEL_TABS, visibleRightPanelTabs, type RightPanelTabDefinition } from './tabs.ts'
 
 /** 当前 Session 的单格面板；正文组件继续沿用各页面自己的状态与数据。 */
@@ -30,27 +41,28 @@ export function RightPanel({
   const session = useCurrentSession()
   const visible = visibleRightPanelTabs(tabs, diagnostics, !!session?.directory && !session.projectId)
   if (sessionId === null) return null
-  const kinds = storedLayout.tabs.filter((kind) => kind === 'start' || visible.some((tab) => tab.id === kind))
-  const pageKinds: typeof kinds = kinds.length ? kinds : ['start']
-  const layout = { ...storedLayout, tabs: pageKinds, active: pageKinds.find((kind) => kind === storedLayout.active) ?? pageKinds[0]! }
-  const current = visible.find((tab) => tab.id === layout.active)
+  const definitionOf = (key: RightPanelTabKey) => visible.find((tab) => tab.id === pageKindOf(key))
+  const keys = storedLayout.tabs.filter((key) => key === 'start' || definitionOf(key))
+  const pageKeys: typeof keys = keys.length ? keys : ['start']
+  const layout = { ...storedLayout, tabs: pageKeys, active: pageKeys.find((key) => key === storedLayout.active) ?? pageKeys[0]! }
+  const current = definitionOf(layout.active)
   const pages = visible.flatMap((tab) =>
     tab.startDescription === undefined
       ? []
       : [{ id: tab.id, title: t(tab.label), description: t(tab.startDescription), icon: <tab.icon aria-hidden stroke={1.5} className="shrink-0" /> }],
   )
-  const panelTabs = layout.tabs.flatMap((kind) => {
-    const definition = visible.find((tab) => tab.id === kind)
-    if (kind !== 'start' && !definition) return []
+  const panelTabs = layout.tabs.flatMap((key) => {
+    const definition = definitionOf(key)
+    if (key !== 'start' && !definition) return []
     // 浏览器页的 tab 显示网页标题（没有标题时为主机名），没有网页时沿用页面名。
-    const title = definition ? (kind === 'browser' && browserTitle) || t(definition.label) : t('rightPanel.start')
+    const title = definition ? (definition.id === 'browser' && browserTitle) || t(definition.label) : t('rightPanel.start')
     return [
       {
-        id: kind,
+        id: key,
         title,
         icon: definition ? <definition.icon aria-hidden className="size-3.5 shrink-0" /> : <IconHome aria-hidden className="size-3.5 shrink-0" />,
-        closeLabel: kind === 'start' && layout.tabs.length === 1 ? undefined : t('rightPanel.closePage', { title }),
-        closeKeyShortcuts: layout.active === kind ? 'Meta+W Control+W' : undefined,
+        closeLabel: key === 'start' && layout.tabs.length === 1 ? undefined : t('rightPanel.closePage', { title }),
+        closeKeyShortcuts: layout.active === key ? 'Meta+W Control+W' : undefined,
       },
     ]
   })
@@ -105,7 +117,7 @@ export function RightPanel({
         {layout.active === 'start' ? (
           <PanelStart pages={pages} onOpen={(id) => openPage(sessionId, id)} />
         ) : (
-          current && <current.Component sessionId={sessionId} />
+          current && <current.Component key={layout.active} sessionId={sessionId} />
         )}
       </div>
     </div>

@@ -40,3 +40,4 @@ Closed: true
   - 静默 UI 验证：`COKO_E2E_BACKGROUND=1` 启动（CDP 9237、临时 userData 与 COKO_HOME），agent-browser 截图核对了地址提示、本机页面加载后 tab 标题、加载失败页与重试；结束后关闭会话、应用与静态服务。未在真实指针或原生层验证：真实鼠标 hover、Tooltip 出现时序、窗口前台状态下的 `<webview>` 合成与焦点切换；「在系统浏览器中打开」只验证到 `shell.openExternal` 收到网址（E2E 替换），未真的打开系统浏览器。证书错误按加载失败处理沿用 Chromium 默认（拒绝并触发 `did-fail-load`），没有用 HTTPS 测试服务单独验证。
   - 已知范围外：新窗口一律拒绝（BR-16 未做）；站点权限请求、下载、HTTP 认证、JS 对话框仍是 Electron 对该分区的默认处理（09 号票）；切走浏览器 tab 后网页卸载（08 号票）。
   - 文档影响：新增 `docs/subsystems/builtin-browser.md`（用户侧行为、地址限制、主进程三层实施、验证入口）并登记到 `docs/README.md`；`docs/subsystems/workbench.md` 去掉“浏览器页目前是占位”；`docs/tech-stack/architecture.md` 说明主窗口允许浏览器页创建网页容器及收紧措施。
+  - 合入 `claude/builtin-browser`（含 04 号票的 tab 标识改为种类加实例）后：`right-panel.tsx` 与 `workbench.md` 冲突已解决（浏览器 tab 标题按 `definition.id === 'browser'` 取网页标题）；重跑 typecheck、lint、check:docs、右栏与 App 的 Browser Mode（107 例）、地址与主进程单元（152 例）、`builtin-browser` 与 `right-panel-persistence` 两个 E2E（4 例），均通过。

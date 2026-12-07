@@ -6,7 +6,7 @@ export interface CatalogRenderOptions {
 }
 
 interface CatalogGroup {
-  server: string
+  group: string
   tools: { name: string; description: string }[]
   removed: boolean
   mode: 'descriptions' | 'names' | 'count'
@@ -23,23 +23,24 @@ export function renderOnDemandCatalog(catalog: readonly OnDemandTool[], options:
   const previous = options.previousNames === undefined ? undefined : new Set(options.previousNames)
   const current = new Set(catalog.map((tool) => tool.name))
   const added = new Map<string, CatalogGroup>()
-  for (const tool of [...catalog].sort((a, b) => a.server.localeCompare(b.server) || a.name.localeCompare(b.name))) {
+  for (const tool of [...catalog].sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name))) {
     if (previous?.has(tool.name)) continue
-    const group = added.get(tool.server) ?? { server: tool.server, tools: [], removed: false, mode: 'descriptions' }
+    const group = added.get(tool.group) ?? { group: tool.group, tools: [], removed: false, mode: 'descriptions' }
     group.tools.push({ name: tool.name, description: tool.description.split(/[.!?。！？]\s*|\n/)[0] ?? '' })
-    added.set(tool.server, group)
+    added.set(tool.group, group)
   }
   const removed = new Map<string, CatalogGroup>()
   for (const name of [...(previous ?? [])].filter((name) => !current.has(name)).sort()) {
-    const server = name.split('__')[1] ?? name
-    const group = removed.get(server) ?? { server, tools: [], removed: true, mode: 'names' }
+    // 移除的条目只列名称、不显示分组标题，按名称中的 MCP Server 段（宿主工具为名称本身）归并即可。
+    const key = name.split('__')[1] ?? name
+    const group = removed.get(key) ?? { group: key, tools: [], removed: true, mode: 'names' }
     group.tools.push({ name, description: '' })
-    removed.set(server, group)
+    removed.set(key, group)
   }
   const groups = [...added.values(), ...removed.values()]
   let descriptionLength = 60
   const renderGroup = (group: CatalogGroup): string => {
-    const title = `${group.server} (${group.tools.length} tools)`
+    const title = `${group.group} (${group.tools.length} tools)`
     if (group.mode === 'count') return title
     const lines = group.tools
       .map((tool) => {
@@ -66,7 +67,7 @@ export function renderOnDemandCatalog(catalog: readonly OnDemandTool[], options:
     text = render()
   }
   const longestFirst = () =>
-    [...groups].sort((a, b) => estimateCatalogTokens(renderGroup(b)) - estimateCatalogTokens(renderGroup(a)) || a.server.localeCompare(b.server))
+    [...groups].sort((a, b) => estimateCatalogTokens(renderGroup(b)) - estimateCatalogTokens(renderGroup(a)) || a.group.localeCompare(b.group))
   for (const group of longestFirst()) {
     if (estimateCatalogTokens(text) <= budget) break
     if (group.mode !== 'descriptions') continue

@@ -5,7 +5,8 @@ import { parseToolSearchQuery, searchOnDemandTools } from './search.ts'
 /** A frozen Run catalog. It contains definitions, never a connection or a Session store. */
 export interface OnDemandTool {
   name: string
-  server: string
+  /** 目录分组：MCP 工具为 Server 名，宿主工具为其声明的分组名。 */
+  group: string
   description: string
   parameters: unknown
 }
@@ -33,7 +34,7 @@ export function createToolSearch(options: {
     effect: 'read',
     parameters,
     description:
-      'Load the parameter schema for an on-demand tool (MCP) so you can call it. The on-demand tool catalog at the start of this conversation already lists every such tool by name and purpose — this tool is how you get its parameters, not how you discover that it exists. When you already see the exact name in that catalog, call this with `select:<name>` instead of keywords. Returns each match with its full parameter schema and loads it, so from the NEXT turn on you call the tool directly by its own name — do not route later calls back through this tool. Tools already present in your tools list never need to be searched.',
+      'Load the parameter schema for an on-demand tool so you can call it. The on-demand tool catalog at the start of this conversation already lists every such tool by name and purpose — this tool is how you get its parameters, not how you discover that it exists. When you already see the exact name in that catalog, call this with `select:<name>` instead of keywords. Returns each match with its full parameter schema and loads it, so from the NEXT turn on you call the tool directly by its own name — do not route later calls back through this tool. Tools already present in your tools list never need to be searched.',
     async execute(id, { query, limit }) {
       const result = (payload: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(payload) }], details: {} })
       if (!query.trim())
@@ -60,7 +61,7 @@ export function createToolSearch(options: {
         query,
         totalOnDemand: options.catalog.length,
         matches: matched.map((tool) => {
-          const base = { name: tool.name, server: tool.server, description: tool.description, alreadyAvailable: loaded.has(tool.name) }
+          const base = { name: tool.name, group: tool.group, description: tool.description, alreadyAvailable: loaded.has(tool.name) }
           if (tool.parameters === undefined) return base
           let serialized = ''
           try {
@@ -90,8 +91,8 @@ export function createToolSearch(options: {
       }
       if (matched.length === 0 && !(names.length > 0 && unknown.length === 0 && regular.length > 0)) {
         const counts = new Map<string, number>()
-        for (const tool of options.catalog) counts.set(tool.server, (counts.get(tool.server) ?? 0) + 1)
-        payload.availableServers = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([server, count]) => ({ name: server, toolCount: count }))
+        for (const tool of options.catalog) counts.set(tool.group, (counts.get(tool.group) ?? 0) + 1)
+        payload.availableGroups = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([group, count]) => ({ name: group, toolCount: count }))
         if (!names.length)
           payload.hint =
             'No lexical match. The tool groups above are available in this session — retry with the group name plus a concrete action or object before concluding the capability is unavailable.'

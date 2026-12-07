@@ -1,0 +1,7 @@
+total  1568
+drwxr-xr-x@ 192 .
+drwx------@ 256 ..
+-rw-r--r--@ 1417 codemode-worker.mjs
+-rw-r--r--@ 24643 proto.mjs
+-rw-r--r--@ 637405 quickjs.wasm
+-rw-r--r--@ 130461 vm-Bu1-XRK7.mjs

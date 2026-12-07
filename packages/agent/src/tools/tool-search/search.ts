@@ -88,7 +88,7 @@ export function searchOnDemandTools(catalog: readonly OnDemandTool[], query: str
     for (const { tool } of candidates) if (needle && tool.name.toLowerCase().includes(needle)) scored.push({ tool, score: 0.1 })
   }
   return scored
-    .sort((a, b) => b.score - a.score || a.tool.server.localeCompare(b.tool.server, 'en') || a.tool.name.localeCompare(b.tool.name, 'en'))
+    .sort((a, b) => b.score - a.score || a.tool.group.localeCompare(b.tool.group, 'en') || a.tool.name.localeCompare(b.tool.name, 'en'))
     .slice(0, limit)
     .map(({ tool }) => tool)
 }

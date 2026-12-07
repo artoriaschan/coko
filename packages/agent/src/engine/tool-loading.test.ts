@@ -88,7 +88,7 @@ it('a rejected load commit ends the Run before any request can use an uncommitte
   let requests = 0
   registry.register(
     createToolSearch({
-      catalog: [{ name: 'mcp__demo__echo', server: 'demo', description: 'Echo', parameters: Type.Object({ text: Type.String() }) }],
+      catalog: [{ name: 'mcp__demo__echo', group: 'demo', description: 'Echo', parameters: Type.Object({ text: Type.String() }) }],
       regularNames: [],
       loadedNames: () => new Set(),
       onLoad: (id, names) => pending.set(id, { toolCallId: id, names, source: 'search' }),
