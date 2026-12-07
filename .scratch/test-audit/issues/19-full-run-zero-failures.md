@@ -45,3 +45,11 @@
 
 - `integrated-detail.browser` › `actual App joint: read / bash height changes…` 第 173 行 Playwright 点击组标题等满超时：与票 14 改过的 6 个 desktop-renderer 文件一起连跑 4 次（起步 load 30–63），第 3 次 2 例、第 4 次 1 例失败。调用日志显示滚动到组标题后又被拉回（"element is outside of the viewport"，最后报上方历史段落拦截指针）。涉及阅读位置保持（票 16 的范围），未处理，见共享笔记 `followup-19-integrated-detail-header-click.md`。
 - `project-row.browser` › dark 第 123 行“悬停时长项目名自动横向滚动”等 5 秒超时一次（带计时器插桩、加压、load 约 50）：截图中行处于悬停样式，卡片已打开，标题停在起点。只见过这一次，插桩替换了 `window.setTimeout`，不排除是插桩影响，未定位。截图 `19-pr-fail-title-dark.png`。
+
+**第 3 例续：修 HoverCard 的打开计时器泄漏（协调者 2026-12-07 要求）**
+
+- 缺陷：Radix HoverCard 的打开处理（`handleOpen`）只覆盖 `openTimerRef`，不清除上一个打开计时器。Trigger 或 Content 进入后没有离开又收到一次 `pointerenter`，第一个计时器泄漏；离开只清除第二个，泄漏的计时器到期后 `onOpenChange(true)`，此后没有关闭计时器，卡片一直打开。症状与第 125 行失败截图中 `pi` 卡片停住相同，但没有证明第 125 行走的是这条路径（见下）。
+- 先红后绿：`packages/ui/src/components/hover-card.browser.test.tsx` 新增“进入后未离开又收到一次 pointerenter：离开后卡片不再打开”：对受控 HoverCard 的 Trigger 派发两次 relatedTarget 为 BODY 的 `pointerover`（React 每次都合成 `pointerenter`）再离开，用此后排定的 300ms 计时器作屏障（晚于泄漏的计时器到期）。改前 `expected [ true ] to deeply equal []`，改后通过；票 14 的受控 `flushSync` 用例仍通过。
+- 修法：`packages/ui/src/components/hover-card.tsx` 的 `HoverCardTrigger` 与 `HoverCardContent` 记录指针是否已在元素内，重复的 `pointerenter` 调 `preventDefault()`，Radix 的 `composeEventHandlers` 随之跳过 `handleOpen`；调用方传入的 `onPointerEnter` / `onPointerLeave` 照常先调用。`HoverCard` 的受控 `flushSync` 未动。sidebar、dock 与 hover-card 的 browser 测试 13 个文件 123 例通过（load 6）。
+- `pi` 行怎样收到两次 enter：没有复现。实验（临时文件，已删除）中指针静止时把指针下的子元素重新挂载或换成另一种元素，Chromium 补发的 `pointerover` 的 relatedTarget 是仍在文档中的父元素，React 视为内部移动，不再合成 enter；40 次插桩运行里 `pi` 都只排过一个 300ms 计时器。React 只在 relatedTarget 不属于 React 根（BODY、根外节点）或其 fiber 已被摘除时合成 enter，而指针离开 Trigger 时的 `pointerout` 目标在根内，React 会合成 leave，所以真实的“两次 enter 之间没有 leave”需要 `pointerout` 丢失（例如派发给已脱离文档的节点），本票没能构造出来，因此没有补 project-row 层的用例。
+- 另一个同型入口没有改：Trigger 的 `onFocus` 也调用 `handleOpen`，悬停的打开计时器未到期时获得焦点同样会泄漏一个计时器。project-row 与 session-row 在焦点进入时把 `allowOpen` 置否，泄漏的计时器回调 `onOpenChange(true)` 会被忽略；`queue-card` 是非受控用法，未查。
