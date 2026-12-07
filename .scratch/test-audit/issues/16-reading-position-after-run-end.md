@@ -44,4 +44,4 @@
    - **修法**：本滚动区设了 `overflow-anchor: none`，尺寸变化只会把 `scrollTop` 向上夹到新底部；scroll 处理新增 `clamped`（位移向上且落在底部），只有“尺寸变化或折叠中”且确为夹取时才按布局处理回写锚点，其余未确认的位移（scrollIntoView、焦点滚动、拖动滚动条）按读者手势接受。也试过把同样判断放进 `sync()`（RO 先于 scroll 事件到达时），会让 4 个已有阅读用例失败：React 提交中途的强制布局会产生瞬时夹取（如 2126 → 1600，此时底部已回到 2582），只在 scroll 事件里判断才安全，故未采用。
    - **验证**：修复后 `reading-position`、`integrated-detail`、`timeline-navigation` 三个文件连跑 4 次 43/43（load 10–12）；新用例单跑 6/6；`reading-position.e2e.test.ts` 单跑通过（32.8 秒，load 10.4）；typecheck、lint 通过，format:check 仍只有集成分支上原有的 6 个文件。没有人为制造负载重跑 4 次连跑场景，“负载下 Playwright 点击”的结论依据上面的确定复现。
 10. **未修，留作后续**（共享笔记 `followup-16-clipped-fold-anchors.md`）：折叠动画进行中，被收起容器裁剪掉的过程行仍满足 `visible()`（已连接、未 hidden、高度 > 0），会被取为阅读锚点；折叠完成后它们隐藏，落点取决于剩下的锚点。上面的新用例在同一时刻改用滚轮手势、折叠完成后回复移动 682px，说明与滚动来源无关；新用例因此只断言折叠途中不被拉回，不断言折叠后的落点。
-
+11. **合入集成分支 888b09ba（票 19 hover-card 修复）后重跑**：`reading-position`、`integrated-detail`、`timeline-navigation` 三个文件 43/43 通过（起步 load 6.6）。
