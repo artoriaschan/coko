@@ -10,7 +10,8 @@ it('terminal command input, continuous output, error, raw copy and real Backgrou
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const workspace = join(root, 'workspace')
   await mkdir(workspace)
-  const script = String.raw`const fs=require('fs'); let emitted=false; const watcher=fs.watch('.',()=>{if(!emitted&&fs.existsSync('emit')){emitted=true; process.stdout.write('\u001b[31mfirst output\u001b[0m\n')} if(fs.existsSync('release')){watcher.close(); console.log('second output'); process.exit(7)}}); fs.writeFileSync('ready','1')`
+  // 命令轮询闸门文件：macOS 上 fs.watch 返回时 FSEvents 流还没开始，之后写 ready 也不能保证监听已生效，负载下 emit 会丢失。
+  const script = String.raw`const fs=require('fs'); let emitted=false; const timer=setInterval(()=>{if(!emitted&&fs.existsSync('emit')){emitted=true; process.stdout.write('\u001b[31mfirst output\u001b[0m\n')} if(fs.existsSync('release')){clearInterval(timer); console.log('second output'); process.exit(7)}},20); fs.writeFileSync('ready','1')`
   const command = `node -e '${script.replaceAll("'", "'\\''")}'`
   const background = `node -e "console.log('background-real')"`
   const faux = join(root, 'faux.json')
