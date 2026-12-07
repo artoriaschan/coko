@@ -584,7 +584,7 @@ it('actual App: a scroll into view during an active completion fold is kept rath
   await new Promise(requestAnimationFrame)
   await new Promise(requestAnimationFrame)
   expect(Math.abs(target.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1)
-  // 折叠结束后的落点不在本例断言：折叠中被裁剪的过程行仍被当作可见锚点，同位置的滚轮手势也落不准（票 16 Comments 第 10 项）。
+  // 折叠结束后的落点不在本例断言：折叠中被裁剪的过程行仍被当作可见锚点，同位置的滚轮手势也落不准。
   for (const motion of motions) motion.finish()
   await expect.poll(() => seat.hidden).toBe(true)
 })
