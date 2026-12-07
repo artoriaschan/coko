@@ -116,7 +116,10 @@ export function useReadingScroll(
           const top = target
             ? Math.min(Math.max(anchor.top, -inset), element.clientHeight - Math.min(target.getBoundingClientRect().height, element.clientHeight) - inset)
             : anchor.top
-          element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - top
+          const wanted = element.scrollTop + row.getBoundingClientRect().top - element.getBoundingClientRect().top - top
+          element.scrollTop = wanted
+          // 剩余范围不足时落在实际可用范围内；以落点重新取锚，范围恢复后不再跳回夹取前的位置。
+          if (Math.abs(element.scrollTop - wanted) > 0.5) anchors = []
         }
       }
       publish(true)
@@ -161,7 +164,11 @@ export function useReadingScroll(
             ? ['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey)
             : event.type === 'touchmove' && touchY !== undefined && previousTouchY !== undefined && touchY > previousTouchY
       if (upward) following = false
-      pendingGesture = true
+      // 被动监听可能晚于合成器滚动：位移已生效时，随后的 scroll 事件看不到变化、无法结算手势。
+      // 此处按实际位置直接结算，避免悬置的手势把之后的布局夹取（如完成折叠）当成读者回到底部而恢复跟随。
+      const applied = Math.abs(element.scrollTop - writtenTop) > 0.5
+      if (applied) following = Math.max(0, element.scrollHeight - element.clientHeight) - element.scrollTop <= tolerance
+      pendingGesture = !applied
       // A gesture cancels a pending old reading position before the browser applies its movement.
       capture()
       publish()
