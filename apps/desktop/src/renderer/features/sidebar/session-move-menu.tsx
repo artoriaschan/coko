@@ -27,7 +27,6 @@ export function SessionMoveMenu({ session, close }: { session: Session; close: (
   const [search, setSearch] = React.useState('')
   const composing = React.useRef(false)
   const trigger = React.useRef<HTMLDivElement>(null)
-  const dismissedUnderPointer = React.useRef(false)
   const names = new Map<string, number>()
   for (const project of projects) names.set(project.name, (names.get(project.name) ?? 0) + 1)
   const matches = projects.filter((project) => project.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
@@ -38,7 +37,6 @@ export function SessionMoveMenu({ session, close }: { session: Session; close: (
     <DropdownMenuSub
       open={open}
       onOpenChange={(next) => {
-        if (next && dismissedUnderPointer.current) return
         setOpen(next)
         if (next) {
           setSearch('')
@@ -46,18 +44,7 @@ export function SessionMoveMenu({ session, close }: { session: Session; close: (
         }
       }}
     >
-      <DropdownMenuSubTrigger
-        ref={trigger}
-        onPointerLeave={() => {
-          dismissedUnderPointer.current = false
-        }}
-        onPointerDown={() => {
-          dismissedUnderPointer.current = false
-        }}
-        onKeyDown={() => {
-          dismissedUnderPointer.current = false
-        }}
-      >
+      <DropdownMenuSubTrigger ref={trigger}>
         <SessionMenuIcon>
           <IconFolderDown aria-hidden className="size-3.5" stroke={1.1} />
         </SessionMenuIcon>
@@ -76,7 +63,6 @@ export function SessionMoveMenu({ session, close }: { session: Session; close: (
             return
           }
           event.preventDefault()
-          dismissedUnderPointer.current = true
           setOpen(false)
           requestAnimationFrame(() => trigger.current?.focus())
         }}

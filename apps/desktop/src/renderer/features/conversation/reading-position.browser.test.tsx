@@ -555,6 +555,40 @@ it('actual App: an upward reading gesture during an active completion fold inter
   expect(distance(scroller)).toBeGreaterThan(100)
 })
 
+it('actual App: a scroll into view during an active completion fold is kept rather than pulled back to the old anchor', async () => {
+  await page.viewport(1000, 800)
+  const fixture = await open([
+    entry(1, 'run_start', { trigger: 'submit' }),
+    ...Array.from({ length: 24 }, (_, i) => call(2 + i, `into-view-${i}`, 'custom', {})),
+    ...longReplies().map((record) => ({ ...record, seq: record.seq + 30 })),
+  ])
+  const scroller = outer()
+  await expect.poll(() => distance(scroller)).toBeLessThanOrEqual(1)
+  const seat = scroller.querySelector<HTMLElement>('[data-slot="process-seat"]')!
+  fixture.sendServer({ type: 'entry', sessionId: 's-1', entry: entry(60, 'run_end', { status: 'completed' }) })
+  await expect.poll(() => seat.getAnimations().length).toBeGreaterThan(0)
+  // 整轮与其中的组同时折叠：全部停在 80ms，几何在滚动前后保持不变。
+  const motions = scroller.getAnimations({ subtree: true })
+  for (const motion of motions) {
+    motion.pause()
+    motion.currentTime = 80
+  }
+  await new Promise(requestAnimationFrame)
+  // 浏览器自己的滚动（Playwright 点击前的 scrollIntoView、键盘焦点、滚动条拖动）不经 wheel/键盘意图，同样是读者要去的位置。
+  const target = scroller.querySelectorAll<HTMLElement>('.conversation-assistant-message')[4]!
+  expect(target.getBoundingClientRect().top).toBeLessThan(scroller.getBoundingClientRect().top)
+  // 与 Playwright 的 scrollIntoViewIfNeeded 一样在独立任务里滚动：下一帧先派发 scroll 事件，再布局与 ResizeObserver。
+  await new Promise((resolve) => setTimeout(resolve))
+  target.scrollIntoView({ block: 'start' })
+  const top = target.getBoundingClientRect().top
+  await new Promise(requestAnimationFrame)
+  await new Promise(requestAnimationFrame)
+  expect(Math.abs(target.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1)
+  // 折叠结束后的落点不在本例断言：折叠中被裁剪的过程行仍被当作可见锚点，同位置的滚轮手势也落不准。
+  for (const motion of motions) motion.finish()
+  await expect.poll(() => seat.hidden).toBe(true)
+})
+
 it('actual App: restoring the cap keeps a focused tail tool inside the visible group and outer viewport', async () => {
   await page.viewport(1000, 800)
   const fixture = await open([
@@ -658,4 +692,73 @@ it('actual App: the focused sticky thinking control remains in the outer viewpor
   motion.finish()
   await expect.poll(() => getComputedStyle(group).overflowY).toBe('auto')
   expect(toggle.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(outer().getBoundingClientRect().top)
+})
+
+const finish = (fixture: Awaited<ReturnType<typeof open>>) => {
+  fixture.sendServer({
+    type: 'entry',
+    sessionId: 's-1',
+    entry: entry(27, 'message', { role: 'assistant', content: [{ type: 'text', text: 'Final answer.' }], stopReason: 'stop', timestamp: 0 }),
+  })
+  fixture.sendServer({ type: 'entry', sessionId: 's-1', entry: entry(28, 'run_end', { status: 'completed' }) })
+}
+const nextStep = () => [
+  entry(1, 'run_start', { trigger: 'submit' }),
+  entry(2, 'message', {
+    role: 'assistant',
+    content: [
+      { type: 'text', text: Array.from({ length: 60 }, (_, i) => `Reading marker ${i}. ${'Original answer paragraph. '.repeat(4)}`).join('\n\n') },
+      ...Array.from({ length: 24 }, (_, i) => ({ type: 'toolCall', id: `next-${i}`, name: 'read', arguments: { path: 'reading.txt' } })),
+    ],
+    stopReason: 'toolUse',
+    timestamp: 0,
+  }),
+  ...Array.from({ length: 24 }, (_, i) => result(3 + i, `next-${i}`, 'Recorded file contents\n'.repeat(60))),
+]
+// Electron 的被动 wheel 监听晚于合成器滚动：监听器看到的已是手势后的位置，随后的 scroll 事件不再带来位移。
+async function compositorWheel(scroller: HTMLElement, deltaY: number) {
+  scroller.scrollTop += deltaY
+  scroller.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true }))
+  await new Promise(requestAnimationFrame)
+  await new Promise(requestAnimationFrame)
+}
+
+it('actual App: a compositor-applied reading gesture while the model prepares the next step is not turned back into following by the completion fold', async () => {
+  await page.viewport(1000, 800)
+  const fixture = await open(nextStep())
+  const scroller = outer()
+  await expect.poll(() => distance(scroller)).toBeLessThanOrEqual(1)
+  await compositorWheel(scroller, -500)
+  expect(distance(scroller)).toBeGreaterThan(400)
+  finish(fixture)
+  const seat = scroller.querySelector<HTMLElement>('[data-slot="process-seat"]')!
+  await expect.poll(() => seat.hidden).toBe(true)
+  // 收起的过程高于剩余的自然滚动范围：按契约落在实际可用范围内（物理底部），这是布局夹取而不是读者回到底部。
+  expect(distance(scroller)).toBeLessThanOrEqual(1)
+  const marker = scroller.querySelector<HTMLElement>('.conversation-assistant-message')!
+  const top = marker.getBoundingClientRect().top
+  fixture.sendServer({ type: 'entry', sessionId: 's-1', entry: { ...entry(29, 'run_start', { trigger: 'continue' }), runId: 'next' } })
+  fixture.sendServer({ type: 'progress', sessionId: 's-1', runId: 'next', event: { type: 'run_start' } })
+  fixture.sendServer({ type: 'entry', sessionId: 's-1', entry: { ...reply(30, 'Next Run output\n\n' + 'Continued answer. '.repeat(100)), runId: 'next' } })
+  await expect.element(page.getByText(/Next Run output/)).toBeInTheDocument()
+  expect(Math.abs(marker.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1)
+  await page.getByRole('button', { name: 'Return to bottom', exact: true }).click()
+  await expect.poll(() => distance(outer())).toBeLessThanOrEqual(1)
+})
+
+it('actual App: a compositor-applied reading gesture while the model prepares the next step holds the answer through completion when the fold fits the remaining range', async () => {
+  await page.viewport(1000, 800)
+  const fixture = await open(nextStep())
+  const scroller = outer()
+  await expect.poll(() => distance(scroller)).toBeLessThanOrEqual(1)
+  await compositorWheel(scroller, -1500)
+  const marker = scroller.querySelector<HTMLElement>('.conversation-assistant-message')!
+  const top = marker.getBoundingClientRect().top
+  finish(fixture)
+  const seat = scroller.querySelector<HTMLElement>('[data-slot="process-seat"]')!
+  await expect.poll(() => seat.hidden).toBe(true)
+  expect(Math.abs(marker.getBoundingClientRect().top - top)).toBeLessThanOrEqual(1)
+  expect(distance(scroller)).toBeGreaterThan(100)
+  await page.getByRole('button', { name: 'Return to bottom', exact: true }).click()
+  await expect.poll(() => distance(outer())).toBeLessThanOrEqual(1)
 })

@@ -12,7 +12,8 @@ it('diagnostic progress captures a real faux Run before streaming and settles as
   await mkdir(workspace)
   const requestLog = join(root, 'requests.jsonl')
   const script = join(root, 'faux.json')
-  const command = `node -e ${JSON.stringify("const fs=require('fs'); const check=()=>{if(fs.existsSync('release')){watcher.close(); console.log('finished output'); process.exit(0)}}; const watcher=fs.watch('.',check); console.log('live tool output'); check()")}`
+  // 轮询闸门文件，不用 fs.watch：macOS 上它返回时监听还没生效，期间写入的 release 会丢失（见 terminal-details）。
+  const command = `node -e ${JSON.stringify("const fs=require('fs'); console.log('live tool output'); const timer=setInterval(()=>{if(fs.existsSync('release')){clearInterval(timer); console.log('finished output'); process.exit(0)}},20)")}`
   await writeFile(
     script,
     JSON.stringify({
