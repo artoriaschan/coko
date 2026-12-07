@@ -1,0 +1,19 @@
+.scratch/test-audit/issues/19-full-run-zero-failures.md
+  s_987ac589f43ee2::t_daa75206760b07 21,65-67,74-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "f1d75b83873284cde2198ca51a2b64573e4de0d5",
+  "prompts": {},
+  "sessions": {
+    "s_987ac589f43ee2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0881e1dd-37d4-4dfc-978e-d0b654a1681c",
+        "model": "unknown"
+      },
+      "human_author": "artoriaschan <dalecracker@gmail.com>"
+    }
+  }
+}
