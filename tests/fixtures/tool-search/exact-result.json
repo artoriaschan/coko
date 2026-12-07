@@ -4,7 +4,7 @@
   "matches": [
     {
       "name": "mcp__demo__echo",
-      "server": "demo",
+      "group": "demo",
       "description": "Echo the text back",
       "alreadyAvailable": false,
       "parameters": {

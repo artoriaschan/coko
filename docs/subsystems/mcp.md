@@ -74,21 +74,23 @@ stdio Server 收到可信的绝对路径环境变量 `COKO_MCP_DATA_DIR`；该�
 
 ## 工具搜索与按需加载
 
-全局能力配置 `mcp.toolSearch` 控制 MCP 工具的按需加载，默认 true；未保存过该键的用户与 Headless Run 同样默认开启。开关关闭时直接提供全部已连接且未停用的 MCP 工具。打开时，仅根 Session 启用：每个 Run 开始时冻结当时可用的工具目录，首次请求保留内置工具与 Host Tool；存在按需工具时再提供 `tool_search`，不提供目录内 MCP 工具的 schema。设置 `alwaysLoad: true` 的全局、项目或插件 Server 的工具始终直接提供，不进入按需目录；确切名称选择它们时返回 `alreadyAvailable`。更改此字段不改变项目 Server 的批准摘要，无需重新批准。开关关闭时该字段不影响工具提供方式。MCP 资源工具仍为常驻 Host Tool。子代理与 Teammate 直接取得其允许范围内的全部工具，没有目录或 `tool_search`。
+全局能力配置 `mcp.toolSearch` 控制按需工具的加载方式，默认 true；未保存过该键的用户与 Headless Run 同样默认开启。按需工具包括 MCP 工具和声明为按需的 Host Tool。开关关闭时直接提供全部已连接且未停用的 MCP 工具与全部 Host Tool。打开时，仅根 Session 启用：每个 Run 开始时冻结当时可用的工具目录，首次请求保留内置工具与未声明按需的 Host Tool；存在按需工具时再提供 `tool_search`，不提供目录内工具的 schema。设置 `alwaysLoad: true` 的全局、项目或插件 Server 的工具始终直接提供，不进入按需目录；确切名称选择它们时返回 `alreadyAvailable`。更改此字段不改变项目 Server 的批准摘要，无需重新批准。开关关闭时该字段不影响工具提供方式。MCP 资源工具仍为常驻 Host Tool。子代理与 Teammate 直接取得其允许范围内的全部工具，没有目录或 `tool_search`。
 
-设置 → MCP 顶部的「工具搜索」分组提供「按需加载 MCP 工具」开关；保存时只改全局 `mcp.toolSearch`，其他配置保留。项目文件只能设为 false；设为 true 会被忽略并产生 `project-cannot-grant` 诊断。改动从下一次 Run（包括 retry、continue）生效，进行中的 Run 即使等待审批也沿用开始时的值。开关关闭时没有 `tool_search` 和目录，直接调用不会写加载记录；重新打开后，这些调用过的工具仍为按需工具。之前已经搜索加载的工具则继续保留。
+宿主贡献工具（上下文贡献的 `tools()` 返回的 `ContributedTool`）时以 `onDemandGroup` 声明按需及其目录分组名；未声明的 Host Tool 与内置工具照旧直接提供。MCP 贡献对未设为始终加载的 Server 以 Server 名作为该分组。声明为按需的 Host Tool 与 MCP 工具走同一套目录、`tool_search`、加载记录、乐观加载与原生增量传输，权限、审批与 Hook 照常；子代理与 Teammate 直接取得它们。约定：今后新增的工具默认声明为按需，已有的 Host Tool 与内置工具不改。
 
-目录通过 `on_demand_tools` State Update 按 Server 分组公告，不含 schema；首次发送完整目录，之后只发送 `Added` / `Removed`，名单不变不重发。对话回退或压缩后的下一次送达重发完整目录。说明至多 60 字，超预算时依次缩短说明（截断下限 24 字）、只列名称、只列 Server 与工具数，预算与派生规则见[上下文管理](context.md#state-update)。读取或渲染失败只记 warn，Run 继续。进行中的 Run 使用同一快照，工具列表变化及手动重连成功都到下一个 Run 生效。
+设置 → MCP 顶部的「工具搜索」分组提供「按需加载工具」开关（英文 “Load tools on demand”，说明文字同时覆盖 MCP 工具与其他按需工具）；保存时只改全局 `mcp.toolSearch`，其他配置保留。项目文件只能设为 false；设为 true 会被忽略并产生 `project-cannot-grant` 诊断。改动从下一次 Run（包括 retry、continue）生效，进行中的 Run 即使等待审批也沿用开始时的值。开关关闭时没有 `tool_search` 和目录，直接调用不会写加载记录；重新打开后，这些调用过的工具仍为按需工具。之前已经搜索加载的工具则继续保留。
 
-`tool_search { query, limit? }` 一次完成搜索与加载。普通关键词默认返回 5 项、最多 20 项；`select:名称[,名称]` 按确切名称加载多个工具，不受 limit 限制；`+词` 要求候选包含该词。检索文本只取工具名（`_ . - :` 换成空格）、说明与第一层参数名，不递归索引 schema、不翻译。英文与数字按词、中日韩文字按相邻二字切分（单字保留），在必需词过滤后的候选上计算 BM25（k1=1.5、b=0.75）；同分按 Server、名称排序，没有正分时才按完整查询串做工具名子串匹配。
+目录通过 `on_demand_tools` State Update 分组公告，不含 schema：MCP 工具按 Server 分组，Host Tool 按其声明的分组名，各组按名称排序并列；首次发送完整目录，之后只发送 `Added` / `Removed`，名单不变不重发。对话回退或压缩后的下一次送达重发完整目录。说明至多 60 字，超预算时依次缩短说明（截断下限 24 字）、只列名称、只列分组与工具数，宿主分组同样适用，预算与派生规则见[上下文管理](context.md#state-update)。读取或渲染失败只记 warn，Run 继续。进行中的 Run 使用同一快照，工具列表变化及手动重连成功都到下一个 Run 生效。
 
-结果包含名称、Server、说明与参数 schema，并指示下一轮按真实名称直接调用。schema 的累计预算为 8000 字符，超出的项目注明 `parametersOmitted`，仍然加载，其完整定义在下一次请求的工具列表中。常驻名称列为已可用，范围外名称列为未知；零命中列出可用 Server 与工具数，提示用 Server 名加具体动作或对象重搜。调用卡沿用通用工具卡。
+`tool_search { query, limit? }` 一次完成搜索与加载。普通关键词默认返回 5 项、最多 20 项；`select:名称[,名称]` 按确切名称加载多个工具，不受 limit 限制；`+词` 要求候选包含该词。检索文本只取工具名（`_ . - :` 换成空格）、说明与第一层参数名，不递归索引 schema、不翻译。英文与数字按词、中日韩文字按相邻二字切分（单字保留），在必需词过滤后的候选上计算 BM25（k1=1.5、b=0.75）；同分按分组、名称排序，没有正分时才按完整查询串做工具名子串匹配。
+
+结果包含名称、分组（`group`）、说明与参数 schema，并指示下一轮按真实名称直接调用。schema 的累计预算为 8000 字符，超出的项目注明 `parametersOmitted`，仍然加载，其完整定义在下一次请求的工具列表中。常驻名称列为已可用，范围外名称列为未知；零命中列出可用分组与工具数（`availableGroups`），提示用分组名加具体动作或对象重搜。调用卡沿用通用工具卡。
 
 搜索的权限类为 context-read，可在 Plan Mode 下使用；deny 规则与 PreToolUse Hook 可以阻止搜索。目录只含当前 Run 可用的工具，`disabledTools` 与未批准项目 Server 的工具不进入搜索，确切选择也报未知。加载不授予业务执行权限：目标工具即使已经加载，其调用仍经过原有规则、审批与 Hook；deny 规则拒绝时 MCP Server 不收到业务调用。
 
 模型直接调用目录中尚未加载的工具时，该次调用不执行业务处理，错误结果改为「工具已加载，请直接重试。」，并以 `optimistic` 来源保存加载记录；下一次请求起带上定义，再次调用仍经过权限与 Hook。名称不在当前目录中的调用保留原来的未找到错误；已提供工具的权限拒绝或业务错误不会触发乐观加载。
 
-宿主只根据可信的搜索执行通道或当前目录中的未加载调用生成 `tool_load { names, source, toolCallId }`，在对应 toolResult 成功提交后单独提交；工具结果文字与 details 不产生加载事实。提交失败以 `commit_failed` 停止 Run，下一次请求不会使用未提交的加载。若结果已保存而加载记录尚未保存，重建后仍未加载，后续直接调用可再次乐观加载，不会自动重跑业务工具。实际提供的工具与用量统计共用一份清单：常驻工具、有效条目中已加载且当前仍可用的 MCP 工具，以及目录非空时的 `tool_search`。运行时 registry 保留全部可用工具供子会话取交集。运行中的用量沿用相同快照，空闲后再读取下次 Run 的配置；原生传输仍保留在请求中的旧 schema 按[传输估算规则](context.md#估算)计入用量与自动压缩，不能仅按当前执行集合忽略它们。
+宿主只根据可信的搜索执行通道或当前目录中的未加载调用生成 `tool_load { names, source, toolCallId }`，在对应 toolResult 成功提交后单独提交；工具结果文字与 details 不产生加载事实。提交失败以 `commit_failed` 停止 Run，下一次请求不会使用未提交的加载。若结果已保存而加载记录尚未保存，重建后仍未加载，后续直接调用可再次乐观加载，不会自动重跑业务工具。实际提供的工具与用量统计共用一份清单：常驻工具、有效条目中已加载且当前仍可用的按需工具，以及目录非空时的 `tool_search`。运行时 registry 保留全部可用工具供子会话取交集。运行中的用量沿用相同快照，空闲后再读取下次 Run 的配置；原生传输仍保留在请求中的旧 schema 按[传输估算规则](context.md#估算)计入用量与自动压缩，不能仅按当前执行集合忽略它们。
 
 已加载集合从只应用对话回退的有效 `tool_load` 条目派生，不按压缩切点过滤。因此重启后的 continue、失败请求的 retry，以及手动、自动和溢出压缩都保留已加载工具；恢复只回放上下文，不重新执行已提交的业务调用。Server 断连或工具停用时，已加载名称仍保留，但该 Run 不提供不可用的定义；重连或重新启用后，下一个 Run 自动恢复，不必重新搜索。工具说明和参数 schema 始终取该 Run 开始时的当前定义。相关生命周期通过[真实 Sidecar 的加载与恢复测试](../../tests/integration/sidecar-tool-search-lifecycle.test.ts)核对模型请求、持久条目和 MCP 调用日志。
 
@@ -173,6 +175,8 @@ OAuth（auth-required 之后由用户在请求头中填写凭据；没有授权�
 ## 验证
 
 - `packages/agent/src/tools/tool-search/tool-search.test.ts` 与 `tests/integration/sidecar-tool-search-keywords.test.ts`：关键词、CJK、必需词过滤后的 BM25、同分排序、子串兜底、limit 与 schema 预算；真实 Sidecar 验证确切选择、常驻与未知名称、独立维护的关键词输出快照、Plan Mode、停用与未批准工具不可见、deny 和 PreToolUse Hook，以及已加载业务工具被拒绝时 MCP fixture 未收到调用。
+
+- `tests/integration/sidecar-tool-search-host-tools.test.ts`：真实 Sidecar 以 `COKO_TEST_ON_DEMAND_TOOL=1` 注册声明为按需的测试宿主工具 `test_host_lookup`（分组 Test host tools），验证第一次请求不带它、目录中该分组与 MCP Server 分组并列、关键词与确切名称加载后下一次请求带定义并经审批与 PreToolUse Hook 执行、重启与压缩后保留、乐观加载、开关关闭时直接提供且无目录、子代理与 Teammate 直接取得；[原生工具测试](../../tests/integration/sidecar-incremental-tools.test.ts)验证目录只有宿主按需工具时同样使用原生增量写法。
 
 - `tests/integration/sidecar-mcp-data-directory.test.ts`：真实 Sidecar 启动 stdio fixture，验证可信环境变量、默认数据 cwd、显式相对与绝对 cwd、HTTP 无 cwd；磁盘状态跨 Session 删除、移除配置、重启和同名 Server 重建保留；非法路径形状的 Server 名在 HTTP 配置边界拒绝。
 

@@ -47,6 +47,31 @@ export function createTestSeamContribution(): ContextContribution {
   }
 }
 
+/** test_host_lookup 所在的按需分组名。 */
+export const TEST_ON_DEMAND_GROUP = 'Test host tools'
+
+/**
+ * test_host_lookup：声明为按需（onDemandGroup）的宿主工具，权限类 external（default 模式需审批），返回 record:<key>。
+ * 只在 COKO_TEST_ON_DEMAND_TOOL=1 时注册，集成测试据此验证宿主按需工具的目录、加载与执行。
+ */
+export function createTestOnDemandContribution(): ContextContribution {
+  const tool: CokoTool = {
+    name: 'test_host_lookup',
+    label: 'test_host_lookup',
+    description: 'Test tool: looks up a fixture record by key. Registered only in tests.',
+    parameters: Type.Object({ key: Type.String() }),
+    effect: 'read',
+    async execute(_toolCallId, params) {
+      return { content: [{ type: 'text', text: `record:${(params as { key: string }).key}` }], details: undefined }
+    },
+  }
+  return {
+    name: 'test-on-demand',
+    ruleTools: [{ name: tool.name, permissionClass: 'external' }],
+    tools: async () => [{ tool, permissionClass: 'external', onDemandGroup: TEST_ON_DEMAND_GROUP }],
+  }
+}
+
 /** secret_probe：在子进程中读取声明的密钥并回报其散列，证明注入只作用于该次调用的子进程（子进程环境只有 PATH 与该密钥）。 */
 export function createSecretProbeTool(): CokoTool {
   return {
