@@ -1,3 +1,4 @@
+import { IconChevronRight } from '@tabler/icons-react'
 import { formatPermissionRule, type ApprovalRequestPayload, type SessionEntry, type SessionEntryOf } from '@coko/protocol'
 import { ApprovalCard, DiffBlock, ToolOutput } from '@coko/ui'
 import * as React from 'react'
@@ -70,10 +71,40 @@ export function useChildApproval(parentSessionId: string | null): ChildApproval 
     return earliest
   })
   const childEntries = useChat((s) => (entry ? (s.conversations[entry.sessionId]?.entries ?? EMPTY) : EMPTY))
-  const call = React.useMemo(() => (entry ? findCall(childEntries, entry.payload.toolCallId) : undefined), [childEntries, entry])
+  const call = React.useMemo(() => (entry ? findCall(childEntries, approvalCallId(entry.payload)) : undefined), [childEntries, entry])
   if (!entry) return undefined
   const agent = running.find((a) => a.agentId === entry.sessionId)
   return { entry, sessionId: entry.sessionId, agentType: agent?.agentType ?? '', description: agent?.description ?? '', call }
+}
+
+/** 请求对应的模型工具调用：嵌套调用（内置浏览器的函数）的请求对应它的外层调用。 */
+export const approvalCallId = (request: ApprovalRequestPayload) => request.nested?.parentToolCallId ?? request.toolCallId
+
+/** 内置浏览器的站点审批（嵌套的 browser_function）：subject 是站点，nested.label 是触发的函数，脚本全文是外层 browser 调用的 code。 */
+const isBrowserSite = (request: ApprovalRequestPayload) => request.kind === 'tool' && request.toolName === 'browser_function' && request.nested !== undefined
+
+function BrowserSiteDetail({ request, call }: { request: ApprovalRequestPayload; call: ToolCallBlock | undefined }) {
+  const { t } = useI18n()
+  const code = str((call?.arguments as Record<string, unknown> | undefined)?.code)
+  return (
+    <>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-ui-body">
+        <dt className="text-muted-foreground">{t('approval.browserFunction')}</dt>
+        <dd data-browser-function className="font-mono break-all">
+          {request.nested?.label}
+        </dd>
+      </dl>
+      {code !== undefined && (
+        <details className="group/script min-w-0">
+          <summary className="flex w-fit cursor-pointer items-center gap-1 rounded-md text-ui-body text-muted-foreground select-none focus-ring [&::-webkit-details-marker]:hidden">
+            <IconChevronRight aria-hidden className="size-3.5 shrink-0 transition-transform group-open/script:rotate-90 motion-reduce:transition-none" />
+            {t('approval.browserScript')}
+          </summary>
+          <ToolOutput className="mt-1 max-h-40 rounded-lg bg-code-block">{code}</ToolOutput>
+        </details>
+      )}
+    </>
+  )
 }
 
 export interface ApprovalPanelProps {
@@ -161,6 +192,7 @@ function ReviewDetail({ review }: { review: NonNullable<ApprovalRequestPayload['
 /** 审批请求的明细：命令、路径、写入内容或 edit 的 diff 摘要；未知工具原样显示参数。 */
 function Detail({ request, call }: { request: ApprovalRequestPayload; call: ToolCallBlock | undefined }) {
   if (request.kind === 'escalation') return <EscalationDetail request={request} />
+  if (isBrowserSite(request)) return <BrowserSiteDetail request={request} call={call} />
   const args = call?.arguments && typeof call.arguments === 'object' ? (call.arguments as Record<string, unknown>) : {}
   const subject = request.subject !== '' && (
     <p data-user-content className="font-mono text-ui-body break-all">
@@ -260,8 +292,20 @@ function ToolApproval({ request, call, onAllow, onAllowAlways, onReject, autoFoc
       {...(autoFocus ? { autoFocus } : {})}
       {...(allowAlways ? { allowAlways } : {})}
       requestKey={request.requestId}
-      {...(source ? { description: t('agents.approvalSource', { type: source.agentType, description: source.description }) } : {})}
-      title={request.kind === 'escalation' ? t('approval.titleEscalation') : key ? t(key) : t('approval.titleTool', { name: request.toolName })}
+      {...(source
+        ? { description: t('agents.approvalSource', { type: source.agentType, description: source.description }) }
+        : isBrowserSite(request)
+          ? { description: t('approval.browserDescription') }
+          : {})}
+      title={
+        request.kind === 'escalation'
+          ? t('approval.titleEscalation')
+          : isBrowserSite(request)
+            ? t('approval.titleBrowser', { site: request.subject })
+            : key
+              ? t(key)
+              : t('approval.titleTool', { name: request.toolName })
+      }
       labels={{
         status: t('approval.status'),
         detailLabel: t('approval.detail'),

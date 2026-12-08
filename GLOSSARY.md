@@ -243,6 +243,10 @@ _Avoid_: tab（泛指右栏 tab 时）、page（指脚本里的 `page` 指针时
 网页网址的完整主机名（不含端口），是对网页判定权限的对象；非 http(s) 的网页没有站点；中文称“站点”。
 _Avoid_: domain、origin
 
+**Site Permission**：
+允许 Agent 在某个站点上读取和操作网页的许可：Agent 第一次在未被允许的站点上执行浏览器函数时询问用户，以权限类 `browser` 与规则 `Browser(<主机名>)` 表达；中文称“站点许可”。
+_Avoid_: domain permission、page approval
+
 ## 上下文与指令
 
 **Instruction File**：

@@ -5,7 +5,7 @@ import { readDenial } from '../policy/decide.ts'
 import { createPermissionGate, OPERATION_ABORTED_TEXT, ToolCallBlockedError } from '../policy/gate.ts'
 import { realLocation } from '../policy/paths.ts'
 import { sandboxModeFor, sandboxPolicyFor, widerSandbox } from '../policy/sandbox.ts'
-import type { SandboxMode } from '../session-entries/index.ts'
+import type { ApprovalNested, SandboxMode } from '../session-entries/index.ts'
 import type { ToolRegistry } from '../tools/registry.ts'
 import type { SchedulingOptions } from '../tools/scheduler.ts'
 import type { CokoTool } from '../tools/types.ts'
@@ -50,6 +50,8 @@ export function createPermissionWiring(options: {
   abortAgent: () => void
   /** Reviewer 开始审查一次调用（发出 review_start 进度）。 */
   reviewStarted?: (toolCallId: string, toolName: string) => void
+  /** 嵌套调用的外层调用与操作（审批请求的 nested、父调用作用域的单次允许）。 */
+  nested?: (toolCallId: string) => ApprovalNested | undefined
 }): PermissionWiring {
   const { permissions, registry, current } = options
   /** 已批准的单次提权，按 toolCallId；执行时取用并删除，Run 结束时清空。 */
@@ -90,6 +92,7 @@ export function createPermissionWiring(options: {
         ...(permissions.unattended ? { unattended: permissions.unattended } : {}),
         ...(permissions.reviewer ? { reviewer: permissions.reviewer } : {}),
         ...(options.reviewStarted ? { reviewStarted: options.reviewStarted } : {}),
+        ...(options.nested ? { nested: options.nested } : {}),
         runId: () => current()?.runId,
       })
     : undefined

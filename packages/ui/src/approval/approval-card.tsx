@@ -102,7 +102,8 @@ function ApprovalFlow({ title, description, labels, onAllow, onReject, allowAlwa
     // 经 portal 渲染的菜单的按键沿 React 树冒泡到这里：只处理卡片自身 DOM 内的按键。
     if (!root.current?.contains(target)) return
     if (target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return
-    if (event.key === 'Enter' && target.closest('button, a[href], [role="button"]')) return
+    // 明细里可展开的 <summary> 同样保留 Enter（展开或收起），不是允许。
+    if (event.key === 'Enter' && target.closest('button, a[href], [role="button"], summary')) return
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
     // 已被卡片处理：不再触发外层快捷键（例如 Escape 停止 Run）。
     event.preventDefault()
