@@ -12,7 +12,7 @@ import {
   IconWorld,
   type TablerIcon,
 } from '@tabler/icons-react'
-import type { RightPanelTabId } from './layout-store.ts'
+import type { RightPanelTabId, RightPanelTabKey } from './layout-store.ts'
 export type { RightPanelTabId } from './layout-store.ts'
 import { AgentsTab } from './agents-tab.tsx'
 import { BrowserTab } from './browser-tab.tsx'
@@ -25,6 +25,8 @@ import { SessionDiagnostics } from '../session-diagnostics/session-diagnostics.t
 export interface RightPanelTabProps {
   /** 当前会话；没有会话（草稿或未选择）时为 null。 */
   sessionId: string | null
+  /** 本页的 tab 标识；只有保持挂载的页面才会收到。 */
+  tabKey?: RightPanelTabKey
 }
 
 export interface RightPanelTabDefinition {
@@ -36,6 +38,8 @@ export interface RightPanelTabDefinition {
   available: boolean
   /** 开始页入口卡片上的一行说明；有它的页面才在开始页列出，其余页面只从标题栏状态入口等处打开。 */
   startDescription?: MessageKey
+  /** 该种类的每个 tab 在本 Session 的右栏里一直挂载，切换、全屏、展开收起都不卸载；关闭 tab 才卸载。 */
+  keepMounted?: boolean
 }
 
 export const RIGHT_PANEL_TABS: readonly RightPanelTabDefinition[] = [
@@ -45,7 +49,7 @@ export const RIGHT_PANEL_TABS: readonly RightPanelTabDefinition[] = [
   { id: 'agents', icon: IconRobot, label: 'agents.tab', Component: AgentsTab, available: true },
   { id: 'schedules', icon: IconCalendarClock, label: 'schedules.tab', Component: SchedulesTab, available: true },
   { id: 'team', icon: IconSitemap, label: 'teams.tab', Component: TeamTab, available: true },
-  { id: 'browser', icon: IconWorld, label: 'browser.tab', Component: BrowserTab, available: true, startDescription: 'browser.description' },
+  { id: 'browser', icon: IconWorld, label: 'browser.tab', Component: BrowserTab, available: true, startDescription: 'browser.description', keepMounted: true },
   {
     id: 'diagnostics',
     icon: IconBraces,

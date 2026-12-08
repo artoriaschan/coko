@@ -127,9 +127,9 @@ function update(sessionId: string, layout: RightPanelLayout) {
   }
 }
 
-/** 单实例种类打开或聚焦已有 tab；多实例种类每次新建一个实例。 */
-export function openPage(sessionId: string | null, kind: RightPanelPageKind) {
-  if (sessionId === null || !availablePages.includes(kind)) return false
+/** 单实例种类打开或聚焦已有 tab；多实例种类每次新建一个实例。返回选中的 tab 标识，种类不可用时为 null。 */
+export function openPage(sessionId: string | null, kind: RightPanelPageKind): RightPanelTabKey | null {
+  if (sessionId === null || !availablePages.includes(kind)) return null
   const key: RightPanelTabKey = multiInstancePages.includes(kind) ? `${kind}:${crypto.randomUUID()}` : kind
   const layout = getRightPanelLayout(sessionId)
   const attention = rightPanelLayoutStore.getState().attention
@@ -140,6 +140,15 @@ export function openPage(sessionId: string | null, kind: RightPanelPageKind) {
     tabs = start < 0 ? [...tabs, key] : tabs.map((tab, index) => (index === start ? key : tab))
   }
   update(sessionId, { ...layout, tabs, active: key, expanded: true })
+  return key
+}
+
+/** 在末尾追加一个多实例页面的新实例，不改变选中项与展开状态（页面请求的新窗口，BR-16）。实例由调用方给出。 */
+export function appendPage(sessionId: string, key: `${RightPanelPageKind}:${string}`) {
+  const [kind, instance] = [key.slice(0, key.indexOf(':')) as RightPanelPageKind, key.slice(key.indexOf(':') + 1)]
+  const layout = getRightPanelLayout(sessionId)
+  if (instance === '' || !availablePages.includes(kind) || !multiInstancePages.includes(kind) || layout.tabs.includes(key)) return false
+  update(sessionId, { ...layout, tabs: [...layout.tabs, key], active: layout.active ?? key })
   return true
 }
 
