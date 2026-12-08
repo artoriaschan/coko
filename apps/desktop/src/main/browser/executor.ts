@@ -1,15 +1,20 @@
 import { getLogger } from '@coko/logging'
 import { browserSite, type BrowserErrorCode, type SidecarBrowserCall } from '@coko/protocol'
 import { isBlockedUrl } from '../../shared/browser-address.ts'
+import type { DebugSession } from './debug-session.ts'
 import type { BrowserPages } from './pages.ts'
+import { PagePerception, PerceptionError } from './perception/ax.ts'
 
 // 主进程执行端：browser 工具的浏览器请求（Sidecar 已做权限判定）。每个 Session 一条串行队列；轮到请求时先复核目标网页的站点仍是 Sidecar 判定时
 // 看到的（expectedSite），不同则不执行、以 site-changed 回答；导航类函数先过地址规则；网页容器由 surface.ts
-// 经 host() 给出（未加载的网页先加载、等认领）。结果是交给脚本的 JSON 值或带错误码的失败，message 为给模型的英文说明。
+// 经 host() 给出（未加载的网页先加载、等认领）；bu.* 由 perception/ 在网页容器的调试会话上执行，每个调试会话一个页面感知实例（保留 id 记录）。结果是交给脚本的 JSON 值或带错误码的失败，message 为给模型的英文说明。
 const log = getLogger(['main', 'browser'])
 
 /** 网页加载等待的上限；到时网页继续加载，结果带 loading: true。 */
 const LOAD_WAIT_MS = 30_000
+/** bu.state 的长度上限：缺省与最大（设计的限额表）。 */
+const STATE_DEFAULT_MAX = 20_000
+const STATE_MAX = 50_000
 export const WINDOW_CLOSED_TEXT = 'The app window is closed, so the built-in browser is unavailable.'
 export const BLOCKED_ADDRESS_TEXT = "The built-in browser can't open this address."
 
@@ -19,6 +24,8 @@ export interface PageHost {
   readonly title: string
   /** 加载网址，至多等 timeoutMs：未完成时 loading，加载失败时 error 为 Chromium 的错误名。 */
   load(url: string, timeoutMs: number): Promise<{ loading?: true; error?: string }>
+  /** 容器的调试会话（认领时已附着）。 */
+  readonly debug: DebugSession
 }
 
 export class BrowserCallError extends Error {
@@ -72,6 +79,17 @@ export function createBrowserExecutor(options: {
   }
   const loadWait = (call: SidecarBrowserCall) => Math.min(LOAD_WAIT_MS, call.deadlineMs)
   const loaded = (url: string, result: { loading?: true; error?: string }) => ({ url, ...result })
+  const perceptions = new WeakMap<DebugSession, PagePerception>()
+  const perceive = async (call: SidecarBrowserCall, signal: AbortSignal) => {
+    const { debug } = sameSite(call, await options.host(call.sessionId, existing(call).id, signal))
+    let perception = perceptions.get(debug)
+    if (!perception) perceptions.set(debug, (perception = new PagePerception(debug)))
+    return perception
+  }
+  const elementId = (args: Record<string, unknown>) => {
+    if (!Number.isSafeInteger(args.id) || (args.id as number) < 1) throw new BrowserCallError('invalid-argument', 'id must be an element id from bu.state()')
+    return args.id as number
+  }
 
   const execute = async (call: SidecarBrowserCall, signal: AbortSignal): Promise<unknown> => {
     if (!options.windowOpen()) throw new BrowserCallError('window-closed', WINDOW_CLOSED_TEXT)
@@ -93,6 +111,24 @@ export function createBrowserExecutor(options: {
         const host = sameSite(call, await options.host(call.sessionId, existing(call).id, signal))
         return { title: host.title, url: host.url }
       }
+      case 'bu.state': {
+        const max = call.args.max ?? STATE_DEFAULT_MAX
+        if (!Number.isSafeInteger(max) || (max as number) < 1 || (max as number) > STATE_MAX)
+          throw new BrowserCallError('invalid-argument', `bu.state(max): max must be an integer from 1 to ${STATE_MAX}`)
+        return (await perceive(call, signal)).state(max as number)
+      }
+      case 'bu.click': {
+        const id = elementId(call.args)
+        return (await perceive(call, signal)).click(id)
+      }
+      case 'bu.type': {
+        const id = elementId(call.args)
+        const { text, enter } = call.args
+        if (typeof text !== 'string') throw new BrowserCallError('invalid-argument', 'bu.type(id, text): text must be a string')
+        if (enter !== undefined && typeof enter !== 'boolean')
+          throw new BrowserCallError('invalid-argument', 'bu.type(id, text, { enter }): enter must be a boolean')
+        return (await perceive(call, signal)).type(id, text, { enter: enter === true })
+      }
     }
   }
 
@@ -111,9 +147,11 @@ export function createBrowserExecutor(options: {
           const failure =
             error instanceof BrowserCallError
               ? error
-              : options.windowOpen()
-                ? new BrowserCallError('internal', (error as Error).message)
-                : new BrowserCallError('window-closed', WINDOW_CLOSED_TEXT)
+              : error instanceof PerceptionError
+                ? new BrowserCallError(error.code, error.message)
+                : options.windowOpen()
+                  ? new BrowserCallError('internal', (error as Error).message)
+                  : new BrowserCallError('window-closed', WINDOW_CLOSED_TEXT)
           log.warn('browser call failed', {
             sessionId: call.sessionId,
             callId: call.callId,

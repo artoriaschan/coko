@@ -1,0 +1,9 @@
+[skipped] click [21] button "Gone": Target detached
+[skipped] click [22] button "Off": Target disabled
+[skipped] click [23] button "Ghost": Target hidden
+[skipped] click [24] button "Far": Target outside viewport
+[skipped] click [25] button "Buy": Target covered by [40] dialog "Cookies"; nothing was clicked
+[ok] click [26] link "Next" -> navigated to https://a.test/next
+[ok] click [26] link "Next" -> page changed
+[ok] click [26] link "Next" -> no change
+[ok] type [10] textbox "City" = "Zurich" -> page changed

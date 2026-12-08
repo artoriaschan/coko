@@ -7,5 +7,9 @@ Functions:
 - tabs.get(id): point `page` at an existing page; returns { id, site }
 - page.goto(url): navigate the current page; returns { url, loading? }
 - page.info(): { title, url } of the current page
+- bu.state(max?): the current page as text: title, URL, visible text and one line per control, [id] role "name" = "value" states; * marks controls new since the last look; at most max characters (default 20000)
+- bu.click(id): click a control by its id from bu.state(); returns one line: navigated to <url>, page changed or no change, or why nothing was clicked
+- bu.type(id, text, { enter }?): replace the text of a control (or pick a select option), optionally press Enter; returns the same kind of line. Password fields are refused: ask the user to type them.
+Ids belong to the current document: after a navigation, call bu.state() again.
 `page` is the page last used by the agent, otherwise the page selected in the right panel.
 Time limit: 60 s by default, timeout_ms up to 120000.

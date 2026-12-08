@@ -49,7 +49,7 @@ pi-agent-core 1.4.0 提供 Agent 执行核心，其持久化 Harness 与 Session
 | Workspace / Worktree | 工作目录绑定、多仓库使用约束、隔离需求与资源归属 | 宿主执行 Git、目录管理与清理 |
 | Execution Runtime | 定义 Shell、PTY、stdin、进程状态、退出码和取消接口 | 本地、容器或远程适配器 |
 | Code Intelligence | 能力选择、符号与诊断查询、结果转换 | LSP / 代码索引适配器 |
-| Browser / Computer Use | 工具定义、调用策略与结果处理；内置浏览器的 `browser` 工具负责脚本执行（pi-codemode）、浏览器函数经嵌套调用走权限判定与 Hook、时限与结果格式 | 内置浏览器的函数由 server 经控制通道交给 Electron main 执行（网页容器、地址限制）；桌面控制或 MCP 适配器 |
+| Browser / Computer Use | 工具定义、调用策略与结果处理；内置浏览器的 `browser` 工具负责脚本执行（pi-codemode）、浏览器函数经嵌套调用走权限判定与 Hook、时限与结果格式 | 内置浏览器的函数由 server 经控制通道交给 Electron main 执行（网页容器、地址限制、经调试会话的页面感知）；桌面控制或 MCP 适配器 |
 | Permissions / Approvals | 权限判断、路径 / 命令 / 网络范围、授权有效期与请求状态 | 宿主提供执行事实；UI 收集授权 |
 | Sandbox / Secrets | 声明文件系统、网络约束和凭据需求 | 宿主实施隔离、凭据存储与注入；logging 执行脱敏 |
 | Steering / Interrupt | 指令队列、方向调整、暂停、恢复与终止语义 | pi 基础能力；宿主执行进程取消 |

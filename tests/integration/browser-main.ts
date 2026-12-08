@@ -64,6 +64,8 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
       push(call.sessionId)
       return { ok: true, value: { url: page.url } }
     }
+    // bu.*：页面感知在 main 执行，这里只回一行可辨认的文本。
+    if (call.fn.startsWith('bu.')) return { ok: true, value: `${call.fn} on ${page.pageId}` }
     return { ok: true, value: { title: page.title, url: page.url } }
   }
 
