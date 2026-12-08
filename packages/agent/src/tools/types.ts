@@ -108,7 +108,8 @@ export interface ToolExecutionContext {
    */
   runNested?: (
     call: { name: string; args: unknown },
-    options: { signal?: AbortSignal; onJudging?: (active: boolean) => void },
+    /** label：触发它的操作，写进审批请求的 nested.label（缺省为工具名）。 */
+    options: { signal?: AbortSignal; onJudging?: (active: boolean) => void; label?: string },
   ) => Promise<{ content: AgentToolResult<unknown>['content']; details: unknown; isError: boolean }>
   /**
    * What the permission decision would answer for a call right now (mode and rules only): no hooks, no Reviewer, never asks.

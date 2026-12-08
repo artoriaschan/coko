@@ -540,3 +540,36 @@ describe('权限类（M6）：lsp 与 team', () => {
     expect(MODES.map((mode) => decide({ ...teammate, isolation: true }, allIn(mode)).behavior)).toEqual(['ask', 'ask', 'ask', 'ask', 'allow'])
   })
 })
+
+describe('权限类 browser（内置浏览器的站点许可）', () => {
+  const MODES = ['read-only', 'default', 'accept-edits', 'auto-review', 'full-access'] as const
+  const allIn = (mode: (typeof MODES)[number]) => ctx({ mode, writableRoots: mode === 'read-only' ? [] : mode === 'full-access' ? ['/'] : [WS, TMP] })
+  /** 外层 browser 调用没有判定对象；嵌套的 browser_function 以站点（完整主机名）为判定对象，空白页等没有站点时同样没有。 */
+  const outer: PermissionCall = { toolName: 'browser', permissionClass: 'browser' }
+  const fn = (site?: string): PermissionCall => ({ toolName: 'browser_function', permissionClass: 'browser', ...(site === undefined ? {} : { subject: site }) })
+
+  it('外层调用与没有站点的函数在每种模式放行；有站点的函数只有 full-access 放行，其余询问并建议 Browser(<站点>)', () => {
+    expect(MODES.map((mode) => decide(outer, allIn(mode)).behavior)).toEqual(['allow', 'allow', 'allow', 'allow', 'allow'])
+    expect(MODES.map((mode) => decide(fn(), allIn(mode)).behavior)).toEqual(['allow', 'allow', 'allow', 'allow', 'allow'])
+    expect(MODES.map((mode) => decide(fn('a.test'), allIn(mode)).behavior)).toEqual(['ask', 'ask', 'ask', 'ask', 'allow'])
+    expect(decide(fn('a.test'), allIn('default'))).toEqual({
+      behavior: 'ask',
+      reason: 'approval-required',
+      suggestions: [{ behavior: 'allow', tool: 'Browser', content: 'a.test' }],
+    })
+  })
+
+  it('规则组名 Browser：允许规则按完整主机名精确匹配，拒绝与询问规则先于模式；不带内容的拒绝规则连外层调用一起拒绝', () => {
+    expect([canonicalRuleTool('browser'), canonicalRuleTool('BROWSER')]).toEqual(['Browser', 'Browser'])
+    const allowA = { ...allIn('default'), rules: [rule('allow', 'Browser', 'a.test')] }
+    expect(['a.test', 'www.a.test', 'a.test.evil.test'].map((site) => decide(fn(site), allowA).behavior)).toEqual(['allow', 'ask', 'ask'])
+    expect(decideWithStep(fn('a.test'), allowA).step).toBe('allow-rule')
+    expect(decide(fn('a.test'), { ...allIn('full-access'), rules: [rule('deny', 'Browser', 'a.test')] })).toMatchObject({
+      behavior: 'deny',
+      rule: { tool: 'Browser', content: 'a.test' },
+    })
+    expect(decide(outer, { ...allIn('full-access'), rules: [rule('deny', 'Browser', 'a.test')] }).behavior).toBe('allow')
+    expect(decide(outer, { ...allIn('full-access'), rules: [rule('deny', 'Browser')] }).behavior).toBe('deny')
+    expect(decide(fn('a.test'), { ...allIn('full-access'), rules: [rule('ask', 'Browser', 'a.test')] })).toMatchObject({ behavior: 'ask', reason: 'ask-rule' })
+  })
+})

@@ -41,13 +41,14 @@ export type BrowserFunction = Static<typeof BrowserFunction>
 
 /**
  * 浏览器请求失败的原因：page-not-found（id 不在本 Session 或已关闭）、window-closed（应用窗口已关闭）、container-timeout（网页容器没有按时就绪）、
- * blocked-address（地址规则拒绝）、invalid-argument、internal。
+ * blocked-address（地址规则拒绝）、site-changed（网页已不在 Sidecar 判定所用的站点，未执行，带当前站点 site）、invalid-argument、internal。
  */
 export const BrowserErrorCode = Type.Union([
   Type.Literal('page-not-found'),
   Type.Literal('window-closed'),
   Type.Literal('container-timeout'),
   Type.Literal('blocked-address'),
+  Type.Literal('site-changed'),
   Type.Literal('invalid-argument'),
   Type.Literal('internal'),
 ])
@@ -55,7 +56,8 @@ export type BrowserErrorCode = Static<typeof BrowserErrorCode>
 
 /**
  * 一次浏览器函数（已在 Sidecar 经权限判定）。callId 为外层 browser 调用的 toolCallId；pageId 除 tabs.open 外必填（Sidecar 按 page 指针选定）；
- * deadlineMs 为脚本剩余的时限，主进程的等待不超过它。
+ * deadlineMs 为脚本剩余的时限，主进程的等待不超过它。expectedSite 是 Sidecar 判定时看到的目标网页的站点（导航类函数同样是网页当前的站点；
+ * 没有站点为 null）：主进程轮到这个请求时网页的站点与它不同则不执行，以 site-changed 回答。tabs.open 没有目标网页，不带它。
  */
 export const SidecarBrowserCall = Type.Object(
   {
@@ -65,6 +67,7 @@ export const SidecarBrowserCall = Type.Object(
     callId: Type.String({ minLength: 1 }),
     fn: BrowserFunction,
     pageId: Type.Optional(Type.String({ pattern: '^[1-9][0-9]{0,15}$' })),
+    expectedSite: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     args: Type.Record(Type.String(), Type.Unknown()),
     deadlineMs: Type.Integer({ minimum: 0 }),
   },
@@ -83,7 +86,8 @@ export const MainBrowserCallResult = Type.Union([
       type: Type.Literal('browser.call.result'),
       requestId: RequestId,
       ok: Type.Literal(false),
-      error: Type.Object({ code: BrowserErrorCode, message: Type.String() }, strict),
+      /** site：site-changed 时网页当前的站点。 */
+      error: Type.Object({ code: BrowserErrorCode, message: Type.String(), site: Type.Optional(Type.Union([Type.String(), Type.Null()])) }, strict),
     },
     strict,
   ),

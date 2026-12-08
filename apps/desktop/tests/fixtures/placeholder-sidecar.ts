@@ -53,7 +53,7 @@ if (mode === 'fatal' || (mode === 'fatal-after-first' && spawnedBefore)) {
   process.stderr.write('fixture exiting before ready\n')
   process.exit(3)
 } else if (mode === 'invalid') {
-  send({ type: 'ready', port: 'not-a-port', token: 'x' })
+  send({ type: 'ready', port: 'not-a-port', token: 'x' } as Record<string, unknown>)
 } else if (mode === 'hang') {
   // 不发 ready；保持进程存活直到被终止。
   setInterval(() => {}, 1000)

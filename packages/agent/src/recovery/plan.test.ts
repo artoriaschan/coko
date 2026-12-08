@@ -101,6 +101,33 @@ describe('planRecovery', () => {
     ])
   })
 
+  it('外层调用执行中等待的嵌套调用审批 → 该请求 expired；外层调用照常待确认', async () => {
+    const entries = run(
+      [{ id: 'b1', name: 'browser', arguments: { code: 'await page.info()' } }],
+      [
+        exec('b1', 'browser'),
+        {
+          kind: 'approval_request',
+          runId: RUN,
+          payload: {
+            requestId: 'q1',
+            toolCallId: 'b1.1',
+            toolName: 'browser_function',
+            kind: 'tool',
+            subject: 'a.test',
+            suggestions: [],
+            nested: { parentToolCallId: 'b1', label: 'page.info' },
+          },
+        },
+      ],
+    )
+    expect(shape(await plan(entries))).toEqual([
+      { kind: 'approval_decision', payload: { requestId: 'q1', outcome: 'expired' } },
+      { kind: 'confirmation_request', payload: { toolCallId: 'b1' } },
+      { kind: 'run_end', payload: { status: 'interrupted' } },
+    ])
+  })
+
   it('bash 有 tool_exec、没有结果（结果不明）→ confirmation_request，不补结果', async () => {
     const entries = run([{ id: 'c1', name: 'bash', arguments: { command: 'sleep 30; touch done' } }], [exec('c1', 'bash')])
     expect(shape(await plan(entries))).toEqual([

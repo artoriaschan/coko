@@ -1,12 +1,12 @@
 ---
 kind: reference
-description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、pi-codemode 脚本环境、tabs / page 函数与 page 指针、嵌套调用与控制通道上的浏览器请求、时限、结果格式、过渡期的权限、恢复与分发）。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
+description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、pi-codemode 脚本环境、tabs / page 函数与 page 指针、嵌套调用与控制通道上的浏览器请求、时限、结果格式、站点许可与站点复核、恢复与分发）。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
 lifecycle: active
 ---
 
 # 内置浏览器
 
-本文说明右栏浏览器页当前的用户侧行为、地址限制与 Agent 的浏览器脚本工具。浏览器页是一个真实的网页容器（Electron `<webview>`），用户可以输入网址浏览、登录；一个 Session 可以同时打开多个网页，每个网页是右栏的一个 tab；网页属于它所在的 Session，切到别的 Session 后保持加载，应用重启后列表恢复。Agent 经 `browser` 工具执行一段脚本来新开网页、导航和读取标题与网址（见[下文](#agent-的浏览器脚本工具)）；页面状态、点击与输入等其余函数与站点许可尚未提供。
+本文说明右栏浏览器页当前的用户侧行为、地址限制与 Agent 的浏览器脚本工具。浏览器页是一个真实的网页容器（Electron `<webview>`），用户可以输入网址浏览、登录；一个 Session 可以同时打开多个网页，每个网页是右栏的一个 tab；网页属于它所在的 Session，切到别的 Session 后保持加载，应用重启后列表恢复。Agent 经 `browser` 工具执行一段脚本来新开网页、导航和读取标题与网址（见[下文](#agent-的浏览器脚本工具)），第一次在某个站点上读或操作时先询问用户（[站点许可](#站点许可)）；页面状态、点击与输入等其余函数、站点规则的长期保存与各模式的差异尚未提供。
 
 ## 结构入口
 
@@ -18,8 +18,9 @@ lifecycle: active
 | `apps/desktop/src/main/browser/surface.ts` | 网页列表与渲染层之间的 IPC（读取、新建、关闭、加载、认领）与推送，网页容器的认领校验与网址回写，页面请求的新窗口，Session 删除通知与启动对账 |
 | `apps/server/src/adapters/browser-ipc.ts`、`packages/protocol/src/control-browser.ts` | Sidecar 一侧：永久删除 Session 时通知主进程（`browser.sessions-deleted`），回答主进程的启动对账（`browser.sessions-exist`）；保存主进程推送的网页镜像（`browser.pages`），把浏览器函数发给主进程（`browser.call` / `browser.call.cancel`） |
 | `packages/agent/src/tools/browser/` | `browser` 工具与只供嵌套调用的 `browser_function`：pi-codemode 脚本执行、浏览器函数、`page` 指针、自管时限、结果组装；`codemode-worker.ts` 是打包时的工作线程入口 |
-| `apps/server/src/application/context/browser.ts` | 注册条件、过渡期的权限类、系统提示里的一句、打包产物里 wasm 与工作线程入口的定位 |
-| `apps/desktop/src/main/browser/executor.ts` | 主进程执行端：每个 Session 的串行队列、地址规则、`tabs.open` / `page.goto` / `page.info` 的执行、窗口关闭与网页不存在的报错 |
+| `apps/server/src/application/context/browser.ts` | 注册条件、权限类 `browser`、系统提示里的一句、打包产物里 wasm 与工作线程入口的定位 |
+| `apps/desktop/src/main/browser/executor.ts` | 主进程执行端：每个 Session 的串行队列、站点复核、地址规则、`tabs.open` / `page.goto` / `page.info` 的执行、窗口关闭与网页不存在的报错 |
+| `apps/desktop/src/renderer/features/conversation/approval-panel.tsx` | 站点审批卡：站点、说明、触发的函数与可展开的脚本全文 |
 | `apps/desktop/src/renderer/features/browser/browser-pages.ts` | 渲染层的网页列表镜像、对右栏布局的对齐、新建 / 关闭 / 加载 / 认领请求，已认领的网页容器与可见网页的定位锚点 |
 | `apps/desktop/src/renderer/features/browser/browser-surface.tsx` | 应用级的网页容器层 `BrowserSurface`：所有 Session 已加载网页的 `<webview>`，常驻挂载、覆盖定位与隐藏 |
 | `apps/desktop/src/main/window.ts` | 主窗口开启 `<webview>`，并对主窗口附着容器做校验；主窗口自身只停留在 `coko-app://app` |
@@ -131,23 +132,32 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 
 `page` 指向 Agent 上一次操作的网页（每个 Session 一个指针，Sidecar 内存态，重启后为空）；还没有操作过或那个网页已关闭时，指向右栏当前选中的网页（渲染层经 `coko:select-browser-page` 报给主进程，随网页镜像推给 Sidecar）；一个网页都没有时，除 `tabs.open` 与 `tabs.list` 外的函数抛 “No page is open in this session. Call tabs.open(url) first.”。站点是网址的主机名（小写，去掉末尾的点，不含端口），非 http(s) 网页没有站点。加载等待至多 30 秒或剩余时限，未完成时结果带 `loading: true`；加载失败时带 Chromium 的错误名（`error`）。
 
-**嵌套调用与执行。** 经主进程执行的每个函数是一次嵌套调用：`browser` 经运行时的 `runNested` 调用隐藏工具 `browser_function`（参数为函数名、站点、目标网页、函数参数与脚本全文），它走本 Run 的权限判定、PreToolUse / PermissionRequest Hook、Reviewer、审批与 PostToolUse，与模型直接调用工具相同，但不经调度器（外层调用已独占执行槽），没有执行记录与输出落盘；嵌套调用的 id 为 `<外层 id>.<序号>`（[权限判定与审批](permissions.md#嵌套调用)）。判定通过后 Sidecar 经控制通道发 `browser.call`（Session、外层调用 id、函数、网页 id、参数、剩余时限），等待上限为剩余时限加 2 秒；主进程按 Session 串行执行：窗口已关闭时报 “The app window is closed, so the built-in browser is unavailable.”；`tabs.open` 与 `page.goto` 先过[地址限制](#地址限制)，被拒时报 “The built-in browser can't open this address.”；网页不在本 Session 时报 `page-not-found`；未加载的网页先标为已加载，等渲染层认领容器（至多 10 秒）。`tabs.open` 先建空白网页，认领后再加载网址。脚本超时、Run 中断或 Sidecar 放弃等待时发 `browser.call.cancel`，主进程不再回答它；已开始的加载不撤销。同一 Run 的多次 `browser` 调用是 side-effect，由调度器排成先后。
+**嵌套调用与执行。** 经主进程执行的每个函数是一次嵌套调用：`browser` 经运行时的 `runNested` 调用隐藏工具 `browser_function`（参数为函数名、站点、目标网页、函数参数与脚本全文），它走本 Run 的权限判定、PreToolUse / PermissionRequest Hook、Reviewer、审批与 PostToolUse，与模型直接调用工具相同，但不经调度器（外层调用已独占执行槽），没有执行记录与输出落盘；嵌套调用的 id 为 `<外层 id>.<序号>`（[权限判定与审批](permissions.md#嵌套调用)）。判定通过后 Sidecar 经控制通道发 `browser.call`（Session、外层调用 id、函数、网页 id、判定时看到的站点 `expectedSite`、参数、剩余时限），等待上限为剩余时限加 2 秒；主进程按 Session 串行执行：轮到请求时目标网页的站点与 `expectedSite` 不同则不执行（见[站点许可](#站点许可)）；窗口已关闭时报 “The app window is closed, so the built-in browser is unavailable.”；`tabs.open` 与 `page.goto` 先过[地址限制](#地址限制)，被拒时报 “The built-in browser can't open this address.”；网页不在本 Session 时报 `page-not-found`；未加载的网页先标为已加载，等渲染层认领容器（至多 10 秒）。`tabs.open` 先建空白网页，认领后再加载网址。脚本超时、Run 中断或 Sidecar 放弃等待时发 `browser.call.cancel`，主进程不再回答它；已开始的加载不撤销。同一 Run 的多次 `browser` 调用是 side-effect，由调度器排成先后。
 
 **时限。** 缺省 60 秒，`timeout_ms` 最长 120 秒；嵌套调用处于判定阶段（Hook、Reviewer、等待审批）时暂停计时。工作线程里的虚拟机没有中断预算：不调用任何函数的死循环同样由这个时限结束，工作线程被终止。超时与 Run 中断都立即终止脚本，已完成的浏览器操作不撤销。
 
 **结果。** 工具结果的文本为固定的不可信声明一行，随后脚本的 text / console 输出与返回值（`[return] <JSON>`）或错误（`[error] <调用栈>`，行号按脚本 `codemode.js:<行>:<列>`）整体放在 `<browser_output>` 标记块内；块内出现的 `</browser_output` 转义为 `<\/browser_output`。超时在块后注明 `[script timed out after <n>s]`，Run 中断注明 `[script stopped: the run was interrupted]`；脚本报错、超时与中断的结果为错误结果。块内文本超过 2000 行或 50 KB 时保留开头并加 `[output truncated]`，返回值或错误仍在块内末尾，全文落盘，结果末尾为 `Full output: <path>`。`details` 记各次函数调用（函数、网页 id、是否成功）与结束方式，不发给模型。Sidecar 日志 `browser script`（调用 id、函数次数、结束方式、用时、判定阶段用时）与 `browser call` / `browser call failed`，主进程日志 `browser call` / `browser call failed`（函数、网页 id、耗时、错误码），都不记脚本、网址与页面内容。
 
-**权限（站点许可之前的过渡）。** `browser` 没有权限类，按未归类的宿主工具判定：每次调用都询问，只有 full-access 与允许规则 `browser` 放行，建议的规则是整个工具；`browser_function` 暂用所有模式放行的权限类，外层调用已经过询问。站点许可将以按站点判定的权限类替换这一过渡。
-
 **恢复。** `browser` 调用按 side-effect 提交执行记录，没有结果探测；Sidecar 在调用进行中退出时，重启后进入 Outcome Confirmation 由用户确认。控制通道断开时进行中的请求都以失败结束，主进程中止正在执行的请求。
 
 **分发。** 打包时 Sidecar 多一个入口 `codemode-worker.mjs`（`packages/agent/src/tools/browser/codemode-worker.ts`），QuickJS 的 `quickjs.wasm` 复制到同一目录，两者随 `dist/sidecar` 进入 `Resources/sidecar`（asar 之外）；Sidecar 在产物目录里找到这两个文件时显式交给沙箱，源码运行时用依赖包自带的。
 
+## 站点许可
+
+`browser` 与 `browser_function` 都是权限类 `browser`，规则组名 `Browser`（[权限判定与审批](permissions.md#模式)）。调用 `browser` 本身没有判定对象，所有模式放行，不产生 Approval Request；每次经主进程执行的函数在执行之前按站点判定：`page.info` 等以目标网页当时的站点（取自 Sidecar 的网页镜像）为对象，`page.goto` 与 `tabs.open` 以目标网址的站点为对象；没有站点的网页（空白页、加载失败页）上的函数不询问。目前只有 full-access 与 `Browser(<主机名>)` 允许规则（按完整主机名精确匹配）放行，其余模式询问。
+
+- 询问时脚本停在那一步，审批卡写明站点（标题“允许 Agent 在 {site} 上读取和操作？”）、说明（“允许后，Agent 可以读取这个站点的页面内容，并以你的登录身份点击、输入和执行脚本。”）、触发的函数，脚本全文可以展开；选项与其他工具的审批卡相同，“总是允许”保存的规则为 `Browser(<主机名>)`。审批请求的 `toolCallId` 是嵌套调用的 id，`nested` 指向外层 `browser` 调用与函数名；外层工具卡同时显示等待审批。
+- “允许一次”后脚本从原处继续，同一次 `browser` 调用里对该站点的后续函数不再询问；下一次 `browser` 调用再次询问。带反馈拒绝时那一步抛 “The user rejected this tool call and said: …”，脚本可以捕获后继续执行不涉及该站点的函数，未捕获时工具结果为错误；无反馈的拒绝、暂停与停止与直接调用工具时相同（[嵌套调用](permissions.md#嵌套调用)）。
+- 等待审批（以及 Hook 与 Reviewer）的时间不计入 `timeout_ms`；等待中用户中断 Run 时审批以取消结束，脚本终止。
+- 站点复核：主进程轮到请求时，目标网页的站点（`webContents` 当时的网址）与 `expectedSite` 不同则不执行，以 `site-changed`（带当前站点）回答；Sidecar 按新站点重新判定（可能出现新的 Approval Request）后再发，同一个函数至多重新判定 3 次，之后把这个错误交给脚本（Sidecar debug 日志 `browser site re-judged`）。导航类函数的 `expectedSite` 同样是网页当前的站点；`tabs.open` 没有目标网页，不复核。执行期间页面自己跳转不在复核范围内。
+
 ## 验证
 
-- `tests/integration/sidecar-browser-tool.test.ts`：真实 Sidecar 与真实 pi-codemode，faux 模型，`tests/integration/browser-main.ts` 扮演主进程应答浏览器请求；注册条件（根 Session 有、子代理、standalone 与无界面运行没有）、未定义的全局与报错行号、全新作用域、`tabs.*` 与 `page` 指针、跨 Session 的 id、请求不交叠、两种超时与取消、中断、截断与全文路径、不可信标记块与系统提示、过渡期的询问、调用中退出后的 Outcome Confirmation。
-- `apps/desktop/src/main/browser/executor.test.ts`：主进程执行端，网页列表用真实实现、网页容器用替身；三个函数、地址限制（五种被拒两种通过）、其他 Session 的网页、窗口关闭、同一 Session 串行。
-- `apps/desktop/e2e/builtin-browser-agent.e2e.test.ts`：真实 Electron、打包后的 Sidecar（`dist/sidecar` 的 wasm 与工作线程入口）、本机静态页；脚本的 `page` 指向用户在右栏选中的网页，脚本新开的网页出现在右栏并加载。
+- `tests/integration/sidecar-browser-tool.test.ts`：真实 Sidecar 与真实 pi-codemode，faux 模型，`tests/integration/browser-main.ts` 扮演主进程应答浏览器请求；注册条件（根 Session 有、子代理、standalone 与无界面运行没有）、未定义的全局与报错行号、全新作用域、`tabs.*` 与 `page` 指针、跨 Session 的 id、请求不交叠、两种超时与取消、中断、截断与全文路径、不可信标记块与系统提示、调用中退出后的 Outcome Confirmation。
+- `tests/integration/sidecar-browser-approvals.test.ts`：站点许可，真实 Sidecar 与权限判定；default 模式下主进程收到请求之前出现站点请求（`nested`、建议规则 `Browser(<站点>)`）、允许一次的作用域、带反馈拒绝的捕获与未捕获、等待审批不计时与等待中中断、站点在判定与执行之间变化后重新判定。共用装配在 `tests/integration/browser-tool-harness.ts`。
+- `apps/desktop/src/main/browser/executor.test.ts`：主进程执行端，网页列表用真实实现、网页容器用替身；三个函数、地址限制（五种被拒两种通过）、其他 Session 的网页、站点复核、窗口关闭、同一 Session 串行。
+- `apps/desktop/e2e/builtin-browser-agent.e2e.test.ts`：真实 Electron、打包后的 Sidecar（`dist/sidecar` 的 wasm 与工作线程入口）、本机静态页；脚本的 `page` 指向用户在右栏选中的网页，脚本新开的网页出现在右栏并加载；默认模式下出现站点审批卡，点击允许一次后脚本完成。
+- `apps/desktop/src/renderer/features/conversation/approval-panel.browser.test.tsx`：Browser Mode，站点审批卡的标题、说明与触发的函数（中英文），卡片的可访问名称，“总是允许”的规则，脚本全文的键盘展开且不触发允许。
 - `apps/desktop/src/shared/browser-address.test.ts`：地址栏补全与校验、各协议与 Sidecar 端口的本机写法。
 - `apps/desktop/src/main/browser/pages.test.ts`：网页列表按 Session 分配 id、重启后恢复为未加载、id 不复用、永久删除、变化通知、文件权限、损坏改名与写入失败重试。
 - `tests/integration/sidecar-browser-sessions.test.ts`：真实 Sidecar；永久删除含子 Session 的树时发一条 `browser.sessions-deleted`、归档与恢复不发、`browser.sessions-exist` 回答不存在的 id。

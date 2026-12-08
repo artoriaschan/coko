@@ -23,7 +23,7 @@ import { createApprovalBroker } from '../policy/broker.ts'
 import { createCompactionDriver, requestUsage, type CompactionDriver, type CompactionRun } from './compaction-driver.ts'
 import { createSystemMessage, DEFAULT_SYSTEM_PROMPT } from './system-message.ts'
 import { createPermissionWiring, type PermissionRun } from './permission-wiring.ts'
-import type { ModelRequestPurpose, RunStartPayload, RunTrigger, ToolExecPayload } from '../session-entries/index.ts'
+import type { ApprovalNested, ModelRequestPurpose, RunStartPayload, RunTrigger, ToolExecPayload } from '../session-entries/index.ts'
 import { NoActiveRunError, NothingToContinueError, NothingToRetryError, REQUEST_WITHHELD_TEXT, RuntimeBusyError } from './errors.ts'
 import type { AgentRuntime, AgentRuntimeOptions, ProgressEvent, RunEntry, RunError, RunInput, RunResult, RunStatus, RuntimeEvent } from './types.ts'
 
@@ -134,6 +134,8 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       .filter((tool) => selectedNames === undefined || selectedNames.has(tool.name))
       .map((tool) => withScheduling(withTimeout(wiring.observeSandbox(tool), options.timeouts), scheduling) as AgentTool<any>)
 
+  /** 进行中的嵌套调用：id → 外层调用与操作。 */
+  const nestedCalls = new Map<string, ApprovalNested>()
   const broker = createApprovalBroker((entry) => commit({ ...entry, ...(current ? { runId: current.runId } : {}) }))
   const wiring = createPermissionWiring({
     cwd: options.cwd,
@@ -144,6 +146,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     current: () => current,
     abortAgent: () => agent.abort(),
     reviewStarted: (toolCallId, toolName) => current && progress({ type: 'review_start', runId: current.runId, toolCallId, toolName }),
+    nested: (toolCallId) => nestedCalls.get(toolCallId),
   })
   const scheduling: SchedulingOptions = {
     scheduler: createToolScheduler(options.toolConcurrency),
@@ -152,7 +155,13 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     ...(options.toolResultsDirectory ? { outputDirectory: options.toolResultsDirectory } : {}),
     ...(options.toolOutputRedaction ? { outputRedaction: options.toolOutputRedaction } : {}),
     prepare: wiring.prepare,
-    nested: (toolCallId) => ({ runNested: nestedRunner(toolCallId), ...(wiring.judge ? { judge: wiring.judge } : {}) }),
+    nested: (toolCallId) => {
+      const judge = wiring.judge
+      return {
+        runNested: nestedRunner(toolCallId),
+        ...(judge ? { judge: (name: string, subject: string | undefined) => judge(name, subject, toolCallId) } : {}),
+      }
+    },
   }
 
   /**
@@ -161,29 +170,36 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
    */
   const nestedRunner = (parentId: string): NonNullable<ToolExecutionContext['runNested']> => {
     let sequence = 0
-    return async (call, { signal, onJudging }) => {
+    return async (call, { signal, onJudging, label }) => {
       const tool = registry.get(call.name)
       if (!tool) return { content: [{ type: 'text', text: `Tool ${call.name} not found` }], details: undefined, isError: true }
       const assistantMessage = agent.state.messages.findLast((message) => message.role === 'assistant')
-      const outcome = await runToolCall(
-        { type: 'toolCall', id: `${parentId}.${++sequence}`, name: call.name, arguments: call.args as AgentToolCall['arguments'] },
-        {
-          tools: [tool as AgentTool<any>],
-          beforeToolCall: async (context, hookSignal) => {
-            onJudging?.(true)
-            try {
-              return await beforeToolCall(context, hookSignal)
-            } finally {
-              onJudging?.(false)
-            }
+      const id = `${parentId}.${++sequence}`
+      // 判定与执行期间登记外层调用与操作：审批请求带 nested，“允许一次”记在外层调用的作用域里。
+      nestedCalls.set(id, { parentToolCallId: parentId, label: label ?? call.name })
+      try {
+        const outcome = await runToolCall(
+          { type: 'toolCall', id, name: call.name, arguments: call.args as AgentToolCall['arguments'] },
+          {
+            tools: [tool as AgentTool<any>],
+            beforeToolCall: async (context, hookSignal) => {
+              onJudging?.(true)
+              try {
+                return await beforeToolCall(context, hookSignal)
+              } finally {
+                onJudging?.(false)
+              }
+            },
+            afterToolCall: (context, hookSignal) => after(context, hookSignal),
+            assistantMessage: assistantMessage as AssistantMessage,
+            context: { messages: agent.state.messages, tools: agent.state.tools },
+            ...(signal ? { signal } : {}),
           },
-          afterToolCall: (context, hookSignal) => after(context, hookSignal),
-          assistantMessage: assistantMessage as AssistantMessage,
-          context: { messages: agent.state.messages, tools: agent.state.tools },
-          ...(signal ? { signal } : {}),
-        },
-      )
-      return { content: outcome.result.content, details: outcome.result.details, isError: outcome.isError }
+        )
+        return { content: outcome.result.content, details: outcome.result.details, isError: outcome.isError }
+      } finally {
+        nestedCalls.delete(id)
+      }
     }
   }
 

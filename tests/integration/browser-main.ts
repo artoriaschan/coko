@@ -1,5 +1,6 @@
 // 浏览器请求的应答方（接缝 1 的替身）：接在真实 Sidecar 的控制通道上扮演 main，按 Session 维护网页、应答 browser.call、
-// 记录收到的请求与取消，并能推送 browser.pages。缺省应答模拟 main 的执行端；hang 让某种函数的请求挂起不答。
+// 记录收到的请求与取消，并能推送 browser.pages。缺省应答模拟 main 的执行端（含 expectedSite 的站点复核）；hang 让某种函数的请求挂起不答；
+// moveSilently 改变网页地址而不推送镜像，使 Sidecar 判定时看到的站点落后于真实站点。
 import { browserSite, type SidecarBrowserCall } from '@coko/protocol'
 import type { SidecarProcess } from './sidecar-harness.ts'
 
@@ -20,6 +21,8 @@ export interface FakeBrowserMain {
   setPages(sessionId: string, pages: FakePage[], selected?: string): void
   /** 之后该函数的请求挂起不答。 */
   hang(fn: string): void
+  /** 改变网页地址但不推送 browser.pages（网页自己跳转、推送尚未到达）。 */
+  moveSilently(sessionId: string, pageId: string, url: string): void
 }
 
 export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' | 'send'>, options: { delayMs?: number } = {}): FakeBrowserMain {
@@ -42,7 +45,7 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
       ...(state.selected ? { selected: state.selected } : {}),
     })
   }
-  const answer = (call: SidecarBrowserCall): { ok: true; value: unknown } | { ok: false; error: { code: string; message: string } } => {
+  const answer = (call: SidecarBrowserCall): { ok: true; value: unknown } | { ok: false; error: { code: string; message: string; site?: string | null } } => {
     const state = stateOf(call.sessionId)
     const args = call.args as { url?: string }
     if (call.fn === 'tabs.open') {
@@ -53,6 +56,9 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
     }
     const page = state.pages.find((candidate) => candidate.pageId === call.pageId)
     if (!page) return { ok: false, error: { code: 'page-not-found', message: `No page ${call.pageId} in this session.` } }
+    const site = browserSite(page.url)
+    if (call.expectedSite !== undefined && site !== call.expectedSite)
+      return { ok: false, error: { code: 'site-changed', message: `The page is now on ${site}.`, site } }
     if (call.fn === 'page.goto') {
       Object.assign(page, { url: args.url!, title: `Title of ${args.url}` })
       push(call.sessionId)
@@ -90,5 +96,9 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
       push(sessionId)
     },
     hang: (fn) => void hung.add(fn),
+    moveSilently(sessionId, pageId, url) {
+      const page = stateOf(sessionId).pages.find((candidate) => candidate.pageId === pageId)
+      if (page) page.url = url
+    },
   }
 }

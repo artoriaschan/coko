@@ -1,6 +1,7 @@
 // browser 工具：模型给出一段 JavaScript，在 pi-codemode 的 QuickJS 虚拟机（工作线程）里作为 async 函数体执行；唯一的能力是调用下面的浏览器函数。
 // 每个经主进程执行的函数是一次嵌套调用（隐藏工具 browser_function，经 ToolExecutionContext.runNested 走本 Run 的权限判定、Hook 与审批），
-// 判定通过后经 BrowserPort 交给主进程。工具自管时限（判定阶段暂停计时），结果组装见 output.ts。
+// 判定对象是目标网页当时的站点（导航类为目标网址的站点），判定通过后经 BrowserPort 交给主进程，并带上判定时看到的当前站点（expectedSite）；
+// 主进程发现网页已不在该站点时不执行，这里按新站点重新判定后再发（至多 3 次）。工具自管时限（判定阶段暂停计时），结果组装见 output.ts。
 import { CodemodeSandbox, loadQuickJSWasm, type CodemodeTool } from '@earendil-works/pi-codemode'
 import { Type } from 'typebox'
 import type { CokoTool, ToolExecutionContext } from '../types.ts'
@@ -21,9 +22,28 @@ export interface BrowserPageInfo {
 export interface BrowserPort {
   pages(sessionId: string): { pages: readonly BrowserPageInfo[]; selected?: string }
   call(
-    request: { sessionId: string; callId: string; fn: BrowserFunctionName; pageId?: string; args: Record<string, unknown>; deadlineMs: number },
+    request: {
+      sessionId: string
+      callId: string
+      fn: BrowserFunctionName
+      pageId?: string
+      /** 判定时网页所在的站点；主进程执行前复核，不同则以 BrowserSiteChangedError 拒绝。 */
+      expectedSite?: string | null
+      args: Record<string, unknown>
+      deadlineMs: number
+    },
     signal?: AbortSignal,
   ): Promise<unknown>
+}
+
+/** 主进程执行前发现网页已不在判定所用的站点；site 为网页当前的站点。 */
+export class BrowserSiteChangedError extends Error {
+  override readonly name = 'BrowserSiteChangedError'
+  readonly site: string | null
+  constructor(message: string, site: string | null) {
+    super(message)
+    this.site = site
+  }
 }
 
 export interface BrowserToolsOptions {
@@ -35,6 +55,8 @@ export interface BrowserToolsOptions {
   sandbox?: { wasmPath: string; workerUrl: URL }
   /** 每次调用结束时的诊断日志（不含脚本与页面内容）。 */
   log?: (fields: { callId: string; calls: number; ended: BrowserEnding; durationMs: number; judgingMs: number }) => void
+  /** 主进程报告站点变化、按新站点重新判定时的诊断日志。 */
+  siteRejudged?: (fields: { callId: string; fn: string; from: string | null; to: string | null }) => void
 }
 
 /** 缺省与最长的单次调用时限。 */
@@ -44,6 +66,9 @@ export const BROWSER_MAX_TIMEOUT_MS = 120_000
 const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
 /** 嵌套调用的工具名：登记在注册表里供判定，不提供给模型。 */
 export const BROWSER_FUNCTION_TOOL = 'browser_function'
+
+/** 站点在判定与执行之间变化时，同一个函数至多重新判定的次数。 */
+const SITE_RETRIES = 3
 
 export const NO_PAGE_TEXT = 'No page is open in this session. Call tabs.open(url) first.'
 
@@ -71,6 +96,8 @@ const functionParameters = Type.Object({
   /** 判定对象：目标网页（导航类为目标网址）的站点；空白页等没有站点时为 null。 */
   site: Type.Union([Type.String(), Type.Null()]),
   page: Type.Optional(Type.String()),
+  /** 判定时目标网页所在的站点（导航类函数也是当前网页的站点），主进程据此复核。 */
+  expectedSite: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   args: Type.Record(Type.String(), Type.Unknown()),
   /** 外层脚本全文：PreToolUse Hook 与 Reviewer 看到触发它的脚本。 */
   script: Type.String(),
@@ -85,6 +112,9 @@ const siteOf = (url: string): string | null => {
   }
 }
 const textOf = (content: readonly { type: string; text?: string }[]) => content.map((block) => block.text ?? '').join('\n')
+
+/** 经主进程执行一次浏览器函数（嵌套调用）：page 为目标网页，target 为导航类函数目标网址的站点。 */
+type Nested = (fn: BrowserFunctionName, page: BrowserPageInfo | undefined, args: Record<string, unknown>, target?: string | null) => Promise<unknown>
 
 /** 一次外层调用进行中的状态：嵌套调用据此取剩余时限。 */
 interface ActiveCall {
@@ -110,17 +140,25 @@ export function createBrowserTools(options: BrowserToolsOptions): {
       const callId = toolCallId.slice(0, toolCallId.lastIndexOf('.'))
       const call = active.get(callId)
       if (!call) throw new Error(`${BROWSER_FUNCTION_TOOL} only runs inside a browser script`)
-      const value = await port.call(
-        {
-          sessionId,
-          callId,
-          fn: args.function as BrowserFunctionName,
-          ...(args.page ? { pageId: args.page } : {}),
-          args: args.args,
-          deadlineMs: Math.floor(call.remainingMs()),
-        },
-        signal,
-      )
+      let value: unknown
+      try {
+        value = await port.call(
+          {
+            sessionId,
+            callId,
+            fn: args.function as BrowserFunctionName,
+            ...(args.page ? { pageId: args.page } : {}),
+            ...(args.expectedSite !== undefined ? { expectedSite: args.expectedSite } : {}),
+            args: args.args,
+            deadlineMs: Math.floor(call.remainingMs()),
+          },
+          signal,
+        )
+      } catch (error) {
+        // 没有执行：交回新站点，由外层按它重新判定。
+        if (error instanceof BrowserSiteChangedError) return { content: [{ type: 'text', text: error.message }], details: { siteChanged: error.site } }
+        throw error
+      }
       return { content: [{ type: 'text', text: JSON.stringify(value) ?? 'undefined' }], details: { value } }
     },
   }
@@ -143,14 +181,29 @@ export function createBrowserTools(options: BrowserToolsOptions): {
       const calls: { fn: string; pageId?: string; ok: boolean }[] = []
       active.set(toolCallId, { remainingMs: timer.remainingMs })
 
-      const nested = async (fn: BrowserFunctionName, pageId: string | undefined, args: Record<string, unknown>, site: string | null) => {
-        const outcome = await context.runNested!(
-          { name: BROWSER_FUNCTION_TOOL, args: { function: fn, site, ...(pageId ? { page: pageId } : {}), args, script: code } },
-          { signal: scriptSignal, onJudging: timer.judging },
-        )
-        calls.push({ fn, ...(pageId ? { pageId } : {}), ok: !outcome.isError })
-        if (outcome.isError) throw new Error(textOf(outcome.content))
-        return (outcome.details as { value: unknown }).value
+      /** 目标网页 page 的当前站点取自镜像；target 为导航类函数目标网址的站点（省略时判定对象即当前站点）。 */
+      const nested: Nested = async (fn, page, args, target) => {
+        let current = page?.site ?? null
+        for (let attempt = 0; ; attempt++) {
+          const site = target === undefined ? current : target
+          const outcome = await context.runNested!(
+            {
+              name: BROWSER_FUNCTION_TOOL,
+              args: { function: fn, site, ...(page ? { page: page.pageId, expectedSite: current } : {}), args, script: code },
+            },
+            { signal: scriptSignal, onJudging: timer.judging, label: fn },
+          )
+          const details = outcome.details as { value?: unknown; siteChanged?: string | null } | undefined
+          const changed = outcome.isError ? undefined : details?.siteChanged
+          if (changed !== undefined && attempt < SITE_RETRIES) {
+            options.siteRejudged?.({ callId: toolCallId, fn, from: current, to: changed })
+            current = changed
+            continue
+          }
+          calls.push({ fn, ...(page ? { pageId: page.pageId } : {}), ok: !outcome.isError && changed === undefined })
+          if (outcome.isError || changed !== undefined) throw new Error(textOf(outcome.content))
+          return details?.value
+        }
       }
       const globals = browserGlobals({ sessionId, port, pointers, context, nested })
       const sandbox = new CodemodeSandbox({
@@ -186,7 +239,7 @@ function browserGlobals(input: {
   port: BrowserPort
   pointers: Map<string, string>
   context: ToolExecutionContext
-  nested: (fn: BrowserFunctionName, pageId: string | undefined, args: Record<string, unknown>, site: string | null) => Promise<unknown>
+  nested: Nested
 }): CodemodeTool[] {
   const { sessionId, port, pointers, context, nested } = input
   const mirror = () => port.pages(sessionId)
@@ -233,13 +286,13 @@ function browserGlobals(input: {
     global('page.goto', async ([value]) => {
       const address = url('page.goto', value)
       const page = target()
-      const result = await nested('page.goto', page.pageId, { url: address }, siteOf(address))
+      const result = await nested('page.goto', page, { url: address }, siteOf(address))
       pointers.set(sessionId, page.pageId)
       return result
     }),
     global('page.info', async () => {
       const page = target()
-      const result = await nested('page.info', page.pageId, {}, page.site)
+      const result = await nested('page.info', page, {})
       pointers.set(sessionId, page.pageId)
       return result
     }),
