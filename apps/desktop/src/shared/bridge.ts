@@ -42,6 +42,10 @@ export const IPC = {
   selectBrowserPage: 'coko:select-browser-page',
   /** main → renderer：某个 Session 的网页列表变化；参数为 sessionId 与该 Session 的全部网页（BrowserPageView[]）。 */
   browserPages: 'coko:browser-pages',
+  /** main → renderer：Agent 在某个 Session 第一次使用浏览器（BR-14）；参数为 sessionId 与首个被操作的网页 id。 */
+  browserReveal: 'coko:browser-reveal',
+  /** main → renderer：Agent 正在操作的网页（BR-13）的全量列表，每次变化推送；参数为 BrowserPageRef[]。 */
+  browserAgentActive: 'coko:browser-agent-active',
   /** renderer → main：清除内置浏览器分区的全部数据并重新加载网页容器（设置 → 浏览器）。 */
   clearBrowsingData: 'coko:clear-browsing-data',
   /** renderer → main：从本机浏览器导入登录状态（BR-23）：列出来源、列出用户配置的域名、导入勾选的域名。 */
@@ -56,6 +60,12 @@ export interface BrowserPageView {
   readonly url: string
   readonly title: string
   readonly loaded: boolean
+}
+
+/** 某个 Session 的一个网页。 */
+export interface BrowserPageRef {
+  readonly sessionId: string
+  readonly pageId: string
 }
 
 /** 内置浏览器拦下的种类：导航到不能去的地址，或下载。 */
@@ -236,6 +246,10 @@ export interface CokoBridge {
   selectBrowserPage(sessionId: string, pageId: string | null): Promise<void>
   /** 订阅网页列表的变化（参数为 sessionId 与该 Session 的全部网页；删除的 Session 为空列表）；返回取消订阅。 */
   onBrowserPages(listener: (sessionId: string, pages: BrowserPageView[]) => void): () => void
+  /** 订阅 Agent 在某个 Session 第一次使用浏览器（参数为 sessionId 与首个被操作的网页）；返回取消订阅。 */
+  onBrowserReveal(listener: (sessionId: string, pageId: string) => void): () => void
+  /** 订阅 Agent 正在操作的网页（每次变化给出全量列表）；返回取消订阅。 */
+  onBrowserAgentActive(listener: (pages: BrowserPageRef[]) => void): () => void
   /** 清除内置浏览器的 cookie、站点存储和缓存，之后重新加载所有网页容器；返回是否全部清除成功。 */
   clearBrowsingData(): Promise<boolean>
   /** 本机可导入登录状态的来源；列出时不读密钥。 */

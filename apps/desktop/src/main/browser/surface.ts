@@ -1,7 +1,7 @@
 import { getLogger } from '@coko/logging'
-import { browserSite, createRequestTracker, type SidecarToMainMessage } from '@coko/protocol'
+import { browserSite, createRequestTracker, type SidecarBrowserCall, type SidecarToMainMessage } from '@coko/protocol'
 import { ipcMain, session, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { IPC, type BrowserPageView } from '../../shared/bridge.ts'
+import { IPC, type BrowserPageRef, type BrowserPageView } from '../../shared/bridge.ts'
 import { BROWSER_PARTITION } from '../../shared/browser-address.ts'
 import type { SidecarControlChannel } from '../control-channel.ts'
 import { handleDialogs } from '../browser-guest.ts'
@@ -228,9 +228,38 @@ export function serveBrowserSurface(options: {
       },
     }
   }
+  /** 进行中的外层 browser 调用（browser.activity）与其中收到过请求的网页：这些网页的工具栏显示 Agent 操作提示（BR-13）。 */
+  const activeCalls = new Map<string, { sessionId: string; pages: Set<string> }>()
+  const pushActive = () => {
+    const contents = options.mainContents()
+    if (!contents || contents.isDestroyed()) return
+    const seen = new Set<string>()
+    const refs: BrowserPageRef[] = []
+    for (const call of activeCalls.values())
+      for (const pageId of call.pages)
+        if (!seen.has(keyOf(call.sessionId, pageId))) {
+          seen.add(keyOf(call.sessionId, pageId))
+          refs.push({ sessionId: call.sessionId, pageId })
+        }
+    contents.send(IPC.browserAgentActive, refs)
+  }
+  /** 请求即将作用于某个网页：记进进行中调用的网页；Agent 在该 Session 第一次使用浏览器时请渲染层展开右栏（BR-14）。 */
+  const onTarget = (call: SidecarBrowserCall, pageId: string) => {
+    const active = activeCalls.get(call.callId)
+    if (active && active.sessionId === call.sessionId && !active.pages.has(pageId)) {
+      active.pages.add(pageId)
+      pushActive()
+    }
+    if (pages.markAgentUsed(call.sessionId)) {
+      log.info('browser first agent use', { sessionId: call.sessionId, pageId })
+      const contents = options.mainContents()
+      if (contents && !contents.isDestroyed()) contents.send(IPC.browserReveal, call.sessionId, pageId)
+    }
+  }
   const executor = createBrowserExecutor({
     pages,
     host,
+    onTarget,
     windowOpen: () => options.mainContents() !== undefined,
     sidecarPort: options.sidecarPort,
   })
@@ -248,7 +277,10 @@ export function serveBrowserSurface(options: {
     if (message.type === 'browser.sessions-deleted') forget(message.sessionIds, 'deleted')
     else if (message.type === 'browser.sessions-exist.result') reconciles.resolve(message.requestId, message.missing)
     else if (message.type === 'browser.call.cancel') calls.get(message.requestId)?.abort()
-    else if (message.type === 'browser.call') {
+    else if (message.type === 'browser.activity') {
+      if (message.active) activeCalls.set(message.callId, { sessionId: message.sessionId, pages: new Set() })
+      else if (activeCalls.delete(message.callId)) pushActive()
+    } else if (message.type === 'browser.call') {
       const controller = new AbortController()
       calls.set(message.requestId, controller)
       void executor.run(message, controller.signal).then((outcome) => {
@@ -263,6 +295,11 @@ export function serveBrowserSurface(options: {
     reconciles.rejectAll(new Error('Sidecar unavailable'))
     for (const controller of calls.values()) controller.abort()
     calls.clear()
+    // Sidecar 退出：进行中的调用不会再报告结束，提示一并清除。
+    if (activeCalls.size > 0) {
+      activeCalls.clear()
+      pushActive()
+    }
   })
 
   return {

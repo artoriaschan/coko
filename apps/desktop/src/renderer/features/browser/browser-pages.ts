@@ -1,7 +1,7 @@
 import { createStore } from 'zustand/vanilla'
 import type { BrowserPageView, CokoBridge } from '../../../shared/bridge.ts'
 import { createRendererLog } from '../../app/renderer-log.ts'
-import { onRightPanelPagesClosed, rightPanelLayoutStore, syncBrowserTabs } from '../right-panel/layout-store.ts'
+import { onRightPanelPagesClosed, revealPage, rightPanelLayoutStore, syncBrowserTabs } from '../right-panel/layout-store.ts'
 
 // 渲染层一侧的内置浏览器网页：主进程网页列表（main/browser/pages.ts）的镜像、新建 / 关闭 / 加载的请求，以及已挂载的网页容器与可见网页的定位锚点。
 // 网页的存在、网址与标题以主进程为准；右栏布局只保存 tab 的顺序与选中项，收到列表时经 syncBrowserTabs 对齐。
@@ -22,7 +22,15 @@ export interface WebPage extends EventTarget {
 
 export type BrowserPagesHost = Pick<
   CokoBridge,
-  'listBrowserPages' | 'createBrowserPage' | 'closeBrowserPage' | 'activateBrowserPage' | 'claimBrowserPage' | 'selectBrowserPage' | 'onBrowserPages'
+  | 'listBrowserPages'
+  | 'createBrowserPage'
+  | 'closeBrowserPage'
+  | 'activateBrowserPage'
+  | 'claimBrowserPage'
+  | 'selectBrowserPage'
+  | 'onBrowserPages'
+  | 'onBrowserReveal'
+  | 'onBrowserAgentActive'
 >
 
 /** ready：已收到主进程的完整列表；之前右栏不按列表过滤网页 tab。 */
@@ -36,6 +44,8 @@ export const mountedPagesStore = createStore<Readonly<Record<string, { page: Web
 export const visibleAnchorStore = createStore<{ key: string; element: HTMLElement } | null>()(() => null)
 
 export const browserPageKey = (sessionId: string, pageId: string) => `${sessionId} ${pageId}`
+/** Agent 正在操作的网页（键见 browserPageKey，主进程推送的全量）：这些网页的工具栏显示提示（BR-13）。 */
+export const agentActivePagesStore = createStore<ReadonlySet<string>>()(() => new Set())
 
 let host: BrowserPagesHost | undefined
 const warn = (message: string, properties: Record<string, unknown>) =>
@@ -50,13 +60,29 @@ function apply(sessionId: string, pages: readonly BrowserPageView[]) {
   )
 }
 
-/** 接上主进程的网页列表（应用启动时一次；测试换成替身）。返回断开函数，断开后清空镜像。 */
-export function connectBrowserPages(next: BrowserPagesHost | undefined): () => void {
+/** 展开右栏并选中该网页的 tab（tab 已按网页列表对齐时才有）；返回是否找到。 */
+export function revealBrowserPage(sessionId: string, pageId: string): boolean {
+  return revealPage(sessionId, `browser:${pageId}`)
+}
+
+/**
+ * 接上主进程的网页列表（应用启动时一次；测试换成替身）。返回断开函数，断开后清空镜像。
+ * displayedSessionId 给出主区正显示的 Session：Agent 首次使用浏览器的通知只对它展开右栏（BR-14）。
+ */
+export function connectBrowserPages(next: BrowserPagesHost | undefined, options: { displayedSessionId?: () => string | null } = {}): () => void {
   host = next
   browserPagesStore.setState({ ready: false, sessions: {} }, true)
+  agentActivePagesStore.setState(new Set(), true)
   if (!next) return () => {}
   let connected = true
   const off = next.onBrowserPages((sessionId, pages) => connected && apply(sessionId, pages))
+  const offReveal = next.onBrowserReveal((sessionId, pageId) => {
+    if (!connected || options.displayedSessionId?.() !== sessionId) return
+    if (!revealBrowserPage(sessionId, pageId)) warn('browser page reveal missed', { pageId })
+  })
+  const offActive = next.onBrowserAgentActive(
+    (pages) => connected && agentActivePagesStore.setState(new Set(pages.map((page) => browserPageKey(page.sessionId, page.pageId))), true),
+  )
   // 右栏选中的网页 tab 告诉主进程：browser 工具的 page 在 Agent 还没操作过网页时指向它（BR-30）。只报变化。
   const reported = new Map<string, string | null>()
   const report = () => {
@@ -84,6 +110,8 @@ export function connectBrowserPages(next: BrowserPagesHost | undefined): () => v
   return () => {
     connected = false
     off()
+    offReveal()
+    offActive()
     offLayout()
     if (host === next) host = undefined
     browserPagesStore.setState({ ready: false, sessions: {} }, true)

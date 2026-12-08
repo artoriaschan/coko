@@ -24,6 +24,8 @@ export interface BrowserPort {
     request: { sessionId: string; callId: string; fn: BrowserFunctionName; pageId?: string; args: Record<string, unknown>; deadlineMs: number },
     signal?: AbortSignal,
   ): Promise<unknown>
+  /** 一次外层调用开始与结束（主进程据此显示与清除 Agent 操作提示，BR-13）。 */
+  activity(request: { sessionId: string; callId: string; active: boolean }): void
 }
 
 export interface BrowserToolsOptions {
@@ -144,7 +146,8 @@ export function createBrowserTools(options: BrowserToolsOptions): {
       const stop = new AbortController()
       const timer = pausableTimer(limitMs, () => stop.abort(new Error('timeout')))
       const scriptSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
-      const calls: { fn: string; pageId?: string; ok: boolean }[] = []
+      /** 工具卡用的操作记录：函数、作用的网页与判定时的站点。 */
+      const calls: { fn: string; pageId?: string; site: string | null; ok: boolean }[] = []
       active.set(toolCallId, { remainingMs: timer.remainingMs })
 
       const nested = async (fn: BrowserFunctionName, pageId: string | undefined, args: Record<string, unknown>, site: string | null) => {
@@ -152,9 +155,12 @@ export function createBrowserTools(options: BrowserToolsOptions): {
           { name: BROWSER_FUNCTION_TOOL, args: { function: fn, site, ...(pageId ? { page: pageId } : {}), args, script: code } },
           { signal: scriptSignal, onJudging: timer.judging },
         )
-        calls.push({ fn, ...(pageId ? { pageId } : {}), ok: !outcome.isError })
+        const value = outcome.isError ? undefined : (outcome.details as { value: unknown }).value
+        // tabs.open 作用于它新建的网页：工具卡据此跳到那个 tab。
+        const target = pageId ?? (value as { id?: unknown } | undefined)?.id
+        calls.push({ fn, ...(typeof target === 'string' ? { pageId: target } : {}), site, ok: !outcome.isError })
         if (outcome.isError) throw new Error(textOf(outcome.content))
-        return (outcome.details as { value: unknown }).value
+        return value
       }
       const globals = browserGlobals({ sessionId, port, pointers, context, nested })
       const sandbox = new CodemodeSandbox({
@@ -163,6 +169,7 @@ export function createBrowserTools(options: BrowserToolsOptions): {
         globals,
         ...(options.sandbox ? { wasm: loadQuickJSWasm(options.sandbox.wasmPath), workerUrl: options.sandbox.workerUrl } : {}),
       })
+      port.activity({ sessionId, callId: toolCallId, active: true })
       try {
         const result = await sandbox.execute(code, { signal: scriptSignal })
         const ended: BrowserEnding = result.ok
@@ -177,6 +184,7 @@ export function createBrowserTools(options: BrowserToolsOptions): {
       } finally {
         timer.clear()
         active.delete(toolCallId)
+        port.activity({ sessionId, callId: toolCallId, active: false })
         await sandbox.close()
       }
     },

@@ -171,6 +171,14 @@ export function setRightPanelExpanded(sessionId: string | null, expanded: boolea
   update(sessionId, { ...layout, expanded })
 }
 
+/** 展开右栏并选中已有的 tab（Agent 首次使用浏览器、工具卡跳到网页）；tab 不存在时不变，返回是否存在。 */
+export function revealPage(sessionId: string, key: RightPanelTabKey): boolean {
+  const layout = getRightPanelLayout(sessionId)
+  if (!layout.tabs.includes(key)) return false
+  if (layout.active !== key || !layout.expanded) update(sessionId, { ...layout, active: key, expanded: true })
+  return true
+}
+
 export function selectPage(sessionId: string, key: RightPanelTabKey) {
   const layout = getRightPanelLayout(sessionId)
   if (layout.tabs.includes(key)) update(sessionId, { ...layout, active: key })

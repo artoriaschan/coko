@@ -47,6 +47,8 @@ export function createBrowserExecutor(options: {
   host: (sessionId: string, pageId: string, signal: AbortSignal) => Promise<PageHost>
   windowOpen: () => boolean
   sidecarPort: () => number | undefined
+  /** 请求通过校验、即将作用于某个网页时调用（tabs.open 为新建的网页）：Agent 操作提示与首次使用的展开（BR-13、BR-14）。 */
+  onTarget?: (call: SidecarBrowserCall, pageId: string) => void
 }): BrowserExecutor {
   const { pages } = options
   const queues = new Map<string, Promise<unknown>>()
@@ -60,6 +62,7 @@ export function createBrowserExecutor(options: {
   const existing = (call: SidecarBrowserCall) => {
     const page = call.pageId === undefined ? undefined : pages.get(call.sessionId, call.pageId)
     if (!page) throw new BrowserCallError('page-not-found', `No page ${call.pageId ?? ''} in this session.`)
+    options.onTarget?.(call, page.id)
     return page
   }
   const loadWait = (call: SidecarBrowserCall) => Math.min(LOAD_WAIT_MS, call.deadlineMs)
@@ -84,6 +87,7 @@ export function createBrowserExecutor(options: {
         // 先建空白网页再加载：与 page.goto 同一条加载路径，等待与失败的报告一致。
         const page = pages.create(call.sessionId)
         log.info('browser page created', { sessionId: call.sessionId, pageId: page.id, by: 'agent' })
+        options.onTarget?.(call, page.id)
         const host = await options.host(call.sessionId, page.id, signal)
         return { id: page.id, ...loaded(url, await host.load(url, loadWait(call))) }
       }

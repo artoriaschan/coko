@@ -14,6 +14,8 @@ export interface FakeBrowserMain {
   readonly calls: SidecarBrowserCall[]
   /** 收到的 browser.call.cancel 的 requestId。 */
   readonly cancels: number[]
+  /** 收到的 browser.activity（外层调用开始与结束），calls 为当时已收到的请求数。 */
+  readonly activity: { sessionId: string; callId: string; active: boolean; calls: number }[]
   /** 请求开始与应答的先后（`start <requestId>` / `end <requestId>`），用于检查请求是否交叠。 */
   readonly timeline: string[]
   /** 设置某个 Session 的网页并推送 browser.pages。 */
@@ -26,6 +28,7 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
   const calls: SidecarBrowserCall[] = []
   const cancels: number[] = []
   const timeline: string[] = []
+  const activity: FakeBrowserMain['activity'][number][] = []
   const hung = new Set<string>()
   const sessions = new Map<string, { pages: FakePage[]; selected?: string; nextId: number }>()
   const stateOf = (sessionId: string) => {
@@ -65,6 +68,8 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
 
   sidecar.onMessage((message) => {
     if (message.type === 'browser.call.cancel') cancels.push(message.requestId)
+    if (message.type === 'browser.activity')
+      activity.push({ sessionId: message.sessionId, callId: message.callId, active: message.active, calls: calls.length })
     if (message.type !== 'browser.call') return
     calls.push(message)
     timeline.push(`start ${message.requestId}`)
@@ -83,6 +88,7 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
   return {
     calls,
     cancels,
+    activity,
     timeline,
     setPages(sessionId, pages, selected) {
       const state = stateOf(sessionId)

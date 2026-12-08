@@ -219,3 +219,129 @@ it(
     expect(log.match(/"debugger reattach"/g)).toHaveLength(1)
   },
 )
+
+it(
+  'Electron: Agent 第一次使用浏览器时右栏展开并选中该网页，之后不改选中项；操作期间工具栏有提示，中断 Run 后消失；工具卡的站点跳到网页，网页关闭后不可点击（AC-34、BR-13、AC-30 的工具卡）',
+  { timeout: 120_000 },
+  async () => {
+    const site = await staticSite()
+    // /slow 两秒后返回（Agent 的 tabs.open 等它加载完）；/hang 不返回（中断 Run 时仍在加载）。
+    const slow = createServer((req, res) => {
+      const path = new URL(req.url ?? '/', 'http://localhost').pathname
+      if (path === '/slow') setTimeout(() => res.writeHead(200, { 'content-type': 'text/html' }).end('<title>Slow page</title><p>slow</p>'), 2_000)
+      else if (path !== '/hang') res.writeHead(404).end()
+    })
+    await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve))
+    onTestFinished(
+      () =>
+        new Promise<void>((resolve) => {
+          slow.closeAllConnections()
+          slow.close(() => resolve())
+        }),
+    )
+    const slowOrigin = `http://127.0.0.1:${(slow.address() as { port: number }).port}`
+    const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-reveal-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const workspace = join(root, 'workspace')
+    await mkdir(workspace)
+    const browser = (id: string, code: string) => ({ content: [{ type: 'toolCall', name: 'browser', id, arguments: { code } }] })
+    const script = join(root, 'faux.json')
+    await writeFile(
+      script,
+      JSON.stringify({
+        responses: [
+          { match: 'FIRST', ...browser('a1', `await tabs.open('${slowOrigin}/slow')\nreturn await page.info()`) },
+          { match: 'FIRST', content: 'first' },
+          { match: 'SECOND', ...browser('a2', `await tabs.open('${site.origin}/agent')`) },
+          { match: 'SECOND', content: 'second' },
+          // 操作用户选中的网页（id 2），停在一直加载的地址上。
+          { match: 'THIRD', ...browser('a3', `await tabs.get('2')\nawait page.goto('${slowOrigin}/hang')`) },
+          { match: 'THIRD', content: 'never' },
+        ],
+      }),
+    )
+    const launched = await launchApp({ COKO_FAUX_SCRIPT: script }, { dir: root })
+    onTestFinished(() => launched.dispose())
+    const page = launched.window
+    await waitConnected(page)
+    const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent reveal' })
+    const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Reveal' })
+    await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
+    await page.reload()
+    await waitConnected(page)
+    await page.locator(`[data-session-id="${sessionId}"]`).first().click()
+    const panel = rightPanel(page)
+    const layout = () =>
+      page.evaluate((id) => JSON.parse(localStorage.getItem(`coko.right-panel.v1.${id}`) ?? 'null') as { active: string; expanded: boolean } | null, sessionId)
+    expect((await layout())?.expanded ?? false).toBe(false)
+    expect(await panel.isVisible()).toBe(false)
+    const runEnds = async () =>
+      (await api<{ entries: Entry[] }>(page, 'GET', `/api/sessions/${sessionId}`)).entries.filter((entry) => entry.kind === 'run_end').length
+    const hint = panel.getByRole('status', { name: /^(Agent 正在操作这个网页|The agent is working on this page)$/ })
+
+    // 第一次使用：脚本还在等网页加载时右栏已展开并选中它，工具栏显示提示；调用结束后提示消失。
+    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'FIRST' })
+    await hint.waitFor({ timeout: 10_000 })
+    expect(await runEnds()).toBe(0)
+    expect(await layout()).toMatchObject({ active: 'browser:1', expanded: true })
+    await expect.poll(runEnds, { timeout: 30_000 }).toBe(1)
+    await hint.waitFor({ state: 'detached' })
+    await panel.getByRole('tab', { name: 'Slow page', exact: true }).waitFor()
+
+    // 用户切到自己新开的网页；Agent 再开网页：选中项与展开状态不变。
+    await panel.getByRole('button', { name: /^(新标签页|New tab)$/ }).click()
+    await panel.getByRole('button', { name: /^(浏览器|Browser)$/ }).click()
+    const address = panel.getByRole('textbox', { name: ADDRESS })
+    await expect.poll(() => address.evaluate((element) => element === document.activeElement)).toBe(true)
+    await address.fill(`${site.origin}/mine`)
+    await address.press('Enter')
+    await panel.getByRole('tab', { name: 'User page', exact: true }).waitFor()
+    expect(await layout()).toMatchObject({ active: 'browser:2', expanded: true })
+    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'SECOND' })
+    await expect.poll(runEnds, { timeout: 30_000 }).toBe(2)
+    await panel.getByRole('tab', { name: 'Agent page', exact: true }).waitFor()
+    expect(await layout()).toMatchObject({ active: 'browser:2', expanded: true })
+
+    // Agent 操作用户正在看的网页：提示出现，用户照常使用地址栏；中断 Run 后提示消失，网页留在原处（tab 与选中项不变）。
+    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'THIRD' })
+    await hint.waitFor({ timeout: 10_000 })
+    await address.fill(`${site.origin}/typed`)
+    expect(await address.inputValue()).toBe(`${site.origin}/typed`)
+    await api(page, 'POST', `/api/sessions/${sessionId}/abort`, {})
+    await expect.poll(runEnds, { timeout: 30_000 }).toBe(3)
+    await hint.waitFor({ state: 'detached' })
+    expect(await layout()).toMatchObject({ active: 'browser:2', expanded: true })
+    expect((await page.evaluate(() => window.coko!.listBrowserPages()))[sessionId]!.map((entry) => entry.id)).toEqual(['1', '2', '3'])
+
+    // 工具卡：展开过程分组，第一次调用的卡片标题行是站点与操作；点击站点跳到它打开的网页。
+    const cards = page.locator('[data-slot="tool-card"][data-tool="browser"]')
+    const first = cards.first()
+    // 折叠的过程分组逐层展开（展开后才出现下一层），直到第一张卡片可见。
+    await expect
+      .poll(
+        async () => {
+          await page.evaluate(() =>
+            document
+              .querySelector<HTMLButtonElement>(
+                '[data-slot="run-process-control"][aria-expanded="false"], [data-slot="process-group-header"][aria-expanded="false"]',
+              )
+              ?.click(),
+          )
+          return first.isVisible()
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true)
+    await expect.poll(() => first.textContent()).toContain('127.0.0.1 · tabs.open, page.info')
+    await first.getByRole('button').first().click()
+    const show = first.getByRole('button', { name: /^(在右栏查看 127\.0\.0\.1|Show 127\.0\.0\.1 in the sidebar)$/ })
+    await show.click()
+    await expect.poll(layout).toMatchObject({ active: 'browser:1', expanded: true })
+    await expect.poll(() => panel.getByRole('tab', { name: 'Slow page', exact: true }).getAttribute('aria-selected')).toBe('true')
+
+    // 网页关闭后站点不可点击。
+    await panel.getByRole('button', { name: /^(关闭 ?Slow page|Close Slow page)$/ }).click()
+    await show.waitFor({ state: 'detached' })
+    expect(await first.locator('[data-browser-site][data-closed]').textContent()).toBe('127.0.0.1')
+  },
+)
