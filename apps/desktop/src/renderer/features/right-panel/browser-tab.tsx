@@ -23,6 +23,8 @@ export interface WebPage extends EventTarget {
 
 /** 主进程拦下这个容器的一次导航（main/browser-guest.ts）；真实容器由桥的通知转成这个事件，替身直接派发。 */
 export const BLOCKED_EVENT = 'coko-blocked'
+/** 主进程拦下这个容器发起的一次下载（main/browser-guest.ts）；派发方式同 BLOCKED_EVENT。 */
+export const DOWNLOAD_BLOCKED_EVENT = 'coko-download-blocked'
 
 /** 网页容器：首次挂载时加载 src，之后的导航经 onPage 交出的对象。onPage 须为稳定的函数。 */
 export type WebPageSurface = (props: { src: string; onPage: (page: WebPage | null) => void }) => React.ReactNode
@@ -32,10 +34,10 @@ function WebviewSurface({ src, onPage }: { src: string; onPage: (page: WebPage |
   const node = React.useRef<(WebPage & { getWebContentsId(): number }) | null>(null)
   React.useEffect(
     () =>
-      window.coko?.onBrowserBlocked((webContentsId) => {
+      window.coko?.onBrowserBlocked((webContentsId, kind) => {
         const webview = node.current
         try {
-          if (webview?.getWebContentsId() === webContentsId) webview.dispatchEvent(new Event(BLOCKED_EVENT))
+          if (webview?.getWebContentsId() === webContentsId) webview.dispatchEvent(new Event(kind === 'download' ? DOWNLOAD_BLOCKED_EVENT : BLOCKED_EVENT))
         } catch {
           /* 尚未附着，不会是它。 */
         }
@@ -82,7 +84,7 @@ interface Failure {
   url: string
   description: string
 }
-type Hint = 'invalidAddress' | 'blockedAddress'
+type Hint = 'invalidAddress' | 'blockedAddress' | 'downloadBlocked'
 
 export function BrowserTab({ sessionId }: RightPanelTabProps) {
   // 每个 Session 一个网页：切换 Session 时换一个新的网页容器。
@@ -130,6 +132,7 @@ function BrowserPage({ sessionId }: RightPanelTabProps) {
     })
     // 主进程拦下的导航（页面自身的跳转、地址栏里的 Sidecar 端口）：网页留在原处，这里只负责提示。
     on(BLOCKED_EVENT, () => setHint('blockedAddress'))
+    on(DOWNLOAD_BLOCKED_EVENT, () => setHint('downloadBlocked'))
     // file: 由 Chromium 在网页进程里直接拒绝，不产生导航事件，只留下这条控制台错误；
     // ponytail: 按 Chromium 的固定文案识别，页面里引用 file: 子资源时也会提示。
     on('console-message', (event) => {
@@ -255,13 +258,14 @@ function BrowserPage({ sessionId }: RightPanelTabProps) {
           </div>
         )}
         {hint && (
-          <p
-            id={hintId}
-            role="alert"
-            className="absolute inset-x-0 top-0 border-b-hairline border-border bg-background px-3 py-1.5 text-ui-small text-foreground"
-          >
-            {t(`browser.${hint}`)}
-          </p>
+          <div className="absolute inset-x-0 top-0 flex items-center gap-1 border-b-hairline border-border bg-background py-0.5 pl-3 pr-1">
+            <p id={hintId} role="alert" className="min-w-0 flex-1 py-1 text-ui-small text-foreground">
+              {t(`browser.${hint}`)}
+            </p>
+            <IconButton size="icon-sm" tooltipSide="bottom" label={t('browser.dismissHint')} onClick={() => setHint(null)}>
+              <IconX aria-hidden className="size-4" />
+            </IconButton>
+          </div>
         )}
       </div>
     </div>
