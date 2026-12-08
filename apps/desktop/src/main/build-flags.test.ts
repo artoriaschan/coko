@@ -24,6 +24,8 @@ describe('构建期标志', () => {
       COKO_TEST_CLOCK: '1',
       COKO_E2E_BACKGROUND: '1',
       COKO_TEST_UPDATE_FEED_URL: 'http://127.0.0.1:9/feed',
+      COKO_TEST_CHROME_DATA_DIR: '/tmp/chrome',
+      COKO_TEST_CHROME_KEY_FILE: '/tmp/key',
       COKO_USER_DATA_DIR: '/tmp/user-data',
       COKO_HOME: '/tmp/home',
       PATH: '/usr/bin',
@@ -31,6 +33,8 @@ describe('构建期标志', () => {
     expect(ignoredTestHooks(env, { packaged: true, testBuild: false })).toEqual([
       'COKO_E2E_BACKGROUND',
       'COKO_FAUX_SCRIPT',
+      'COKO_TEST_CHROME_DATA_DIR',
+      'COKO_TEST_CHROME_KEY_FILE',
       'COKO_TEST_CLOCK',
       'COKO_TEST_UPDATE_FEED_URL',
     ])

@@ -110,3 +110,18 @@ it.each(['zh', 'en'] as const)('%s：390px 不溢出，明暗主题下说明可�
   await userEvent.keyboard('{Enter}')
   await expect.poll(() => clear.mock.calls.length).toBe(1)
 })
+
+it.each([
+  ['zh', '从浏览器导入登录状态', '选择要导入的站点。只复制一次，之后不会同步。导入时系统可能会请求访问钥匙串。'],
+  ['en', 'Import sign-ins from a browser', "Choose the sites to import. This is a one-time copy and won't stay in sync. macOS may ask for Keychain access."],
+] as const)('%s：从浏览器导入登录状态的入口打开导入对话框（BR-23）', async (locale, title, hint) => {
+  const screen = await renderSection(locale, async () => true)
+  const button = screen.getByRole('button', { name: title })
+  await expect.element(button).toHaveAccessibleDescription(hint)
+  await button.click()
+  const dialog = screen.getByRole('dialog', { name: title })
+  await expect.element(dialog).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.poll(() => document.activeElement).toBe(button.element())
+})

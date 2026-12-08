@@ -1,5 +1,5 @@
 // 发布构建（不带 COKO_TEST_BUILD）的产物 E2E，只在 COKO_RELEASE_E2E=1 时运行（vitest.release.config.ts）。
-// 对手用例：发布构建忽略测试钩子。以 COKO_FAUX_SCRIPT、COKO_TEST_CLOCK、COKO_E2E_BACKGROUND、COKO_TEST_UPDATE_FEED_URL 启动打包应用，
+// 对手用例：发布构建忽略测试钩子。以 COKO_FAUX_SCRIPT、COKO_TEST_CLOCK、COKO_E2E_BACKGROUND、COKO_TEST_UPDATE_FEED_URL、COKO_TEST_CHROME_* 启动打包应用，
 // 断言没有可用模型、日志列出被忽略的名字、POST /api/test/clock 404、测试更新源收不到请求（auto update disabled { reason: no-feed }），
 // 随包 ripgrep 与 node-pty 被加载；make 的 .zip / .dmg 存在，dmg 只读挂载后有 Coko.app，记录 codesign --verify 的结果后卸载。
 // 发布构建忽略后台模式，窗口会出现：以 open -g -n 启动（不激活），经 CDP 连接；进程号从 CDP 的 SystemInfo 读取，只结束这些进程。
@@ -130,6 +130,9 @@ describe.skipIf(process.platform !== 'darwin')('发布构建产物', { timeout: 
       COKO_TEST_CLOCK: '1',
       COKO_E2E_BACKGROUND: '1',
       COKO_TEST_UPDATE_FEED_URL: `http://127.0.0.1:${(feed.address() as AddressInfo).port}/feed`,
+      // cookie 导入的来源钩子（main 的 cookie-import.ts）：只断言被列为忽略，不打开导入对话框，以免读取本机真实的浏览器数据。
+      COKO_TEST_CHROME_DATA_DIR: join(root, 'chrome'),
+      COKO_TEST_CHROME_KEY_FILE: join(root, 'chrome-key'),
     }
     const { page, pid } = await launchRelease(root, { COKO_USER_DATA_DIR: userData, COKO_HOME: join(root, 'coko-home'), ...hooks })
     await waitFor(async () => (await page.locator('[role="status"]').getAttribute('data-connection')) === 'connected', 60_000, 'sidecar connected')

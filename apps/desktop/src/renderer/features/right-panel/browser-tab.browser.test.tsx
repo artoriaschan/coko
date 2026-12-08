@@ -214,6 +214,27 @@ describe('浏览器页', () => {
   })
 })
 
+describe('从浏览器导入登录状态（BR-23）', () => {
+  it.each([
+    ['en', 'More', 'Import sign-ins from a browser…', 'Import sign-ins from a browser'],
+    ['zh', '更多', '从浏览器导入登录状态…', '从浏览器导入登录状态'],
+  ] as const)('%s：工具栏的更多菜单打开导入对话框，键盘可达', async (locale, more, item, title) => {
+    const { screen } = await setup(locale)
+    const button = screen.getByRole('button', { name: more, exact: true })
+    await expect.element(button).toBeEnabled()
+    const trigger = button.element() as HTMLElement
+    trigger.focus()
+    await userEvent.keyboard('{Enter}')
+    await expect.element(screen.getByRole('menuitem', { name: item })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+    const dialog = screen.getByRole('dialog', { name: title })
+    await expect.element(dialog).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await expect.element(dialog).not.toBeInTheDocument()
+    await expect.poll(() => document.activeElement).toBe(trigger)
+  })
+})
+
 describe('browserPageLabel', () => {
   it('页面标题优先；没有标题（Chromium 以网址代替）时为主机名；没有网页时为空', () => {
     expect(browserPageLabel('Docs', 'https://example.test/docs')).toBe('Docs')
