@@ -47,14 +47,30 @@ lifecycle: active
 
 被拦下的主框架导航由主进程经 IPC `coko:browser-blocked`（参数为容器的 webContents id）通知浏览器页显示提示。Sidecar 重启换端口期间按新的就绪端口判断；重启前的端口已无人监听。
 
-页面请求开新窗口目前一律拒绝。站点权限请求、下载、HTTP 认证和 JS 对话框尚未按内置浏览器规则收紧，沿用 Electron 对该分区的默认处理。
+页面请求开新窗口目前一律拒绝。
+
+## 被拒绝或自动处理的网页行为
+
+内置浏览器不提供以下能力。限制作用于内置浏览器分区里的全部网页容器，包括同一 Session 的其他网页。
+
+| 行为 | 表现 | 实施 |
+| --- | --- | --- |
+| 站点权限请求（摄像头、麦克风、定位、通知、全屏等） | 一律拒绝，不出现授权框；`navigator.permissions.query` 也报告拒绝 | 分区的权限请求与权限检查处理器都返回拒绝，日志 `page permission denied` |
+| HTTP 认证 | 不弹认证框，请求以未认证结束，页面显示服务器返回的内容（通常是 401 页面） | 网页容器的 `login` 事件不应答（Electron 默认取消），日志 `page http auth refused` |
+| 下载（链接、`download` 属性、服务器的附件响应） | 不产生文件；网页区域顶部提示“内置浏览器不支持下载，可以在系统浏览器中打开这个网页。”，提示可以关闭，不遮挡工具栏 | 分区的 `will-download` 取消下载，日志 `page download blocked`，经 IPC `coko:browser-blocked`（种类 `download`）通知浏览器页 |
+| JS 对话框（alert、confirm、prompt） | 不出现原生对话框，全部自动接受：confirm 返回 true，prompt 返回默认值（没有默认值时为空串），页面脚本继续执行 | 见下 |
+| 离开页面时的确认（beforeunload） | 不拦住导航 | 网页容器的 `will-prevent-unload` 一律放行 |
+
+JS 对话框经网页容器的调试会话接管：附着时主进程为容器开启 `disableDialogs`，Electron 自己不再弹原生消息框；容器创建后主进程附着 `webContents.debugger`，对 `Page.javascriptDialogOpening` 一律以 `accept` 应答，prompt 的应答文字取默认值。Electron 在网页的主世界里让 `prompt()` 直接抛错，所以调试会话还在每个新文档里注入一个替身，取默认值返回，并经调试会话的绑定报告内容（`runImmediately`，容器的首个网页同样生效）。调试会话在容器创建时即附着，首个网页加载期间弹出的对话框也由它接受。
+
+对话框的类型与内容记在主进程里，按网页容器保留最近 50 条，供 Agent 的函数回执取用（`takePageDialogs`），同时写入日志 `page dialog accepted`（内容截到 200 字）。已知局限：网页容器的调试会话由主进程独占；接管失败（日志 `page dialog handling unavailable`）时对话框按 `disableDialogs` 立即返回，confirm 为 false，prompt 抛错。
 
 ## 验证
 
 - `apps/desktop/src/shared/browser-address.test.ts`：地址栏补全与校验、各协议与 Sidecar 端口的本机写法。
 - `apps/desktop/src/renderer/features/right-panel/browser-tab.browser.test.tsx`：Browser Mode，网页容器用替身（`testing/fake-web-page.tsx`）；工具栏状态、提示、加载中与加载失败、中英文、明暗主题与 390px 宽度、键盘。
 - `apps/desktop/src/renderer/features/settings/browser-section.browser.test.tsx`：Browser Mode，设置浏览器分区的文案、确认与取消、失败提示、中英文、明暗主题、390px 宽度与键盘。
-- `apps/desktop/e2e/builtin-browser.e2e.test.ts`：真实 Electron 与本机静态页服务；地址栏浏览、tab 标题、按钮状态、地址拦截（地址栏与页面跳转）、容器配置与附着拒绝、cookie 跨重启、清除浏览数据后 cookie 与站点存储不再存在且网页重新加载。
+- `apps/desktop/e2e/builtin-browser.e2e.test.ts`：真实 Electron 与本机静态页服务；地址栏浏览、tab 标题、按钮状态、地址拦截（地址栏与页面跳转）、容器配置与附着拒绝、cookie 跨重启；权限请求、HTTP 认证、下载、JS 对话框与离开确认的处理；清除浏览数据后 cookie 与站点存储不再存在且网页重新加载。
 
 ## 延伸阅读
 

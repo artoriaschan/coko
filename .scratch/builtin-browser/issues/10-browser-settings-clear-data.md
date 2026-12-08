@@ -35,3 +35,4 @@ Closed: true
   - `pnpm exec vitest run packages/i18n apps/desktop/src/main apps/desktop/src/shared scripts`：180 例通过；`pnpm run typecheck`、`pnpm run lint`、`pnpm run check:docs` 通过；改动文件 oxfmt 检查通过（仓库里 `process-timeline.css` 与 `docs/ui/*.html` 的既有格式问题与本票无关，未动）。E2E 未出现超时，未观察到并发干扰。
   - 未验证：真实指针 hover 与原生层（静默 CDP 下由 Playwright 驱动真实 Electron 完成点击与键盘）；清除失败的真实触发（Electron `clearStorageData` 失败难以在 E2E 中制造，只在 Browser Mode 用替身验证提示）；多个 Session 同时有已加载网页时的重新加载（当前每个 Session 一个网页且切走即卸载，实现按分区遍历全部 webview，07 / 08 号票落地后由其 E2E 覆盖多容器）。
   - 文档影响：`docs/subsystems/builtin-browser.md` 增加清除浏览数据的范围、入口、失败与重新加载行为，结构入口与验证清单补设置分区；`docs/subsystems/mcp.md` 浏览器预设一节补与内置浏览器的区别，界面与验证段补预设说明；`docs/README.md` 的内置浏览器摘要补清除入口。
+  - 合入 `claude/builtin-browser`（含 09 号票的网页受限行为）后：`bridge.ts`（`onBrowserBlocked` 增加种类参数）、`main/index.ts` 的导入、E2E 文件头与 `builtin-browser.md` 验证清单冲突已解决；重跑 typecheck、lint、check:docs，`builtin-browser` E2E 4 例、i18n / main / shared 单元 152 例、设置与浏览器页 Browser Mode 47 例（系统 Chrome），均通过。

@@ -2,7 +2,7 @@
 // AC-32：地址栏加载、tab 标题、后退/前进/刷新的可用状态、非网址的提示；AC-29 的地址校验：地址栏输入与页面自身跳转到 file:、应用协议、
 // Sidecar 端口的本机写法都被拦截，本机其他端口可以访问；主进程对网页容器的收紧；AC-35：cookie 在应用重启后仍随请求发送；
 // AC-37：设置里清除浏览数据后 cookie 与站点存储不再存在，已打开的网页重新加载。
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,7 +16,7 @@ const INVALID = /请输入以 http 或 https 开头的网址。|Enter a URL that
 
 /** 本机静态页服务：记录每个请求的路径与 Cookie 头。 */
 async function staticSite() {
-  const requests: Array<{ path: string; cookie: string | undefined }> = []
+  const requests: Array<{ path: string; cookie: string | undefined; authorization?: string | undefined }> = []
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     requests.push({ path: url.pathname, cookie: req.headers.cookie })
@@ -29,6 +29,21 @@ async function staticSite() {
       return html('<title>Signed in</title>')
     }
     if (url.pathname === '/account') return html('<title>Account</title>')
+    if (url.pathname === '/dialogs')
+      return html(`<title>Dialogs</title><script>
+        const results = [alert('Hello from alert'), confirm('Proceed?'), prompt('Your name?', 'Ada'), prompt('No default')]
+        document.title = 'Dialogs ' + JSON.stringify(results)
+      </script>`)
+    if (url.pathname === '/leave')
+      return html(`<title>Leave</title><script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = '' })</script>`)
+    if (url.pathname === '/auth') {
+      requests.at(-1)!.authorization = req.headers.authorization
+      res.writeHead(401, { 'www-authenticate': 'Basic realm="coko"', 'content-type': 'text/html; charset=utf-8' })
+      return res.end('<title>Auth required</title><p>401</p>')
+    }
+    if (url.pathname === '/download') return html('<title>Download</title><a id="file" href="/file.txt" download>file</a>')
+    if (url.pathname === '/file.txt')
+      return res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="coko-e2e-download.txt"' }).end('data')
     res.writeHead(404).end()
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -199,6 +214,82 @@ it('Electron: 地址栏浏览本机网页，按钮跟随历史；非网址、fil
   await launched.dispose()
   expect(await readFile(desktopLogPath(root), 'utf8')).toContain('webview attach rejected')
   expect(site.requests.some((r) => r.path === '/rogue')).toBe(false)
+})
+
+/** 在网页里执行脚本；userGesture 让页面获得用户激活（beforeunload 的确认只在有过激活时出现）。 */
+const pageRuns = (launched: LaunchedApp, code: string, userGesture = false) =>
+  launched.app.evaluate(
+    ({ webContents }, { code, userGesture }) => {
+      const guest = webContents.getAllWebContents().find((contents) => contents.getType() === 'webview')!
+      return guest.executeJavaScript(code, userGesture)
+    },
+    { code, userGesture },
+  )
+
+it('Electron: 权限请求与 HTTP 认证被拒绝，下载不执行并提示，JS 对话框与离开确认自动接受（AC-36 的对应部分）', async () => {
+  const site = await staticSite()
+  const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-restricted-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const workspace = join(root, 'workspace')
+  const downloads = join(root, 'downloads')
+  await mkdir(workspace)
+  await mkdir(downloads)
+  const launched = await launchApp({}, { dir: root })
+  onTestFinished(() => launched.dispose())
+  const page = launched.window
+  await waitConnected(page)
+  await seedSession(page, workspace, 'Restricted')
+  const { panel, address } = await openBrowserPage(page, 'Restricted')
+  const visit = async (path: string, tab: string) => {
+    await address.fill(`${site.origin}${path}`)
+    await address.press('Enter')
+    await panel.getByRole('tab', { name: tab }).waitFor()
+  }
+
+  // JS 对话框：首个网页的加载期间就弹出，全部自动接受，prompt 取默认值（没有默认值时为空串），脚本继续执行。
+  await visit('/dialogs', 'Dialogs [null,true,"Ada",""]')
+
+  // 权限请求一律拒绝，权限查询也显示为拒绝。
+  await visit('/a', 'Page A')
+  const permissions = await pageRuns(
+    launched,
+    `Promise.all([
+      navigator.mediaDevices.getUserMedia({ audio: true, video: true }).then(() => 'granted', (e) => e.name),
+      new Promise((resolve) => navigator.geolocation.getCurrentPosition(() => resolve('granted'), (e) => resolve(e.code === e.PERMISSION_DENIED ? 'denied' : String(e.code)))),
+      Notification.requestPermission(),
+      navigator.permissions.query({ name: 'notifications' }).then((s) => s.state),
+    ])`,
+    true,
+  )
+  expect(permissions).toEqual(['NotAllowedError', 'denied', 'denied', 'denied'])
+
+  // 离开页面时的确认不拦住导航。
+  await visit('/leave', 'Leave')
+  await pageRuns(launched, 'document.body.click(); true', true)
+  await visit('/b', 'Page B')
+
+  // HTTP 认证：不弹认证框，请求以未认证结束，页面显示服务器返回的 401 内容。
+  await visit('/auth', 'Auth required')
+  expect(site.requests.filter((r) => r.path === '/auth').map((r) => r.authorization)).toEqual([undefined])
+
+  // 下载：不产生文件，页面区域提示改用系统浏览器，提示可以关闭。
+  // 下载目录指向测试目录且不弹保存框，确保没有拦截时文件会落在这里。
+  await launched.app.evaluate(({ session }, dir) => session.fromPartition('persist:coko-browser').setDownloadPath(dir), downloads)
+  await visit('/download', 'Download')
+  await pageRuns(launched, `document.getElementById('file').click(); true`, true)
+  const DOWNLOAD = /内置浏览器不支持下载，可以在系统浏览器中打开这个网页。|Downloads aren't supported here\. Open this page in your system browser instead\./
+  await expect.poll(() => panel.getByRole('alert').textContent()).toMatch(DOWNLOAD)
+  expect(site.requests.some((r) => r.path === '/file.txt')).toBe(true)
+  await panel.getByRole('button', { name: /^(关闭提示|Dismiss)$/ }).click()
+  await expect.poll(() => panel.getByRole('alert').count()).toBe(0)
+  expect(await readdir(downloads)).toEqual([])
+
+  // 对话框内容被记录（供 Agent 的函数回执使用），桌面日志在退出时刷新。
+  await launched.dispose()
+  const log = await readFile(desktopLogPath(root), 'utf8')
+  for (const message of ['Hello from alert', 'Proceed?', 'Your name?']) expect(log).toContain(message)
+  expect(log).toContain('page permission denied')
+  expect(log).toContain('page download blocked')
 })
 
 it('Electron: 网页设置的 cookie 在应用重启后仍随请求发送；数据位于应用数据目录内', async () => {
