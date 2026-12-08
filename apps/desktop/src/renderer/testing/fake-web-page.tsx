@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { BrowserPageView } from '../../shared/bridge.ts'
+import type { BrowserPageRef, BrowserPageView } from '../../shared/bridge.ts'
 import type { BrowserPagesHost, WebPage } from '../features/browser/browser-pages.ts'
 import type { WebPageSurface } from '../features/browser/browser-surface.tsx'
 
@@ -91,6 +91,8 @@ export function createFakeWebPage() {
 
   const sessions = new Map<string, { nextId: number; pages: BrowserPageView[] }>()
   const listeners = new Set<(sessionId: string, pages: BrowserPageView[]) => void>()
+  const revealListeners = new Set<(sessionId: string, pageId: string) => void>()
+  const activeListeners = new Set<(pages: BrowserPageRef[]) => void>()
   const entry = (sessionId: string) => sessions.get(sessionId) ?? sessions.set(sessionId, { nextId: 1, pages: [] }).get(sessionId)!
   const push = (sessionId: string) => {
     for (const listener of listeners) listener(sessionId, [...entry(sessionId).pages])
@@ -105,6 +107,12 @@ export function createFakeWebPage() {
   const host: BrowserPagesHost & {
     openWindow(sessionId: string, url: string): void
     restore(sessionId: string, url: string, title: string): BrowserPageView
+    /** Agent 新开网页（主进程推送列表）；返回新网页。 */
+    agentOpen(sessionId: string, url: string): BrowserPageView
+    /** 主进程的 coko:browser-reveal（Agent 第一次使用浏览器）。 */
+    reveal(sessionId: string, pageId: string): void
+    /** 主进程的 coko:browser-agent-active（全量）。 */
+    agentActive(pages: BrowserPageRef[]): void
   } = {
     listBrowserPages: async () => Object.fromEntries([...sessions].filter(([, value]) => value.pages.length > 0).map(([id, value]) => [id, [...value.pages]])),
     createBrowserPage: async (sessionId) => add(sessionId, '', true),
@@ -128,7 +136,22 @@ export function createFakeWebPage() {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
+    onBrowserReveal: (listener) => {
+      revealListeners.add(listener)
+      return () => void revealListeners.delete(listener)
+    },
+    onBrowserAgentActive: (listener) => {
+      activeListeners.add(listener)
+      return () => void activeListeners.delete(listener)
+    },
     openWindow: (sessionId, url) => void add(sessionId, url, true),
+    agentOpen: (sessionId, url) => add(sessionId, url, true),
+    reveal: (sessionId, pageId) => {
+      for (const listener of revealListeners) listener(sessionId, pageId)
+    },
+    agentActive: (refs) => {
+      for (const listener of activeListeners) listener(refs)
+    },
     restore: (sessionId, url, title) => add(sessionId, url, false, title),
   }
   return { page, pages, live, Surface, host }

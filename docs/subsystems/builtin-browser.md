@@ -1,12 +1,12 @@
 ---
 kind: reference
-description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、pi-codemode 脚本环境、tabs / page 函数与 page 指针、bu.state / bu.click / bu.type 的状态文本、id、可操作性校验与回执、page.evaluate / waitFor / snapshot / 坐标与按键动作 / 截图 / console 与 JS 对话框回执、调试会话的生命周期与跨进程 iframe 的已知限制、嵌套调用与控制通道上的浏览器请求、时限、结果格式、page.cdp 与原始 CDP 拒绝名单、站点许可（Browser 规则、各模式、跨站跳转、tabs.list 的遮蔽）与站点复核、恢复与分发）。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
+description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、pi-codemode 脚本环境、tabs / page 函数与 page 指针、bu.state / bu.click / bu.type 的状态文本、id、可操作性校验与回执、page.evaluate / waitFor / snapshot / 坐标与按键动作 / 截图 / console 与 JS 对话框回执、调试会话的生命周期与跨进程 iframe 的已知限制、嵌套调用与控制通道上的浏览器请求、时限、结果格式、page.cdp 与原始 CDP 拒绝名单、站点许可（Browser 规则、各模式、跨站跳转、tabs.list 的遮蔽）与站点复核、恢复与分发），Agent 操作时的工具栏提示、首次使用时展开右栏与 browser 工具卡。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
 lifecycle: active
 ---
 
 # 内置浏览器
 
-本文说明右栏浏览器页当前的用户侧行为、地址限制与 Agent 的浏览器脚本工具。浏览器页是一个真实的网页容器（Electron `<webview>`），用户可以输入网址浏览、登录；一个 Session 可以同时打开多个网页，每个网页是右栏的一个 tab；网页属于它所在的 Session，切到别的 Session 后保持加载，应用重启后列表恢复。Agent 经 `browser` 工具执行一段脚本来新开网页、导航、读取标题与网址、读取页面状态并按 id 点击与输入（见[下文](#agent-的浏览器脚本工具)），第一次在某个站点上读或操作时先询问用户（[站点许可](#站点许可)）；选“本会话总是允许”或“总是允许”后该站点不再询问；脚本还能在页面里执行 JS、按坐标与按键操作、截图、读取 console 与发原始 CDP 命令。
+本文说明右栏浏览器页当前的用户侧行为、地址限制与 Agent 的浏览器脚本工具。浏览器页是一个真实的网页容器（Electron `<webview>`），用户可以输入网址浏览、登录；一个 Session 可以同时打开多个网页，每个网页是右栏的一个 tab；网页属于它所在的 Session，切到别的 Session 后保持加载，应用重启后列表恢复。Agent 经 `browser` 工具执行一段脚本来新开网页、导航、读取标题与网址、读取页面状态并按 id 点击与输入（见[下文](#agent-的浏览器脚本工具)），第一次在某个站点上读或操作时先询问用户（[站点许可](#站点许可)）；选“本会话总是允许”或“总是允许”后该站点不再询问；Agent 操作某个网页时它的工具栏有提示，对话里的工具卡显示涉及的站点、操作与截图并可跳到网页（见[Agent 操作时的界面](#agent-操作时的界面)）；脚本还能在页面里执行 JS、按坐标与按键操作、截图、读取 console 与发原始 CDP 命令。
 
 ## 结构入口
 
@@ -16,7 +16,8 @@ lifecycle: active
 | `apps/desktop/src/main/browser-guest.ts` | 主进程收紧：附着校验与配置覆盖、网页容器的导航拦截、分区请求拦截、拦截通知、JS 对话框的接管与缓冲、console 缓冲；清除浏览数据 |
 | `apps/desktop/src/main/browser/pages.ts` | 网页列表的权威数据（每个 Session 的网页、网址、标题、是否已加载）与 `COKO_HOME/data/browser/pages.json` 的持久化 |
 | `apps/desktop/src/main/browser/surface.ts` | 网页列表与渲染层之间的 IPC（读取、新建、关闭、加载、认领）与推送，网页容器的认领校验与网址回写，页面请求的新窗口，Session 删除通知与启动对账 |
-| `apps/server/src/adapters/browser-ipc.ts`、`packages/protocol/src/control-browser.ts` | Sidecar 一侧：永久删除 Session 时通知主进程（`browser.sessions-deleted`），回答主进程的启动对账（`browser.sessions-exist`）；保存主进程推送的网页镜像（`browser.pages`），把浏览器函数发给主进程（`browser.call` / `browser.call.cancel`） |
+| `apps/server/src/adapters/browser-ipc.ts`、`packages/protocol/src/control-browser.ts` | Sidecar 一侧：永久删除 Session 时通知主进程（`browser.sessions-deleted`），回答主进程的启动对账（`browser.sessions-exist`）；保存主进程推送的网页镜像（`browser.pages`），把浏览器函数发给主进程（`browser.call` / `browser.call.cancel`），报告外层调用的开始与结束（`browser.activity`） |
+| `apps/desktop/src/renderer/features/conversation/browser-tool-details.tsx` | 对话里 `browser` 调用的工具卡：站点、操作序列、截图缩略图与跳到网页 |
 | `packages/agent/src/tools/browser/` | `browser` 工具与只供嵌套调用的 `browser_function`：pi-codemode 脚本执行、浏览器函数、`page` 指针、自管时限、结果组装；`codemode-worker.ts` 是打包时的工作线程入口 |
 | `apps/server/src/application/context/browser.ts` | 注册条件、权限类 `browser`、系统提示里的一句、打包产物里 wasm 与工作线程入口的定位 |
 | `apps/desktop/src/main/browser/executor.ts` | 主进程执行端：每个 Session 的串行队列、站点复核、地址规则、`tabs.*`、`page.*` 与 `bu.*` 的执行与各自上限、参数校验、对话框随结果交回、窗口关闭与网页不存在的报错 |
@@ -57,11 +58,11 @@ lifecycle: active
 
 **创建与认领。** 渲染层为每个已加载的网页渲染 `<webview src="about:blank">`；主进程附着时把初始地址强制为空白页，网页容器只有经认领才会加载网页的网址。空白页的 `dom-ready` 之后，渲染层经 IPC `coko:claim-browser-page`（Session、网页 id、容器的 webContents id）交给主进程认领，全部满足才绑定：请求来自主窗口主框架；容器是主窗口附着、使用内置浏览器分区、尚未认领的 `<webview>`；网页存在、已加载、还没有容器。认领后主进程附着调试会话（见下文 JS 对话框）、加载网页记录的网址，并把空白页从后退历史里去掉；日志 `webview claimed`，拒绝时 `webview claim rejected`（带原因）。附着后 10 秒内没有被认领的容器由主进程关闭，日志 `webview unclaimed`。渲染层在认领完成前收到的地址栏输入，认领后再加载。
 
-**持久化与恢复。** 列表写在主数据根的 `COKO_HOME/data/browser/pages.json`（权限 0600，形状 `{ version: 1, sessions: { <sessionId>: { nextId, pages: [{ id, url, title }] } } }`），变化后 500 ms 去抖，写临时文件再改名；写入失败记 `browser pages persist failed` 并保留内存状态，下一次变化重试；文件不合法或版本未知时改名为 `pages.json.corrupt-<时间戳>`（日志 `browser pages corrupt`），从空列表开始。cookie 等浏览数据仍在 Electron userData 的分区里。应用重启后各 Session 的网页 tab 按网址与标题恢复，全部未加载，不发出任何请求；用户选中某个网页（浏览器页选中且显示在屏幕上）时渲染层发 IPC `coko:activate-browser-page`，主进程标为已加载，渲染层随后挂载容器并认领、加载。渲染层重新加载或主窗口关闭后重新打开时，网页容器随之销毁；新的渲染层从主进程读回列表，已加载的网页重新挂载并重新加载。
+**持久化与恢复。** 列表写在主数据根的 `COKO_HOME/data/browser/pages.json`（权限 0600，形状 `{ version: 1, sessions: { <sessionId>: { nextId, agentUsed?, pages: [{ id, url, title }] } } }`，`agentUsed` 记 Agent 是否已在该 Session 使用过浏览器，见[Agent 操作时的界面](#agent-操作时的界面)），变化后 500 ms 去抖，写临时文件再改名；写入失败记 `browser pages persist failed` 并保留内存状态，下一次变化重试；文件不合法或版本未知时改名为 `pages.json.corrupt-<时间戳>`（日志 `browser pages corrupt`），从空列表开始。cookie 等浏览数据仍在 Electron userData 的分区里。应用重启后各 Session 的网页 tab 按网址与标题恢复，全部未加载，不发出任何请求；用户选中某个网页（浏览器页选中且显示在屏幕上）时渲染层发 IPC `coko:activate-browser-page`，主进程标为已加载，渲染层随后挂载容器并认领、加载。渲染层重新加载或主窗口关闭后重新打开时，网页容器随之销毁；新的渲染层从主进程读回列表，已加载的网页重新挂载并重新加载。
 
 **归档、删除、回退、分叉与交接。** 归档与恢复不改网页列表。永久删除 Session 时，Sidecar 在删除整棵 Session 树后经控制通道发 `browser.sessions-deleted`（含子 Session），主进程删除这些 Session 的网页记录、关闭它们的容器并推送，渲染层同时按删除结果清除右栏布局键。Sidecar 每次就绪后，主进程以 `browser.sessions-exist` 询问列表里的 Session 是否仍存在，删掉不存在的，补上删除通知丢失的情况（日志 `browser sessions forgotten`）。分叉与交接产生的新 Session 没有网页；回退不改变已打开的网页与页面状态。
 
-IPC 一览（都只接受主窗口主框架）：`coko:list-browser-pages`（全部 Session 的网页）、`coko:create-browser-page`（新开空白网页）、`coko:close-browser-page`、`coko:activate-browser-page`、`coko:claim-browser-page`、`coko:select-browser-page`（某个 Session 右栏选中的网页，渲染层在右栏布局变化时只报变化；主进程只存在内存里）；主进程推送 `coko:browser-pages`（某个 Session 的全部网页，删除的 Session 为空列表）。
+IPC 一览（都只接受主窗口主框架）：`coko:list-browser-pages`（全部 Session 的网页）、`coko:create-browser-page`（新开空白网页）、`coko:close-browser-page`、`coko:activate-browser-page`、`coko:claim-browser-page`、`coko:select-browser-page`（某个 Session 右栏选中的网页，渲染层在右栏布局变化时只报变化；主进程只存在内存里）；主进程推送 `coko:browser-pages`（某个 Session 的全部网页，删除的 Session 为空列表）、`coko:browser-reveal`（Agent 在某个 Session 第一次使用浏览器，参数为 Session 与首个被操作的网页）与 `coko:browser-agent-active`（Agent 正在操作的网页的全量列表）。
 
 ## 新窗口
 
@@ -159,7 +160,7 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 
 **时限。** 缺省 60 秒，`timeout_ms` 最长 120 秒；嵌套调用处于判定阶段（Hook、Reviewer、等待审批）时暂停计时。工作线程里的虚拟机没有中断预算：不调用任何函数的死循环同样由这个时限结束，工作线程被终止。超时与 Run 中断都立即终止脚本，已完成的浏览器操作不撤销。
 
-**结果。** 工具结果的文本为固定的不可信声明一行，随后脚本的 text / console 输出与返回值（`[return] <JSON>`）或错误（`[error] <调用栈>`，行号按脚本 `codemode.js:<行>:<列>`）整体放在 `<browser_output>` 标记块内；块内出现的 `</browser_output` 转义为 `<\/browser_output`。超时在块后注明 `[script timed out after <n>s]`，Run 中断注明 `[script stopped: the run was interrupted]`；脚本报错、超时与中断的结果为错误结果。块内文本超过 2000 行或 50 KB 时保留开头并加 `[output truncated]`，返回值或错误仍在块内末尾，全文落盘，结果末尾为 `Full output: <path>`。图片块排在文本块之后。`details`（不发给模型，供工具卡）为 `{ calls: [{ fn, pageId?, ok }], images, dropped, ended }`：各次函数调用、进结果的图片张数、丢弃的张数与结束方式。Sidecar 日志 `browser script`（调用 id、函数次数、图片数、结束方式、用时、判定阶段用时）与 `browser call` / `browser call failed`，主进程日志 `browser call`（函数、网页 id、耗时，有截图或对话框时带张数与条数）/ `browser call failed`（加错误码），都不记脚本、网址与页面内容。
+**结果。** 工具结果的文本为固定的不可信声明一行，随后脚本的 text / console 输出与返回值（`[return] <JSON>`）或错误（`[error] <调用栈>`，行号按脚本 `codemode.js:<行>:<列>`）整体放在 `<browser_output>` 标记块内；块内出现的 `</browser_output` 转义为 `<\/browser_output`。超时在块后注明 `[script timed out after <n>s]`，Run 中断注明 `[script stopped: the run was interrupted]`；脚本报错、超时与中断的结果为错误结果。块内文本超过 2000 行或 50 KB 时保留开头并加 `[output truncated]`，返回值或错误仍在块内末尾，全文落盘，结果末尾为 `Full output: <path>`。图片块排在文本块之后。`details`（不发给模型，供[工具卡](#agent-操作时的界面)）为 `{ calls: [{ fn, pageId?, site, ok }], images, dropped, ended }`：各次函数调用（作用的网页 id——`tabs.open` 为新建的网页——与最后一次判定的站点）、进结果的图片张数、丢弃的张数与结束方式。Sidecar 日志 `browser script`（调用 id、函数次数、图片数、结束方式、用时、判定阶段用时）与 `browser call` / `browser call failed`，主进程日志 `browser call`（函数、网页 id、耗时，有截图或对话框时带张数与条数）/ `browser call failed`（加错误码），都不记脚本、网址与页面内容。
 
 **恢复。** `browser` 调用按 side-effect 提交执行记录，没有结果探测；Sidecar 在调用进行中退出时，重启后进入 Outcome Confirmation 由用户确认。控制通道断开时进行中的请求都以失败结束，主进程中止正在执行的请求。
 
@@ -209,22 +210,31 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 - **跨站跳转。** 不拦截页面自身的跳转（点击链接、提交表单、脚本跳转）。动作把网页带到另一个站点 B 时，回执只有 B 的网址（`-> navigated to <网址>`），不带 B 的页面内容；下一次以这个网页为目标的函数按 B 判定，B 未被允许时在那一步询问。镜像尚未更新时由站点复核得到同样结果。
 - **列表遮蔽。** `tabs.list()` 不经嵌套调用、不询问：对镜像里每个有站点的网页做不询问的预判（`judge`，当时的模式与规则，加上本次调用里的单次允许），允许的给出标题与网址，其余只有 `id`、`site` 与 `selected`；`selected` 标出右栏当前选中的网页。
 
+## Agent 操作时的界面
+
+**操作提示。** Sidecar 在外层 `browser` 调用开始时发 `browser.activity { active: true }`，结束时（含成功、出错、超时与 Run 中断）发 `active: false`。主进程的执行端在每个请求通过校验、即将作用于网页时（`tabs.open` 为新建的网页，地址被拒或网页不存在时不算）把该网页记进进行中的调用，并把所有进行中调用涉及的网页推给渲染层（`coko:browser-agent-active`）；调用结束或控制通道断开时清除。这些网页的浏览器页工具栏在地址栏右侧显示“Agent 正在操作这个网页”（状态，不是按钮）：不覆盖工具栏控件，也不覆盖网页，用户与 Agent 可以同时操作同一个网页，不加锁。窄宽度下地址栏保留最小宽度，提示截断，全文在 title 与可访问名称里。中断 Run 时脚本结束、提示消失，网页停在当时的状态（进行中的加载不撤销）。
+
+**首次使用时展开右栏。** 主进程在某个 Session 的 `agentUsed` 第一次由假变真时（同一个请求的作用网页确定时，`tabs.open` 在网页创建之后、加载之前），记日志 `browser first agent use` 并推送 `coko:browser-reveal`；`agentUsed` 写入 `pages.json`，跨重启只算一次，永久删除 Session 时随记录删除。渲染层只在该 Session 正显示在主区时展开右栏并选中那个网页的 tab，否则忽略；之后 Agent 新开或操作网页都不改变选中项与展开状态（新网页 tab 照常追加在末尾）。
+
+**工具卡。** 对话里 `browser` 调用的工具卡标题为“浏览器”，标题行摘要为涉及的站点与操作序列（相邻的同名函数合并为 `×n`）；还没有结果（运行中、被拒绝）时为脚本首行，失败时也不改用输出首行。超时与中断在标题行另显示“已超时”“已中断”，运行中、失败、审批结果与其他工具卡一致。展开后依次是站点、操作、截图缩略图、脚本全文与输出。截图是结果里的图片块，按顺序对应 `details.calls` 中成功的 `page.screenshot`；站点对应该站点最后作用的、仍存在的网页。点击站点或缩略图展开右栏并选中该网页的 tab；网页已关闭时只显示文字或图片，不可点击。
+
 ## 验证
 
-- `tests/integration/sidecar-browser-tool.test.ts`：真实 Sidecar 与真实 pi-codemode，faux 模型，`tests/integration/browser-main.ts` 扮演主进程应答浏览器请求；注册条件（根 Session 有、子代理、standalone 与无界面运行没有）、未定义的全局与报错行号、全新作用域、`tabs.*` 与 `page` 指针、`bu.*` 与其余 `page.*` 的参数与目标网页、6 次截图只有 4 张进结果并有说明、模型不接受图片时只有截图报错、函数对象被拒、对话框写进结果、跨 Session 的 id、请求不交叠、两种超时与取消、中断、截断与全文路径、不可信标记块与系统提示、调用中退出后的 Outcome Confirmation。
+- `tests/integration/sidecar-browser-tool.test.ts`：真实 Sidecar 与真实 pi-codemode，faux 模型，`tests/integration/browser-main.ts` 扮演主进程应答浏览器请求；注册条件（根 Session 有、子代理、standalone 与无界面运行没有）、未定义的全局与报错行号、全新作用域、`tabs.*` 与 `page` 指针、`bu.*` 与其余 `page.*` 的参数与目标网页、6 次截图只有 4 张进结果并有说明、模型不接受图片时只有截图报错、函数对象被拒、对话框写进结果、跨 Session 的 id、`browser.activity` 的开始与结束（含中断）与 `details` 的网页和站点、请求不交叠、两种超时与取消、中断、截断与全文路径、不可信标记块与系统提示、调用中退出后的 Outcome Confirmation。
 - `tests/integration/sidecar-browser-site-rules.test.ts`：站点规则与各模式，真实 Sidecar；“本会话总是允许”与“总是允许”的作用域、主机名精确匹配、full-access 下的拒绝规则与项目设置的允许规则及诊断、full-access / read-only / auto-review（Reviewer 的输入与同一调用内复用）、PermissionRequest Hook 代答的复用、跨站跳转后的回执与重新询问、`tabs.list` 的遮蔽。
 - `apps/desktop/src/renderer/features/settings/permissions-section.browser.test.tsx`：Browser Mode，`Browser(<主机名>)` 规则在全局与会话规则里的显示与删除。
 - `tests/integration/sidecar-browser-approvals.test.ts`：站点许可，真实 Sidecar 与权限判定；default 模式下主进程收到请求之前出现站点请求（`nested`、建议规则 `Browser(<站点>)`）、允许一次的作用域、带反馈拒绝的捕获与未捕获、等待审批不计时与等待中中断、站点在判定与执行之间变化后重新判定；`page.cdp` 按当前站点判定、其 `Page.navigate` 按目标站点判定。共用装配在 `tests/integration/browser-tool-harness.ts`。
-- `apps/desktop/src/main/browser/executor.test.ts`：主进程执行端，网页列表用真实实现、网页容器与调试会话用替身；三个函数、地址限制（五种被拒两种通过）、其他 Session 的网页、站点复核、窗口关闭、同一 Session 串行；`bu.*` 的分派、密码框的错误码与参数校验；其余 `page.*`：`page.typeText` 的密码框限制不发输入事件、坐标与按键动作的输入事件与回执（对照 `tests/fixtures/browser-tool/page-receipts.txt`）、`page.evaluate` 的取值、函数调用、页面异常与两种超时、`page.waitFor`、`page.snapshot`、截图与 5 秒上限、console 读后清空、对话框只交回执行期间的；`page.cdp` 名单外命令到达调试会话并返回结果，拒绝名单的全部条目（含大小写变体与按参数拒绝）不到达调试会话、错误码与文案，`Network.getCookies` 改为当前网址，`Page.navigate` 的地址限制，参数校验与 256 KB 上限，10 秒超时不阻塞后续请求与 1 MB 结果上限。`cdp-policy.test.ts`：协议定义里每个域都已分类。
+- `apps/desktop/src/main/browser/executor.test.ts`：主进程执行端，网页列表用真实实现、网页容器与调试会话用替身；三个函数、请求作用的网页在操作之前报告（被拒绝的地址与不存在的网页不报告）、地址限制（五种被拒两种通过）、其他 Session 的网页、站点复核、窗口关闭、同一 Session 串行；`bu.*` 的分派、密码框的错误码与参数校验；其余 `page.*`：`page.typeText` 的密码框限制不发输入事件、坐标与按键动作的输入事件与回执（对照 `tests/fixtures/browser-tool/page-receipts.txt`）、`page.evaluate` 的取值、函数调用、页面异常与两种超时、`page.waitFor`、`page.snapshot`、截图与 5 秒上限、console 读后清空、对话框只交回执行期间的；`page.cdp` 名单外命令到达调试会话并返回结果，拒绝名单的全部条目（含大小写变体与按参数拒绝）不到达调试会话、错误码与文案，`Network.getCookies` 改为当前网址，`Page.navigate` 的地址限制，参数校验与 256 KB 上限，10 秒超时不阻塞后续请求与 1 MB 结果上限。`cdp-policy.test.ts`：协议定义里每个域都已分类。
 - `apps/desktop/e2e/builtin-browser-cdp.e2e.test.ts`：两个本机站点（127.0.0.1 嵌入 localhost 的 iframe），full-access 下脚本经 `page.cdp` 只读到 127.0.0.1 的 cookie，`Network.getAllCookies`、带 localhost 网址的 `getCookies`、`Storage.getCookies`、`Target.getTargets` 与指向 `file:` 的 `Page.navigate` 被拒，`Runtime.evaluate` 读到真实标题。
 - `apps/desktop/src/main/browser/perception/ax.test.ts`：页面感知对假调试会话（`testing/fake-debug-session.ts`）；状态文本的格式、新控件标记与超长时保留首尾，四种不可操作与遮挡者、跳转 / 有变化 / 无变化三种回执、输入的事件顺序、密码框不发输入事件、失效的 id。状态文本与回执对照独立维护的输出快照 `tests/fixtures/browser-tool/state.txt`、`receipts.txt`。
-- `apps/desktop/e2e/builtin-browser-agent.e2e.test.ts`：真实 Electron、打包后的 Sidecar（`dist/sidecar` 的 wasm 与工作线程入口）、本机静态页；脚本的 `page` 指向用户在右栏选中的网页，脚本新开的网页出现在右栏并加载；脚本读状态、按 id 输入并点击提交，服务端收到表单，密码框被拒且提交里为空；调试会话被分离、网页渲染进程崩溃后，下一次调用照常（分离一次、重新附着一次）；默认模式下同一表单脚本出现站点审批卡，点击允许一次后读状态、输入与点击不再询问，服务端收到表单；`page.evaluate` 读标题、`page.console` 读页面打印的日志且再读为空、函数对象被拒、同步死循环约 5 秒后抛错且之后的求值照常、坐标点击按钮弹出的 confirm 被接受并写进结果、点击文本框后 `page.typeText` 输入、Tab 到密码框后 `page.typeText` 被拒且值为空、滚动、`page.snapshot`、右栏未打开时对未选中的网页截图（JPEG，尺寸与回执一致，长边不超过 1568）。
+- `apps/desktop/e2e/builtin-browser-agent.e2e.test.ts`：真实 Electron、打包后的 Sidecar（`dist/sidecar` 的 wasm 与工作线程入口）、本机静态页；脚本的 `page` 指向用户在右栏选中的网页，脚本新开的网页出现在右栏并加载；脚本读状态、按 id 输入并点击提交，服务端收到表单，密码框被拒且提交里为空；调试会话被分离、网页渲染进程崩溃后，下一次调用照常（分离一次、重新附着一次）；默认模式下同一表单脚本出现站点审批卡，点击允许一次后读状态、输入与点击不再询问，服务端收到表单；`page.evaluate` 读标题、`page.console` 读页面打印的日志且再读为空、函数对象被拒、同步死循环约 5 秒后抛错且之后的求值照常、坐标点击按钮弹出的 confirm 被接受并写进结果、点击文本框后 `page.typeText` 输入、Tab 到密码框后 `page.typeText` 被拒且值为空、滚动、`page.snapshot`、右栏未打开时对未选中的网页截图（JPEG，尺寸与回执一致，长边不超过 1568）；首次使用时右栏收起则展开并选中脚本新开的网页（脚本还在等加载时），用户切到自己的网页后 Agent 再开网页不改选中项；操作期间工具栏有提示，用户照常输入，中断 Run 后提示消失、网页与选中项不变；工具卡的站点跳到网页，网页关闭后不可点击。
 - `apps/desktop/src/renderer/features/conversation/approval-panel.browser.test.tsx`：Browser Mode，站点审批卡的标题、说明与触发的函数（中英文），卡片的可访问名称，“总是允许”的规则，脚本全文的键盘展开且不触发允许。
 - `apps/desktop/src/shared/browser-address.test.ts`：地址栏补全与校验、各协议与 Sidecar 端口的本机写法。
-- `apps/desktop/src/main/browser/pages.test.ts`：网页列表按 Session 分配 id、重启后恢复为未加载、id 不复用、永久删除、变化通知、文件权限、损坏改名与写入失败重试。
+- `apps/desktop/src/main/browser/pages.test.ts`：网页列表按 Session 分配 id、重启后恢复为未加载、id 不复用、永久删除、变化通知、文件权限、损坏改名与写入失败重试；Agent 首次使用只记一次并跨重启保留。
 - `tests/integration/sidecar-browser-sessions.test.ts`：真实 Sidecar；永久删除含子 Session 的树时发一条 `browser.sessions-deleted`、归档与恢复不发、`browser.sessions-exist` 回答不存在的 id。
 - `apps/desktop/src/renderer/features/right-panel/browser-tab.browser.test.tsx`：Browser Mode，网页容器与主进程的网页列表用替身（`testing/fake-web-page.tsx`，Browser Mode 的共用 setup 为每个用例接上一个新的列表替身）；工具栏状态、提示、加载中与加载失败、中英文、明暗主题与 390px 宽度、键盘。
-- `apps/desktop/src/renderer/features/right-panel/browser-tabs.browser.test.tsx`：真实 App 的 Browser Mode，网页容器用替身；多个网页 tab 的打开与地址栏焦点、各自导航与标题、选中、排序、全屏与展开收起不重新挂载、关闭即销毁、新窗口成为新 tab；恢复的网页 tab 标题取自主进程记录、只加载选中的网页、其他 Session 的网页不出现。
+- `apps/desktop/src/renderer/features/right-panel/browser-tabs.browser.test.tsx`：真实 App 的 Browser Mode，网页容器用替身；多个网页 tab 的打开与地址栏焦点、各自导航与标题、选中、排序、全屏与展开收起不重新挂载、关闭即销毁、新窗口成为新 tab；恢复的网页 tab 标题取自主进程记录、只加载选中的网页、其他 Session 的网页不出现；首次使用的展开只作用于主区显示的 Session、之后不改选中项；操作提示只在被操作的网页出现、不与工具栏控件重叠、结束后消失。
+- `apps/desktop/src/renderer/features/conversation/browser-tool-card.browser.test.tsx`：真实 App 的 Browser Mode，构造的 `details` 与图片块；标题行的站点与操作、展开后的站点、缩略图、脚本与输出，点击（含键盘）跳到网页、已关闭的网页不可点击；运行中、失败、超时、中断与被拒绝；中英文、明暗主题与 390px 宽度。
 - `apps/desktop/e2e/builtin-browser-sessions.e2e.test.ts`：真实 Electron 与本机静态页服务，以服务端收到的请求为判据；切到别的 Session 后心跳不中断、网页不可见（透明）、切回时同一容器且没有重新加载，右栏只显示本 Session 的网页；分叉、交接产生的新 Session 没有网页，回退不改变网页；渲染层重新加载后网页恢复并重新加载；伪造的容器不加载网址、认领被拒、10 秒后关闭；重启后 tab 顺序与选中项恢复、只有选中的网页发出请求、选中另一个后加载且带之前的 cookie；归档后列表仍在；永久删除后容器销毁、`pages.json` 与右栏布局键清除。
 - `apps/desktop/src/renderer/features/settings/browser-section.browser.test.tsx`：Browser Mode，设置浏览器分区的文案、确认与取消、失败提示、中英文、明暗主题、390px 宽度与键盘。
 - `apps/desktop/src/main/chrome-cookies.test.ts`、`cookie-import.test.ts`：测试数据目录与口令；用户配置与域名列出、子域名匹配、v10 解密与 v11 / 分区 cookie 跳过、口令错误、读不出、钥匙串状态的归类、失败时不写入、发布构建忽略钩子。

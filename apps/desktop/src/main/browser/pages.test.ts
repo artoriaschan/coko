@@ -56,6 +56,26 @@ describe('网页列表', () => {
     await second.flush()
   })
 
+  it('Agent 首次使用浏览器只记一次并跨重启保留；关闭全部网页不清除，永久删除时清除（BR-14）', async () => {
+    const { file } = await dir()
+    const first = open(file)
+    first.create('s-a', 'http://127.0.0.1/a')
+    expect(first.markAgentUsed('s-a')).toBe(true)
+    expect(first.markAgentUsed('s-a')).toBe(false)
+    first.close('s-a', '1')
+    expect(first.markAgentUsed('s-a')).toBe(false)
+    first.create('s-b')
+    await first.flush()
+
+    const second = open(file)
+    expect(second.markAgentUsed('s-a')).toBe(false)
+    expect(second.markAgentUsed('s-b')).toBe(true)
+    second.forget(['s-b'])
+    second.create('s-b')
+    expect(second.markAgentUsed('s-b')).toBe(true)
+    await second.flush()
+  })
+
   it('永久删除的 Session 的网页与编号一并移除并落盘；其他 Session 不受影响', async () => {
     const { file } = await dir()
     const pages = open(file)

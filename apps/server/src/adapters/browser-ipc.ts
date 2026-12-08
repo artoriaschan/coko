@@ -33,6 +33,9 @@ export function serveBrowserPort(control: ControlChannel): BrowserPort | undefin
   control.onDisconnect(() => calls.rejectAll(new Error('The app window is closed, so the built-in browser is unavailable.')))
   return {
     pages: (sessionId) => mirror.get(sessionId) ?? { pages: [] },
+    activity(request) {
+      void control.send({ type: 'browser.activity', ...request }).catch(() => undefined)
+    },
     async call(request, signal) {
       const started = Date.now()
       const wait = AbortSignal.timeout(request.deadlineMs + CALL_GRACE_MS)

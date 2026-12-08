@@ -1,0 +1,29 @@
+/* browser 工具卡：站点与截图缩略图（缩略图沿用 tool-image-frame 的 tile 几何）。 */
+.browser-tool-sites,
+.browser-tool-shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.browser-tool-site {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--conversation-process-secondary);
+  text-align: start;
+}
+button.browser-tool-site {
+  color: var(--link);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  button.browser-tool-site:hover {
+    text-decoration: underline;
+  }
+}
+.browser-tool-shot {
+  cursor: default;
+}
+button.browser-tool-shot {
+  cursor: pointer;
+}

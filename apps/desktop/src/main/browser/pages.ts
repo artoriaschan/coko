@@ -12,7 +12,11 @@ const log = getLogger(['main', 'browser'])
 const StoredPage = Type.Object({ id: Type.String({ pattern: '^[1-9][0-9]*$' }), url: Type.String(), title: Type.String() })
 const StoredFile = Type.Object({
   version: Type.Literal(1),
-  sessions: Type.Record(Type.String({ minLength: 1 }), Type.Object({ nextId: Type.Integer({ minimum: 1 }), pages: Type.Array(StoredPage) })),
+  sessions: Type.Record(
+    Type.String({ minLength: 1 }),
+    // agentUsed：Agent 是否已在该 Session 使用过浏览器（BR-14）；缺省为 false。
+    Type.Object({ nextId: Type.Integer({ minimum: 1 }), agentUsed: Type.Optional(Type.Boolean()), pages: Type.Array(StoredPage) }),
+  ),
 })
 type StoredFile = Static<typeof StoredFile>
 
@@ -26,6 +30,7 @@ export interface BrowserPage {
 
 interface SessionPages {
   nextId: number
+  agentUsed?: boolean
   pages: BrowserPage[]
 }
 
@@ -44,6 +49,8 @@ export interface BrowserPages {
   activate(sessionId: string, pageId: string): boolean
   /** 网页容器报告的地址与标题。 */
   update(sessionId: string, pageId: string, fields: { url?: string; title?: string }): void
+  /** Agent 在该 Session 使用了浏览器：第一次（跨重启只算一次）返回 true，主进程据此展开右栏（BR-14）。 */
+  markAgentUsed(sessionId: string): boolean
   /** Session 永久删除（含子 Session）：返回确实有记录而被删除的 Session id。 */
   forget(sessionIds: readonly string[]): string[]
   /** 某个 Session 的列表变化后调用。 */
@@ -64,7 +71,10 @@ export function createBrowserPages(options: { file: string; debounceMs?: number 
     const stored: StoredFile = {
       version: 1,
       sessions: Object.fromEntries(
-        [...sessions].map(([id, entry]) => [id, { nextId: entry.nextId, pages: entry.pages.map(({ id, url, title }) => ({ id, url, title })) }]),
+        [...sessions].map(([id, entry]) => [
+          id,
+          { nextId: entry.nextId, ...(entry.agentUsed ? { agentUsed: true } : {}), pages: entry.pages.map(({ id, url, title }) => ({ id, url, title })) },
+        ]),
       ),
     }
     const temporary = `${file}.tmp`
@@ -126,7 +136,7 @@ export function createBrowserPages(options: { file: string; debounceMs?: number 
         return
       }
       for (const [id, entry] of Object.entries(parsed.sessions))
-        sessions.set(id, { nextId: entry.nextId, pages: entry.pages.map((page) => ({ ...page, loaded: false })) })
+        sessions.set(id, { nextId: entry.nextId, agentUsed: entry.agentUsed === true, pages: entry.pages.map((page) => ({ ...page, loaded: false })) })
       log.info('browser pages loaded', { sessions: sessions.size })
     },
     list: (sessionId) => sessions.get(sessionId)?.pages ?? [],
@@ -152,6 +162,15 @@ export function createBrowserPages(options: { file: string; debounceMs?: number 
     activate: (sessionId, pageId) => replace(sessionId, pageId, (page) => ({ ...page, loaded: true })),
     update(sessionId, pageId, fields) {
       replace(sessionId, pageId, (page) => ({ ...page, ...fields }))
+    },
+    markAgentUsed(sessionId) {
+      let entry = sessions.get(sessionId)
+      if (entry?.agentUsed) return false
+      if (!entry) sessions.set(sessionId, (entry = { nextId: 1, pages: [] }))
+      entry.agentUsed = true
+      // 不改变网页列表：只落盘，不通知。
+      schedule()
+      return true
     },
     forget(sessionIds) {
       const removed = sessionIds.filter((id) => sessions.delete(id))

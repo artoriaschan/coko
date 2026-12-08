@@ -213,6 +213,7 @@ export class SidecarProcess {
           case 'browser.sessions-exist.result':
           case 'browser.call':
           case 'browser.call.cancel':
+          case 'browser.activity':
             if (this.#ready) for (const listener of this.#controlListeners) listener(message)
             return
           default: {
