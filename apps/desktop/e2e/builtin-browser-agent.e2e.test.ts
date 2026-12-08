@@ -1,21 +1,37 @@
 // browser 工具在真实应用里（docs/subsystems/builtin-browser.md 的 Agent 侧）：真实 Electron、打包后的 Sidecar（dist/sidecar 的 QuickJS wasm 与
 // 工作线程入口）、真实 <webview>，网页由本机 HTTP 服务提供，模型为 faux。脚本的 page 缺省指向用户在右栏选中的网页（渲染层上报选中项）；
 // 脚本新开的网页出现在该 Session 的右栏，服务端收到它的请求。
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
-import { launchApp, waitConnected } from './harness.ts'
+import { desktopLogPath, launchApp, waitConnected } from './harness.ts'
 
 const ADDRESS = /^(输入网址|Enter a URL)$/
 
+const FORM = `<title>Form</title><h1>Sign up</h1><form method="post" action="/submit">
+<label>Name <input name="name"></label> <label>Secret <input type="password" name="secret"></label> <button>Send</button></form>`
+
 async function staticSite() {
   const paths: string[] = []
+  /** 服务端收到的表单提交（原始请求体）。 */
+  const submissions: string[] = []
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname
     paths.push(path)
+    if (path === '/form') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(FORM)
+    if (path === '/submit' && req.method === 'POST') {
+      let body = ''
+      req.on('data', (chunk: Buffer) => (body += chunk.toString()))
+      req.on('end', () => {
+        submissions.push(body)
+        const name = new URLSearchParams(body).get('name') ?? ''
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<title>Thanks</title><p>Thanks ${name.replace(/[<&]/g, '')}</p>`)
+      })
+      return
+    }
     const page = { '/mine': 'User page', '/agent': 'Agent page' }[path]
     if (!page) return res.writeHead(404).end()
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<title>${page}</title><p>${page}</p>`)
@@ -28,7 +44,7 @@ async function staticSite() {
         server.close(() => resolve())
       }),
   )
-  return { origin: `http://127.0.0.1:${(server.address() as { port: number }).port}`, paths }
+  return { origin: `http://127.0.0.1:${(server.address() as { port: number }).port}`, paths, submissions }
 }
 
 async function api<T>(page: Page, method: string, route: string, body?: unknown): Promise<T> {
@@ -114,3 +130,92 @@ it('Electron: 脚本的 page 指向右栏选中的网页；脚本新开的网页
     ['2', `${site.origin}/agent`, 'Agent page'],
   ])
 })
+
+it(
+  'Electron: 脚本读状态、按 id 输入并点击提交，服务端收到表单；密码框被拒；调试会话分离或网页崩溃后下一次调用重新附着（AC-30 的页面操作）',
+  { timeout: 120_000 },
+  async () => {
+    const site = await staticSite()
+    const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-form-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const workspace = join(root, 'workspace')
+    await mkdir(workspace)
+    const browser = (id: string, code: string) => ({ content: [{ type: 'toolCall', name: 'browser', id, arguments: { code } }] })
+    // 脚本从状态文本里按行尾找控件的 id。
+    const fill = [
+      `await tabs.open('${site.origin}/form')`,
+      'const state = await bu.state()',
+      'text(state)',
+      "const id = (label) => Number(state.split('\\n').find((line) => line.endsWith(label)).match(/\\d+/)[0])",
+      "try { await bu.type(id('textbox \"Secret\"'), 'test-only-value') } catch (error) { text('refused: ' + error.message) }",
+      "text(await bu.type(id('textbox \"Name\"'), 'Ada Lovelace'))",
+      'return await bu.click(id(\'button "Send"\'))',
+    ].join('\n')
+    const script = join(root, 'faux.json')
+    await writeFile(
+      script,
+      JSON.stringify({
+        responses: [
+          { match: 'FILL', ...browser('f1', fill) },
+          { match: 'FILL', content: 'filled' },
+          { match: 'AFTER-DETACH', ...browser('f2', 'text(await bu.state())') },
+          { match: 'AFTER-DETACH', content: 'read' },
+          { match: 'AFTER-CRASH', ...browser('f3', `await page.goto('${site.origin}/form')\ntext(await bu.state())`) },
+          { match: 'AFTER-CRASH', content: 'reloaded' },
+        ],
+      }),
+    )
+    const launched = await launchApp({ COKO_FAUX_SCRIPT: script }, { dir: root })
+    onTestFinished(() => launched.dispose())
+    const page = launched.window
+    await waitConnected(page)
+    const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent form' })
+    const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Form' })
+    await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
+    await page.reload()
+    await waitConnected(page)
+    await page.locator(`[data-session-id="${sessionId}"]`).first().click()
+    const runEnds = async () =>
+      (await api<{ entries: Entry[] }>(page, 'GET', `/api/sessions/${sessionId}`)).entries.filter((entry) => entry.kind === 'run_end').length
+
+    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'FILL' })
+    await expect.poll(runEnds, { timeout: 30_000 }).toBe(1)
+    const filled = (await toolResult(page, sessionId, 'f1')) ?? ''
+    const lines = filled.split('\n')
+    expect(lines).toContain(`[state] Form | ${site.origin}/form`)
+    expect(lines).toContain('## Sign up')
+    expect(lines.some((line) => /^\[\d+\] textbox "Name"$/.test(line))).toBe(true)
+    expect(lines).toContain('refused: This field is a password input. Ask the user to type it in the browser panel.')
+    expect(lines.some((line) => /^\[ok\] type \[\d+\] textbox "Name" = "Ada Lovelace" -> page changed$/.test(line))).toBe(true)
+    // 跳转的回执只有新网址，没有新页面的内容。
+    const ended = lines.find((line) => line.startsWith('[return] '))
+    expect(JSON.parse(ended!.slice('[return] '.length))).toMatch(new RegExp(`^\\[ok\\] click \\[\\d+\\] button "Send" -> navigated to ${site.origin}/submit$`))
+    expect(filled).not.toContain('Thanks')
+    // 服务端收到的表单：名字是脚本输入的，密码框是空的。
+    expect(site.submissions).toEqual(['name=Ada+Lovelace&secret='])
+
+    // 调试会话被分离（不是网页关闭）后，下一次调用重新附着。
+    await launched.app.evaluate(({ webContents }) => {
+      for (const guest of webContents.getAllWebContents()) if (guest.getType() === 'webview') guest.debugger.detach()
+    })
+    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'AFTER-DETACH' })
+    await expect.poll(runEnds, { timeout: 30_000 }).toBe(2)
+    const afterDetach = (await toolResult(page, sessionId, 'f2')) ?? ''
+    expect(afterDetach).toContain(`[state] Thanks | ${site.origin}/submit\nThanks Ada Lovelace\n[/state]`)
+
+    // 网页的渲染进程崩溃后，导航重建网页进程，之后的读取照常。
+    await launched.app.evaluate(({ webContents }) => {
+      for (const guest of webContents.getAllWebContents()) if (guest.getType() === 'webview') guest.forcefullyCrashRenderer()
+    })
+    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'AFTER-CRASH' })
+    await expect.poll(runEnds, { timeout: 30_000 }).toBe(3)
+    const afterCrash = (await toolResult(page, sessionId, 'f3')) ?? ''
+    expect(afterCrash.split('\n').some((line) => /^\[\d+\] textbox "Name"$/.test(line))).toBe(true)
+
+    // 主动分离之后在下一条命令前重新附着一次；渲染进程崩溃不使会话分离，重建网页进程后原会话照常可用（实测）。桌面日志在退出时刷新。
+    await launched.dispose()
+    const log = await readFile(desktopLogPath(root), 'utf8')
+    expect(log.match(/"debugger detached"/g)).toHaveLength(1)
+    expect(log.match(/"debugger reattach"/g)).toHaveLength(1)
+  },
+)

@@ -7,7 +7,7 @@ import type { CokoTool, ToolExecutionContext } from '../types.ts'
 import { formatBrowserResult, type BrowserEnding } from './output.ts'
 
 /** 经主进程执行的浏览器函数。 */
-export type BrowserFunctionName = 'tabs.open' | 'page.goto' | 'page.info'
+export type BrowserFunctionName = 'tabs.open' | 'page.goto' | 'page.info' | 'bu.state' | 'bu.click' | 'bu.type'
 
 /** 网页镜像里的一个网页（主进程推送）；site 为主机名，非 http(s) 时为 null。 */
 export interface BrowserPageInfo {
@@ -57,6 +57,10 @@ const DESCRIPTION = [
   '- tabs.get(id): point `page` at an existing page; returns { id, site }',
   '- page.goto(url): navigate the current page; returns { url, loading? }',
   '- page.info(): { title, url } of the current page',
+  '- bu.state(max?): the current page as text: title, URL, visible text and one line per control, [id] role "name" = "value" states; * marks controls new since the last look; at most max characters (default 20000)',
+  '- bu.click(id): click a control by its id from bu.state(); returns one line: navigated to <url>, page changed or no change, or why nothing was clicked',
+  '- bu.type(id, text, { enter }?): replace the text of a control (or pick a select option), optionally press Enter; returns the same kind of line. Password fields are refused: ask the user to type them.',
+  'Ids belong to the current document: after a navigation, call bu.state() again.',
   '`page` is the page last used by the agent, otherwise the page selected in the right panel.',
   `Time limit: ${BROWSER_DEFAULT_TIMEOUT_MS / 1000} s by default, timeout_ms up to ${BROWSER_MAX_TIMEOUT_MS}.`,
 ].join('\n')
@@ -180,7 +184,7 @@ export function createBrowserTools(options: BrowserToolsOptions): {
   return { browser, browserFunction }
 }
 
-/** 脚本里的 tabs.* 与 page.*：tabs.list / tabs.get 只读网页镜像，其余经嵌套调用由主进程执行。 */
+/** 脚本里的 tabs.*、page.* 与 bu.*：tabs.list / tabs.get 只读网页镜像，其余经嵌套调用由主进程执行。 */
 function browserGlobals(input: {
   sessionId: string
   port: BrowserPort
@@ -201,6 +205,13 @@ function browserGlobals(input: {
   const url = (name: string, value: unknown) => {
     if (typeof value !== 'string') throw new Error(`${name}(url): url must be a string`)
     return value
+  }
+  /** 作用于 page 指向的网页的函数：判定对象是该网页当前的站点，成功后 page 指向它。 */
+  const onPage = async (fn: BrowserFunctionName, args: Record<string, unknown>) => {
+    const page = target()
+    const result = await nested(fn, page.pageId, args, page.site)
+    pointers.set(sessionId, page.pageId)
+    return result
   }
   const global = (name: string, execute: (args: unknown[]) => Promise<unknown>): CodemodeTool => ({
     name,
@@ -237,11 +248,12 @@ function browserGlobals(input: {
       pointers.set(sessionId, page.pageId)
       return result
     }),
-    global('page.info', async () => {
-      const page = target()
-      const result = await nested('page.info', page.pageId, {}, page.site)
-      pointers.set(sessionId, page.pageId)
-      return result
+    global('page.info', () => onPage('page.info', {})),
+    global('bu.state', ([max]) => onPage('bu.state', max === undefined ? {} : { max })),
+    global('bu.click', ([id]) => onPage('bu.click', { id })),
+    global('bu.type', ([id, text, options]) => {
+      const enter = (options as { enter?: unknown } | undefined)?.enter
+      return onPage('bu.type', { id, text, ...(enter === undefined ? {} : { enter }) })
     }),
   ]
 }

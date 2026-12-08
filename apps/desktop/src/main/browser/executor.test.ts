@@ -6,10 +6,12 @@ import type { SidecarBrowserCall } from '@coko/protocol'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { createBrowserExecutor, type PageHost } from './executor.ts'
 import { createBrowserPages } from './pages.ts'
+import type { DebugSession } from './debug-session.ts'
+import { axNode, axProps, createFakeDebugSession } from './testing/fake-debug-session.ts'
 
 const SIDECAR_PORT = 41_234
 
-async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number } = {}) {
+async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number; debug?: DebugSession } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'coko-browser-exec-'))
   const pages = createBrowserPages({ file: join(root, 'pages.json'), debounceMs: 0 })
   onTestFinished(async () => {
@@ -34,6 +36,7 @@ async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number
         host = {
           url: pages.get(sessionId, pageId)?.url ?? '',
           title: '',
+          debug: options.debug ?? createFakeDebugSession({ nodes: [] }).session,
           async load(url) {
             loads.push(`${sessionId} ${pageId} ${url}`)
             host!.url = url
@@ -114,5 +117,50 @@ describe('浏览器请求的执行', () => {
     await Promise.all([h.run('s1', 'page.info', {}, '1'), h.run('s1', 'page.goto', { url: 'https://a.test/2' }, '1'), h.run('s1', 'page.info', {}, '1')])
     expect(h.events).toEqual(['host s1 1', 'ready s1 1', 'host s1 1', 'ready s1 1', 'host s1 1', 'ready s1 1'])
     expect(h.loads.at(-1)).toBe('s1 1 https://a.test/2')
+  })
+})
+
+describe('页面感知函数的执行', () => {
+  const form = () =>
+    createFakeDebugSession({
+      url: 'https://a.test/form',
+      title: 'Form',
+      nodes: [
+        axNode(1, 'RootWebArea', 'Form', { childIds: ['2', '3'] }),
+        axNode(2, 'textbox', 'Name', { backendDOMNodeId: 10, ...axProps(['focusable', true]) }),
+        axNode(3, 'textbox', 'Password', { backendDOMNodeId: 11, ...axProps(['focusable', true]) }),
+      ],
+      elements: { 10: { value: 'Ada' }, 11: { type: 'password' } },
+    })
+
+  it('bu.state 读该网页的调试会话，bu.type 输入并返回回执；同一网页的读取之间保留 id 记录', async () => {
+    const fake = form()
+    const h = await setup({ debug: fake.session })
+    await h.run('s1', 'tabs.open', { url: 'https://a.test/form' })
+    expect(await h.run('s1', 'bu.state', {}, '1')).toEqual({
+      ok: true,
+      value: ['[state] Form | https://a.test/form', '[10] textbox "Name"', '[11] textbox "Password"', '[/state]'].join('\n'),
+    })
+    expect(await h.run('s1', 'bu.type', { id: 10, text: 'Ada' }, '1')).toEqual({ ok: true, value: '[ok] type [10] textbox "Name" = "Ada" -> no change' })
+  })
+
+  it('密码框以 password-field 失败；参数不合法时 invalid-argument，不碰网页', async () => {
+    const fake = form()
+    const h = await setup({ debug: fake.session })
+    await h.run('s1', 'tabs.open', { url: 'https://a.test/form' })
+    expect(await h.run('s1', 'bu.type', { id: 11, text: 'x' }, '1')).toEqual({
+      ok: false,
+      error: { code: 'password-field', message: 'This field is a password input. Ask the user to type it in the browser panel.' },
+    })
+    for (const [fn, args] of [
+      ['bu.click', { id: '10' }],
+      ['bu.click', { id: 0 }],
+      ['bu.type', { id: 10, text: 5 }],
+      ['bu.type', { id: 10, text: 'x', enter: 'yes' }],
+      ['bu.state', { max: 0 }],
+      ['bu.state', { max: 50_001 }],
+    ] as const)
+      expect(await h.run('s1', fn, args, '1')).toMatchObject({ ok: false, error: { code: 'invalid-argument' } })
+    expect(fake.inputs()).toEqual([])
   })
 })

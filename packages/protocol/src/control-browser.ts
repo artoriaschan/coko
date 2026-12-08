@@ -36,18 +36,26 @@ export function browserSite(url: string): string | null {
 }
 
 /** 经主进程执行的浏览器函数；tabs.list 与 tabs.get 只读 Sidecar 的网页镜像，不发请求。 */
-export const BrowserFunction = Type.Union([Type.Literal('tabs.open'), Type.Literal('page.goto'), Type.Literal('page.info')])
+export const BrowserFunction = Type.Union([
+  Type.Literal('tabs.open'),
+  Type.Literal('page.goto'),
+  Type.Literal('page.info'),
+  Type.Literal('bu.state'),
+  Type.Literal('bu.click'),
+  Type.Literal('bu.type'),
+])
 export type BrowserFunction = Static<typeof BrowserFunction>
 
 /**
  * 浏览器请求失败的原因：page-not-found（id 不在本 Session 或已关闭）、window-closed（应用窗口已关闭）、container-timeout（网页容器没有按时就绪）、
- * blocked-address（地址规则拒绝）、invalid-argument、internal。
+ * blocked-address（地址规则拒绝）、password-field（bu.type 的目标是密码框）、invalid-argument（含页面感知里已失效的元素 id）、internal。
  */
 export const BrowserErrorCode = Type.Union([
   Type.Literal('page-not-found'),
   Type.Literal('window-closed'),
   Type.Literal('container-timeout'),
   Type.Literal('blocked-address'),
+  Type.Literal('password-field'),
   Type.Literal('invalid-argument'),
   Type.Literal('internal'),
 ])

@@ -81,11 +81,38 @@ const PROMPT_OVERRIDE = `window.prompt = function prompt(message = '', defaultVa
 export function handleDialogs(guest: WebContents): Promise<void> {
   const cdp = guest.debugger
   try {
-    cdp.attach('1.3')
+    // 分离后由页面感知的调试会话再次调用（main/browser/debug-session.ts）：已附着时不重复附着。
+    if (!cdp.isAttached()) cdp.attach('1.3')
   } catch (error) {
     log.warn('page dialog handling unavailable', { webContentsId: guest.id, message: (error as Error).message })
     return Promise.resolve()
   }
+  if (!listening.has(guest)) {
+    listening.add(guest)
+    listenDialogs(guest)
+  }
+  const commands = [
+    ['Page.enable', {}],
+    // 已有网页进程时附着（认领之后），不开 Runtime 域就收不到 Runtime.bindingCalled（实测）。
+    ['Runtime.enable', {}],
+    ['Runtime.addBinding', { name: PROMPT_BINDING }],
+    ['Page.addScriptToEvaluateOnNewDocument', { source: PROMPT_OVERRIDE, runImmediately: true }],
+  ] as const
+  return Promise.all(
+    commands.map(([method, params]) =>
+      cdp.sendCommand(method, params).catch((error: Error) => {
+        log.warn('page dialog handling unavailable', { webContentsId: guest.id, method, message: error.message })
+      }),
+    ),
+  ).then(() => undefined)
+}
+
+/** 已登记对话框与分离事件的网页容器：重新附着时事件监听保留，不重复登记。 */
+const listening = new WeakSet<WebContents>()
+
+function listenDialogs(guest: WebContents): void {
+  const cdp = guest.debugger
+  cdp.on('detach', (_event, reason) => log.info('debugger detached', { webContentsId: guest.id, reason }))
   cdp.on('message', (_event, method, params) => {
     if (method === 'Page.javascriptDialogOpening') {
       recordDialog(guest, { type: params.type, message: params.message, ...(params.type === 'prompt' ? { defaultPrompt: params.defaultPrompt } : {}) })
@@ -104,20 +131,6 @@ export function handleDialogs(guest: WebContents): Promise<void> {
       recordDialog(guest, { type: 'prompt', message: message ?? '', defaultPrompt: defaultPrompt ?? '' })
     }
   })
-  const commands = [
-    ['Page.enable', {}],
-    // 已有网页进程时附着（认领之后），不开 Runtime 域就收不到 Runtime.bindingCalled（实测）。
-    ['Runtime.enable', {}],
-    ['Runtime.addBinding', { name: PROMPT_BINDING }],
-    ['Page.addScriptToEvaluateOnNewDocument', { source: PROMPT_OVERRIDE, runImmediately: true }],
-  ] as const
-  return Promise.all(
-    commands.map(([method, params]) =>
-      cdp.sendCommand(method, params).catch((error: Error) => {
-        log.warn('page dialog handling unavailable', { webContentsId: guest.id, method, message: error.message })
-      }),
-    ),
-  ).then(() => undefined)
 }
 
 /**
