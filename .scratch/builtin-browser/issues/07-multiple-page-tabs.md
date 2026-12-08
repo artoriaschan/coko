@@ -42,3 +42,4 @@ Closed: true
   - 准备环境时 Playwright 的 chromium-headless-shell 缺失，经公司代理下载被 403 拒绝，去掉代理变量后直连下载成功。
   - 文档影响：`docs/subsystems/builtin-browser.md` 新增“多个网页”“新窗口”两节，更新开头、tab 标题与验证；`docs/subsystems/workbench.md` 说明浏览器页是多实例页面、tab 标题来源、新窗口与保持挂载，读回校验段注明旧的 `browser` 被过滤。
   - 未验证与留给后续：切换 Session 时网页仍卸载、网页列表与网址不持久化（08 号票）；新窗口在主进程只做地址判断，09 号票的权限、下载等限制对新 tab 同样生效需由 09 号票确认。
+  - 合入 `claude/builtin-browser`（含 09 号票的受限行为、10 号票的清除浏览数据）后：`bridge.ts`、`preload/index.ts`、`browser-guest.ts`、`browser-tab.tsx`、`builtin-browser.e2e.test.ts` 与 `builtin-browser.md` 的冲突已解决（拦截通知带种类，下载提示与新窗口事件并存；两边的 E2E 用例与文档小节都保留，去掉“新窗口一律拒绝”）。重跑 typecheck、lint、check:docs；Browser Mode 选 `features/right-panel/`、`settings/browser-section`、`settings/sections`、`app.browser`、`right-panel-shortcuts`（126 例）；main、shared、i18n 与布局读回单元（165 例）；`builtin-browser`、`right-panel-persistence`、`right-panel-menu` 三个 E2E（9 例，前台 0 次、Dock 0 次），均通过。

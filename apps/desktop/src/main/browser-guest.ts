@@ -1,6 +1,6 @@
 import { getLogger } from '@coko/logging'
 import { session, webContents, type WebContents } from 'electron'
-import { IPC } from '../shared/bridge.ts'
+import { IPC, type BrowserBlockedKind } from '../shared/bridge.ts'
 import { BROWSER_PARTITION, isBlockedUrl } from '../shared/browser-address.ts'
 
 // 内置浏览器的网页容器（右栏浏览器页的 <webview>）在主进程一侧的收紧：附着时覆盖配置，导航与请求按地址规则拦截。
@@ -20,6 +20,8 @@ export function guardWebviewAttach(contents: WebContents): void {
       return
     }
     delete webPreferences.preload
+    // Electron 自己的对话框（原生消息框）一律不弹；对话框由 handleDialogs 经调试会话接受。
+    webPreferences.disableDialogs = true
     webPreferences.partition = BROWSER_PARTITION
     webPreferences.nodeIntegration = false
     webPreferences.nodeIntegrationInSubFrames = false
@@ -35,11 +37,82 @@ export function guardWebviewAttach(contents: WebContents): void {
 /** 告诉浏览器页这个容器的一次导航被拦下，由它显示提示；被取消的主框架请求不触发 did-fail-load，renderer 自己看不到。 */
 function reportBlocked(guest: WebContents, url: string): void {
   log.info('page navigation blocked', { webContentsId: guest.id, url: withoutQuery(url) })
-  guest.hostWebContents?.send(IPC.browserBlocked, guest.id)
+  guest.hostWebContents?.send(IPC.browserBlocked, guest.id, 'address' satisfies BrowserBlockedKind)
+}
+
+/** 网页里出现过的 JS 对话框（均已自动接受）。 */
+export interface PageDialog {
+  type: string
+  message: string
+  defaultPrompt?: string
+}
+/** 按网页容器记录的对话框，供 Agent 的函数回执取用；容器销毁时丢弃。 */
+const dialogs = new Map<number, PageDialog[]>()
+/** 每个网页的对话框缓冲上限（设计的限额表），超出时丢最早的。 */
+const MAX_DIALOGS = 50
+
+/** 取出并清空这个网页容器记录的对话框。 */
+export function takePageDialogs(webContentsId: number): PageDialog[] {
+  const taken = dialogs.get(webContentsId) ?? []
+  dialogs.delete(webContentsId)
+  return taken
+}
+
+function recordDialog(guest: WebContents, dialog: PageDialog): void {
+  log.info('page dialog accepted', { webContentsId: guest.id, type: dialog.type, message: dialog.message.slice(0, 200) })
+  const list = [...(dialogs.get(guest.id) ?? []), dialog].slice(-MAX_DIALOGS)
+  dialogs.set(guest.id, list)
+}
+
+/** 页面主世界里 prompt 的替身：Electron 让 prompt 直接抛错，这里改为取默认值，并经调试会话的绑定报告内容。 */
+const PROMPT_BINDING = '__cokoPrompt'
+const PROMPT_OVERRIDE = `window.prompt = function prompt(message = '', defaultValue = '') { globalThis.${PROMPT_BINDING}?.(JSON.stringify([String(message), String(defaultValue)])); return String(defaultValue) }`
+
+/**
+ * 经网页容器的调试会话接管 JS 对话框：alert、confirm、离开确认一律接受，prompt 取默认值，内容记入 dialogs。
+ * 同源子框架共用主框架的替身；跨站子框架的 prompt 不受 Electron 的限制，以默认值接受。
+ * 命令不等应答：容器还没有网页进程时 Page.enable 要到首次导航才返回；实测首个网页的对话框与替身（runImmediately）都已生效。
+ */
+function handleDialogs(guest: WebContents): void {
+  const cdp = guest.debugger
+  try {
+    cdp.attach('1.3')
+  } catch (error) {
+    log.warn('page dialog handling unavailable', { webContentsId: guest.id, message: (error as Error).message })
+    return
+  }
+  cdp.on('message', (_event, method, params) => {
+    if (method === 'Page.javascriptDialogOpening') {
+      recordDialog(guest, { type: params.type, message: params.message, ...(params.type === 'prompt' ? { defaultPrompt: params.defaultPrompt } : {}) })
+      cdp.sendCommand('Page.handleJavaScriptDialog', { accept: true, promptText: params.defaultPrompt }).catch((error: Error) => {
+        log.warn('page dialog handling failed', { webContentsId: guest.id, message: error.message })
+      })
+    } else if (method === 'Runtime.bindingCalled' && params.name === PROMPT_BINDING) {
+      // 绑定对页面脚本可见，内容不可信：不是替身发出的两项字符串时按原文记录。
+      let payload: unknown
+      try {
+        payload = JSON.parse(params.payload)
+      } catch {
+        /* 不是 JSON，按原文记录。 */
+      }
+      const [message, defaultPrompt] = Array.isArray(payload) ? payload.map(String) : [String(params.payload), '']
+      recordDialog(guest, { type: 'prompt', message: message ?? '', defaultPrompt: defaultPrompt ?? '' })
+    }
+  })
+  const commands = [
+    ['Page.enable', {}],
+    ['Runtime.addBinding', { name: PROMPT_BINDING }],
+    ['Page.addScriptToEvaluateOnNewDocument', { source: PROMPT_OVERRIDE, runImmediately: true }],
+  ] as const
+  for (const [method, params] of commands)
+    cdp.sendCommand(method, params).catch((error: Error) => {
+      log.warn('page dialog handling unavailable', { webContentsId: guest.id, method, message: error.message })
+    })
 }
 
 /**
- * 网页容器自身：页面发起的主框架跳转在 will-navigate 按地址规则拦下；新窗口不创建，放行的目标交给浏览器页在同一 Session 新开网页 tab。
+ * 网页容器自身：页面发起的主框架跳转在 will-navigate 按地址规则拦下；新窗口不创建，放行的目标交给浏览器页在同一 Session 新开网页 tab；
+ * HTTP 认证不应答（Electron 默认取消，页面显示服务器的 401 内容）；离开确认不拦住导航；JS 对话框由 handleDialogs 接受。
  * 地址栏的导航与重定向、子框架、脚本请求不经过 will-navigate，由 guardBrowserRequests 在请求层拦截。
  * file: 由 Chromium 在网页进程里直接拒绝，不到达这里。
  */
@@ -58,6 +131,43 @@ export function hardenBrowserGuest(contents: WebContents, sidecarPort: () => num
     event.preventDefault()
     reportBlocked(contents, url)
   })
+  contents.on('login', (_event, details) => log.info('page http auth refused', { webContentsId: contents.id, url: withoutQuery(details.url) }))
+  contents.on('will-prevent-unload', (event) => event.preventDefault())
+  contents.once('destroyed', () => dialogs.delete(contents.id))
+  handleDialogs(contents)
+}
+
+/** 内置浏览器分区：站点权限请求与权限查询一律拒绝；下载一律取消，并通知发起下载的网页所在的浏览器页提示。 */
+export function refuseBrowserFeatures(): void {
+  const browser = session.fromPartition(BROWSER_PARTITION)
+  browser.setPermissionRequestHandler((contents, permission, callback) => {
+    log.info('page permission denied', { webContentsId: contents.id, permission })
+    callback(false)
+  })
+  browser.setPermissionCheckHandler(() => false)
+  browser.on('will-download', (event, item, contents) => {
+    event.preventDefault()
+    log.info('page download blocked', { webContentsId: contents.id, url: withoutQuery(item.getURL()) })
+    contents.hostWebContents?.send(IPC.browserBlocked, contents.id, 'download' satisfies BrowserBlockedKind)
+  })
+}
+
+/**
+ * 设置 → 浏览器 → 清除浏览数据（BR-22）：清除内置浏览器分区的 cookie、站点存储与缓存，之后重新加载该分区的全部网页容器。
+ * 任一步失败返回 false（可能已部分清除，用户可以重试）；无论成败都重新加载，让网页反映清除后的实际状态。
+ */
+export async function clearBrowsingData(): Promise<boolean> {
+  const partition = session.fromPartition(BROWSER_PARTITION)
+  const results = await Promise.allSettled([partition.clearStorageData(), partition.clearCache()])
+  const failed = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+  const guests = webContents.getAllWebContents().filter((contents) => contents.getType() === 'webview' && contents.session === partition)
+  for (const guest of guests) guest.reload()
+  if (failed.length > 0) {
+    log.error('browsing data clear failed', { errors: failed.map((result) => String(result.reason)), reloaded: guests.length })
+    return false
+  }
+  log.info('browsing data cleared', { reloaded: guests.length })
+  return true
 }
 
 /** 内置浏览器分区的全部 http(s) 与 WebSocket 请求：指向 Sidecar 监听端口的本机地址一律取消（页面看到 ERR_BLOCKED_BY_CLIENT）。 */

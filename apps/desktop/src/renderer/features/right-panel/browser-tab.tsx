@@ -26,6 +26,8 @@ export interface WebPage extends EventTarget {
 export const BLOCKED_EVENT = 'coko-blocked'
 /** 页面请求开新窗口，目标已由主进程放行（main/browser-guest.ts）；事件带 `url`。真实容器由桥的通知转成这个事件，替身直接派发。 */
 export const OPEN_WINDOW_EVENT = 'coko-open-window'
+/** 主进程拦下这个容器发起的一次下载（main/browser-guest.ts）；派发方式同 BLOCKED_EVENT。 */
+export const DOWNLOAD_BLOCKED_EVENT = 'coko-download-blocked'
 
 /** 网页容器：首次挂载时加载 src，之后的导航经 onPage 交出的对象。onPage 须为稳定的函数。 */
 export type WebPageSurface = (props: { src: string; onPage: (page: WebPage | null) => void }) => React.ReactNode
@@ -45,7 +47,7 @@ function WebviewSurface({ src, onPage }: { src: string; onPage: (page: WebPage |
         /* 尚未附着，不会是它。 */
       }
     }
-    const offBlocked = window.coko?.onBrowserBlocked((id) => dispatch(id, new Event(BLOCKED_EVENT)))
+    const offBlocked = window.coko?.onBrowserBlocked((id, kind) => dispatch(id, new Event(kind === 'download' ? DOWNLOAD_BLOCKED_EVENT : BLOCKED_EVENT)))
     const offOpen = window.coko?.onBrowserOpenWindow((id, url) => dispatch(id, Object.assign(new Event(OPEN_WINDOW_EVENT), { url })))
     return () => {
       offBlocked?.()
@@ -115,7 +117,7 @@ interface Failure {
   url: string
   description: string
 }
-type Hint = 'invalidAddress' | 'blockedAddress'
+type Hint = 'invalidAddress' | 'blockedAddress' | 'downloadBlocked'
 
 /** 一个网页 tab；右栏为每个网页 tab 各挂载一个，未选中时保持挂载。 */
 export function BrowserTab({ sessionId, tabKey = 'browser' }: RightPanelTabProps) {
@@ -183,6 +185,7 @@ function BrowserPage({ sessionId, tabKey }: { sessionId: string | null; tabKey: 
       })
       // 主进程拦下的导航（页面自身的跳转、地址栏里的 Sidecar 端口）：网页留在原处，这里只负责提示。
       on(BLOCKED_EVENT, () => setHint('blockedAddress'))
+      on(DOWNLOAD_BLOCKED_EVENT, () => setHint('downloadBlocked'))
       on(OPEN_WINDOW_EVENT, (event) => {
         if (sessionId !== null) openWindowAsTab(sessionId, event.url as string)
       })
@@ -314,13 +317,14 @@ function BrowserPage({ sessionId, tabKey }: { sessionId: string | null; tabKey: 
           </div>
         )}
         {hint && (
-          <p
-            id={hintId}
-            role="alert"
-            className="absolute inset-x-0 top-0 border-b-hairline border-border bg-background px-3 py-1.5 text-ui-small text-foreground"
-          >
-            {t(`browser.${hint}`)}
-          </p>
+          <div className="absolute inset-x-0 top-0 flex items-center gap-1 border-b-hairline border-border bg-background py-0.5 pl-3 pr-1">
+            <p id={hintId} role="alert" className="min-w-0 flex-1 py-1 text-ui-small text-foreground">
+              {t(`browser.${hint}`)}
+            </p>
+            <IconButton size="icon-sm" tooltipSide="bottom" label={t('browser.dismissHint')} onClick={() => setHint(null)}>
+              <IconX aria-hidden className="size-4" />
+            </IconButton>
+          </div>
         )}
       </div>
     </div>

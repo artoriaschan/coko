@@ -41,7 +41,7 @@ import { SidecarSupervisor } from './sidecar-supervisor.ts'
 import { decideWebSocketHeaders } from './websocket-headers.ts'
 import { activationPolicy, e2eBackgroundEnabled } from './e2e-background.ts'
 import { createMainWindow, hardenWebContents, revealMainWindow, type MainWindowMode } from './window.ts'
-import { guardBrowserRequests, hardenBrowserGuest } from './browser-guest.ts'
+import { clearBrowsingData, guardBrowserRequests, hardenBrowserGuest, refuseBrowserFeatures } from './browser-guest.ts'
 
 // 必须在 ready 之前：standard 让 coko-app://app 拥有正常的 origin，secure 让其视为安全上下文。
 protocol.registerSchemesAsPrivileged([
@@ -278,6 +278,10 @@ function run(): void {
   ipcMain.handle(IPC.openLogs, async (event) => {
     assertMainFrame(event)
     return openLogsFolder()
+  })
+  ipcMain.handle(IPC.clearBrowsingData, async (event) => {
+    assertMainFrame(event)
+    return clearBrowsingData()
   })
 
   // 自动更新：状态推给主窗口；检查与安装只接受主窗口的请求。安装经与普通退出相同的确认，收尾之后 quitAndInstall。
@@ -526,6 +530,7 @@ function run(): void {
       ),
     )
     guardBrowserRequests(sidecarPort)
+    refuseBrowserFeatures()
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*'] }, (details, callback) => {
       callback(
         decideWebSocketHeaders({

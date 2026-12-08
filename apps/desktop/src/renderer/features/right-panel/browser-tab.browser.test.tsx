@@ -8,7 +8,7 @@ import { page as browserPage, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import { I18nProvider } from '../../app/i18n.tsx'
 import { createFakeWebPage } from '../../testing/fake-web-page.tsx'
-import { BLOCKED_EVENT, BrowserSurfaceContext, BrowserTab, browserPageLabel } from './browser-tab.tsx'
+import { BLOCKED_EVENT, BrowserSurfaceContext, BrowserTab, DOWNLOAD_BLOCKED_EVENT, browserPageLabel } from './browser-tab.tsx'
 
 afterEach(() => {
   document.documentElement.classList.remove('dark')
@@ -161,6 +161,19 @@ describe('浏览器页', () => {
     await expect.element(address(screen)).toHaveValue('https://example.test/')
   })
 
+  it('下载被拒时提示改用系统浏览器；提示可以关闭，不遮挡工具栏', async () => {
+    const { screen, page } = await setup()
+    await go(screen, 'example.test')
+    page.commit('https://example.test/', 'Example')
+    page.emit(DOWNLOAD_BLOCKED_EVENT)
+    const alert = screen.getByRole('alert')
+    await expect.element(alert).toHaveTextContent("Downloads aren't supported here. Open this page in your system browser instead.")
+    expect(alert.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(screen.getByRole('toolbar').element().getBoundingClientRect().bottom)
+    await screen.getByRole('button', { name: 'Dismiss' }).click()
+    await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
+    await expect.element(address(screen)).toHaveValue('https://example.test/')
+  })
+
   it('中文文案', async () => {
     const { screen } = await setup('zh')
     await expect.element(screen.getByRole('textbox', { name: '输入网址' })).toBeInTheDocument()
@@ -169,6 +182,7 @@ describe('浏览器页', () => {
     await screen.getByRole('textbox', { name: '输入网址' }).fill('not a url')
     await userEvent.keyboard('{Enter}')
     await expect.element(screen.getByRole('alert')).toHaveTextContent('请输入以 http 或 https 开头的网址。')
+    await expect.element(screen.getByRole('button', { name: '关闭提示' })).toBeInTheDocument()
   })
 
   it('键盘可达：Tab 依次经过可用的控件，回车提交地址', async () => {
