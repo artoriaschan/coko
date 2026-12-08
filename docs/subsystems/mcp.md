@@ -136,7 +136,7 @@ pi-mcp 没有 prompts 方法，Coko 经连接的通用 `request()` 封装 `promp
 
 ## 浏览器预设
 
-`McpAdmin` 的 `MCP_PRESETS` 只有一项：`{ id: 'playwright', name: 'playwright', label: 'Browser (Playwright)', config: { command: 'npx', args: ['-y', '@playwright/mcp@0.0.83', '--isolated'] } }`。版本精确锁定；`--isolated` 使每次连接用临时的浏览器配置，不读写用户的浏览器资料。预设不是单独的配置来源：界面确认后经 `PUT /api/mcp/servers` 把 `config` 写入全局配置，之后与手动添加的 stdio Server 相同（权限类 external，每次调用需审批；进程登记为 mcp，经 npx 派生的浏览器进程在同一进程组内）。Playwright MCP 由用户本机的 npx 在首次连接时下载，不进 manifest 与 `pnpm-lock.yaml`。command 为 `npx`（或 `npx.cmd`）的 Server 因找不到它而失败（`ENOENT`）时诊断 `mcp-npx-missing`（`MCP server "<name>" runs npx, which was not found: install Node.js (npx)`）。
+`McpAdmin` 的 `MCP_PRESETS` 只有一项：`{ id: 'playwright', name: 'playwright', label: 'Browser (Playwright)', config: { command: 'npx', args: ['-y', '@playwright/mcp@0.0.83', '--isolated'] } }`。版本精确锁定；`--isolated` 使每次连接用临时的浏览器配置，不读写用户的浏览器资料。预设不是单独的配置来源：界面确认后经 `PUT /api/mcp/servers` 把 `config` 写入全局配置，之后与手动添加的 stdio Server 相同（权限类 external，每次调用需审批；进程登记为 mcp，经 npx 派生的浏览器进程在同一进程组内）。Playwright MCP 由用户本机的 npx 在首次连接时下载，不进 manifest 与 `pnpm-lock.yaml`。它与右栏的 [内置浏览器](builtin-browser.md) 是两个浏览器：不共享内置浏览器的登录状态，用户看不到它在操作什么，但不依赖桌面界面，无界面运行时也可用；设置里预设名称下方显示“这是一个独立的浏览器，不使用内置浏览器的登录状态；无界面运行时可用。”。command 为 `npx`（或 `npx.cmd`）的 Server 因找不到它而失败（`ENOENT`）时诊断 `mcp-npx-missing`（`MCP server "<name>" runs npx, which was not found: install Node.js (npx)`）。
 
 ## 协议
 
@@ -164,7 +164,7 @@ Secret 名形如 `^[A-Z][A-Z0-9_]{0,63}$`。桌面应用：renderer 调 preload 
 
 ## 界面
 
-设置页的 MCP 分区：全局 Server 卡片（名称、传输、状态、工具数与展开的工具列表、启停、编辑、删除、重新连接；failed 时显示错误与可展开的 stderr 尾部；auth-required 时状态为"需要认证"（`text-warning-text`）、下方说明"服务器要求认证：检查请求头中的凭据，可引用登记的 Secret ${NAME}"，全局 HTTP Server 另有"编辑请求头"，打开该 Server 的编辑表单并聚焦请求头）；分区标题旁的"添加浏览器"菜单（预设来自 `GET /api/mcp/presets`，名称按 `id` 本地化），选择后的对话框显示完整命令与可改的名称，确认后经全局保存接口写入；名称与已有的全局 Server 按服务端规则冲突（不区分大小写，`-` 等于 `_`）时不保存，提示改名并回到名称输入框；"添加 Server"表单（stdio 的命令、每行一个参数、`NAME=value` 环境、工作目录；HTTP 的地址与 `Name: value` 请求头；超时、不注册的工具与「始终加载」选项；后者带说明且保存后可回显）；当前会话所在 Workspace 的项目 Server（"查看并批准"打开对话框显示完整命令、参数、地址与逐行的环境变量 / 请求头键值，批准后启动；已批准的可撤销）；分区顶部的能力开关 `mcp.enabled`（与其他能力开关共用，见 [分层配置](configuration.md#界面)）；保存或删除失败时显示本地化文案，服务端原文只在表单的"技术详情"中展开查看；配置诊断；Secrets 子区（名称与末四位、删除、登记表单，值输入框为密码框，保存后清空）。分区打开期间每 0.75 秒读取一次状态。
+设置页的 MCP 分区：全局 Server 卡片（名称、传输、状态、工具数与展开的工具列表、启停、编辑、删除、重新连接；failed 时显示错误与可展开的 stderr 尾部；auth-required 时状态为"需要认证"（`text-warning-text`）、下方说明"服务器要求认证：检查请求头中的凭据，可引用登记的 Secret ${NAME}"，全局 HTTP Server 另有"编辑请求头"，打开该 Server 的编辑表单并聚焦请求头）；分区标题旁的"添加浏览器"菜单（预设来自 `GET /api/mcp/presets`，名称按 `id` 本地化；Playwright 预设名称下方说明它与内置浏览器的区别，作为菜单项的描述），选择后的对话框显示完整命令与可改的名称，确认后经全局保存接口写入；名称与已有的全局 Server 按服务端规则冲突（不区分大小写，`-` 等于 `_`）时不保存，提示改名并回到名称输入框；"添加 Server"表单（stdio 的命令、每行一个参数、`NAME=value` 环境、工作目录；HTTP 的地址与 `Name: value` 请求头；超时、不注册的工具与「始终加载」选项；后者带说明且保存后可回显）；当前会话所在 Workspace 的项目 Server（"查看并批准"打开对话框显示完整命令、参数、地址与逐行的环境变量 / 请求头键值，批准后启动；已批准的可撤销）；分区顶部的能力开关 `mcp.enabled`（与其他能力开关共用，见 [分层配置](configuration.md#界面)）；保存或删除失败时显示本地化文案，服务端原文只在表单的"技术详情"中展开查看；配置诊断；Secrets 子区（名称与末四位、删除、登记表单，值输入框为密码框，保存后清空）。分区打开期间每 0.75 秒读取一次状态。
 
 时间线的工具详情展开后，在完整结果文本下显示该调用自身的图片图库（PNG、JPEG、GIF、WebP 的 inline base64；SVG、URL 等来源不加载）。单图按实际解码尺寸和 0.25—4 的显示比例计算，长边最多 240px、命中区至少 44px；多图为 64px 方格、间距 10px。尺寸文字明确标为实际解码尺寸；缺少路径或原始尺寸记录时不推断。不可解码图片显示本地化失败状态。点击缩略图或键盘 Enter / Space 打开覆盖视口的原图预览，Escape、关闭按钮或背景操作关闭后焦点回到原缩略图，内部操作不改变工具开合。预览通过所属过程组的交互锁保持返回控件可达；Run 正常完成时保持整轮与该组展开，关闭预览后也不立即隐藏返回焦点，后续仍可手动折叠。图片来源包括实时 partialResult、已结束的实时结果与已提交 toolResult；已提交结果优先，包括最终空结果。以图片来源及同源出现次序保持显示身份，新增文本与结算不重建未改变的图片或预览；子 Session 使用自己的结果，不查主会话条目。预览只使用原有 data URL，不分配 Blob URL。
 
@@ -190,7 +190,7 @@ OAuth（auth-required 之后由用户在请求头中填写凭据；没有授权�
 - `packages/agent/src/extensions/mcp/connection.test.ts`（真实 `StreamableHttpTransport` 与假 fetch）：initialize 的 401 → auth-required、只发出一次请求、不自动重连、`reconnect()` 再试；没有 authProvider 时的 401；只在 `tools/call` 时 401；403 `insufficient_scope`；其他 HTTP 错误仍为 failed；错误中没有响应里的令牌。
 - `tests/integration/sidecar-mcp-auth.test.ts`（HTTP 测试 Server 的 `auth` 选项）：auth-required、固定错误与诊断 `mcp-auth-required`；只在 `tools/call` 时 401 的错误结果与状态；auth-required 之后 10 秒内（含之后的 Run）没有新的 initialize；手动重连再试一次；改请求头引用登记的 Secret 后 connected；对手用例：401 响应体与 `WWW-Authenticate` 中的令牌及登记的 Secret 不在模型请求、WS 帧、HTTP 响应体、库、日志与 stderr 中。
 - `tests/integration/sidecar-mcp-presets.test.ts`：`GET /api/mcp/presets` 的形状（0.0.83 与 `--isolated`）；预设原样保存后的全局配置，经假 npx（`tests/fixtures/mcp/` 的 `fakeNpx`，不访问网络）以预设参数启动；`screenshot` 的 image 块在条目中、下一次模型请求原样；找不到 npx 的诊断；真实 Playwright MCP 用例默认跳过。
-- `apps/desktop/src/renderer/features/settings/mcp-section.browser.test.tsx`、`features/conversation/tool-card-images.browser.test.tsx`：需要认证的徽标在明暗主题下对比度 ≥ 4.5:1、说明与本地化诊断、"编辑请求头"聚焦请求头；键盘完成"添加浏览器"、名字冲突提示改名；缩略图实际解码、键盘打开与关闭大图、SVG 不显示。
+- `apps/desktop/src/renderer/features/settings/mcp-section.browser.test.tsx`、`features/conversation/tool-card-images.browser.test.tsx`：需要认证的徽标在明暗主题下对比度 ≥ 4.5:1、说明与本地化诊断、"编辑请求头"聚焦请求头；键盘完成"添加浏览器"、名字冲突提示改名、Playwright 预设与内置浏览器区别的说明（中英文、390px）；缩略图实际解码、键盘打开与关闭大图、SVG 不显示。
 - `apps/desktop/e2e/mcp-browser.e2e.test.ts`：键盘"添加浏览器"后 playwright（假 npx）connected；401 Server 的"需要认证"与"编辑请求头"（明暗主题）；审批后截图工具卡的缩略图 naturalWidth 为 160。
 
 ## 延伸阅读

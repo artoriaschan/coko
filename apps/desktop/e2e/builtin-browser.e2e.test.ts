@@ -1,6 +1,7 @@
 // 内置浏览器的浏览器页（docs/subsystems/builtin-browser.md）：真实 Electron、真实 <webview>，网页由测试启动的本机 HTTP 服务提供，只访问本机。
 // AC-32：地址栏加载、tab 标题、后退/前进/刷新的可用状态、非网址的提示；AC-29 的地址校验：地址栏输入与页面自身跳转到 file:、应用协议、
-// Sidecar 端口的本机写法都被拦截，本机其他端口可以访问；主进程对网页容器的收紧；AC-35：cookie 在应用重启后仍随请求发送。
+// Sidecar 端口的本机写法都被拦截，本机其他端口可以访问；主进程对网页容器的收紧；AC-35：cookie 在应用重启后仍随请求发送；
+// AC-37：设置里清除浏览数据后 cookie 与站点存储不再存在，已打开的网页重新加载。
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -317,4 +318,61 @@ it('Electron: 网页设置的 cookie 在应用重启后仍随请求发送；数�
   await address.press('Enter')
   await panel.getByRole('tab', { name: 'Account' }).waitFor()
   expect(site.requests.find((r) => r.path === '/account')?.cookie).toBe('coko_e2e=signed-in')
+})
+
+it('Electron: 设置 → 浏览器 → 清除浏览数据并确认：cookie 与站点存储被清除，已打开的网页重新加载，浏览器页保持原样（AC-37）', async () => {
+  const site = await staticSite()
+  const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-clear-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const workspace = join(root, 'workspace')
+  await mkdir(workspace)
+  const launched = await launchApp({}, { dir: root })
+  onTestFinished(() => launched.dispose())
+  const page = launched.window
+  await waitConnected(page)
+  await seedSession(page, workspace, 'Clearing')
+  const { panel, address } = await openBrowserPage(page, 'Clearing')
+  await address.fill(`${site.origin}/login`)
+  await address.press('Enter')
+  await panel.getByRole('tab', { name: 'Signed in' }).waitFor()
+  await address.fill(`${site.origin}/account`)
+  await address.press('Enter')
+  await panel.getByRole('tab', { name: 'Account' }).waitFor()
+  const accountCookies = () => site.requests.filter((r) => r.path === '/account').map((r) => r.cookie)
+  expect(accountCookies()).toEqual(['coko_e2e=signed-in'])
+  const inPage = (script: string) =>
+    launched.app.evaluate(({ webContents }, code) => {
+      const guest = webContents.getAllWebContents().find((contents) => contents.getType() === 'webview')!
+      return guest.executeJavaScript(code) as Promise<string | null>
+    }, script)
+  expect(await inPage(`localStorage.setItem('coko_e2e', 'kept'); localStorage.getItem('coko_e2e')`)).toBe('kept')
+
+  await page.getByRole('button', { name: /^(Settings|设置)$/ }).click()
+  const settings = page.locator('[data-settings-page]')
+  await settings.locator('[data-section="browser"]').click()
+  const clear = settings.getByRole('button', { name: /^(清除浏览数据|Clear browsing data)$/ })
+  // 取消不做任何事。
+  await clear.click()
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: /^(取消|Cancel)$/ })
+    .click()
+  await page.getByRole('alertdialog').waitFor({ state: 'detached' })
+  expect(accountCookies()).toHaveLength(1)
+
+  await clear.click()
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: /^(清除|Clear)$/ })
+    .click()
+  await page.getByText(/^(已清除浏览数据|Browsing data cleared)$/).waitFor()
+  // 网页重新加载，重新加载的请求不再带 cookie；站点存储为空。
+  await expect.poll(() => accountCookies()).toEqual(['coko_e2e=signed-in', undefined])
+  await expect.poll(() => inPage(`localStorage.getItem('coko_e2e')`)).toBeNull()
+
+  // 浏览器页与右栏不受影响：回到应用后仍是同一个网页。
+  await settings.getByRole('button', { name: /^(返回应用|Back to app)$/ }).click()
+  await panel.getByRole('tab', { name: 'Account' }).waitFor()
+  expect(await address.inputValue()).toBe(`${site.origin}/account`)
+  expect(await guestUrls(launched)).toEqual([`${site.origin}/account`])
 })

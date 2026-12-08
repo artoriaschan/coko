@@ -1,6 +1,6 @@
 ---
 kind: reference
-description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、tab 标题，网页容器的持久分区与登录态，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施。修改浏览器页、网页容器的收紧或地址规则前查阅。"
+description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、tab 标题，网页容器的持久分区与登录态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施。修改浏览器页、网页容器的收紧或地址规则前查阅。"
 lifecycle: active
 ---
 
@@ -13,10 +13,11 @@ lifecycle: active
 | 位置 | 职责 |
 | --- | --- |
 | `apps/desktop/src/shared/browser-address.ts` | 地址规则：内置浏览器分区名、地址栏输入的补全与校验（`parseAddress`）、网页容器不能去的地址（`isBlockedUrl`）；main 与 renderer 共用 |
-| `apps/desktop/src/main/browser-guest.ts` | 主进程收紧：附着校验与配置覆盖、网页容器的导航拦截、分区请求拦截、拦截通知 |
+| `apps/desktop/src/main/browser-guest.ts` | 主进程收紧：附着校验与配置覆盖、网页容器的导航拦截、分区请求拦截、拦截通知；清除浏览数据 |
 | `apps/desktop/src/main/window.ts` | 主窗口开启 `<webview>`，并对主窗口附着容器做校验；主窗口自身只停留在 `coko-app://app` |
 | `apps/desktop/src/renderer/features/right-panel/browser-tab.tsx` | 浏览器页：工具栏、地址栏、加载与失败状态、提示、tab 标题 |
-| `packages/i18n/src/dictionaries/domains/browser.ts` | 浏览器页文案（中英文） |
+| `apps/desktop/src/renderer/features/settings/browser-section.tsx` | 设置的浏览器分区：清除浏览数据与确认 |
+| `packages/i18n/src/dictionaries/domains/browser.ts` | 浏览器页与设置浏览器分区的文案（中英文） |
 
 ## 浏览器页
 
@@ -31,6 +32,8 @@ lifecycle: active
 ## 登录态与数据
 
 网页容器固定使用持久分区 `persist:coko-browser`，cookie、站点存储和缓存保存在应用数据目录的 `Partitions/coko-browser` 下，所有 Session 与 Workspace 共用，与系统浏览器无关，应用重启后保留。登录由用户在网页里手动完成。
+
+**清除浏览数据。** 设置 → 浏览器 →「清除浏览数据」，确认后由主进程（`clearBrowsingData`，IPC `coko:clear-browsing-data`，只接受主窗口主框架）清除该分区的全部浏览数据：cookie、站点存储（localStorage、IndexedDB、Cache Storage、Service Worker 等，即 `clearStorageData()` 的默认范围）与 HTTP 缓存，所有站点因此退出登录；随后重新加载该分区的全部网页容器（所有 Session 里已加载的网页）。不动网页列表、右栏布局和应用的其他数据（设置、会话、Secret 等不在这个分区）。结果以应用级提示给出；任一步失败时提示“未能清除浏览数据，部分数据可能仍在，请重试。”，网页同样重新加载，再次清除即可。取消确认不做任何事。
 
 ## 地址限制
 
@@ -66,7 +69,8 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 
 - `apps/desktop/src/shared/browser-address.test.ts`：地址栏补全与校验、各协议与 Sidecar 端口的本机写法。
 - `apps/desktop/src/renderer/features/right-panel/browser-tab.browser.test.tsx`：Browser Mode，网页容器用替身（`testing/fake-web-page.tsx`）；工具栏状态、提示、加载中与加载失败、中英文、明暗主题与 390px 宽度、键盘。
-- `apps/desktop/e2e/builtin-browser.e2e.test.ts`：真实 Electron 与本机静态页服务；地址栏浏览、tab 标题、按钮状态、地址拦截（地址栏与页面跳转）、容器配置与附着拒绝、cookie 跨重启；权限请求、HTTP 认证、下载、JS 对话框与离开确认的处理。
+- `apps/desktop/src/renderer/features/settings/browser-section.browser.test.tsx`：Browser Mode，设置浏览器分区的文案、确认与取消、失败提示、中英文、明暗主题、390px 宽度与键盘。
+- `apps/desktop/e2e/builtin-browser.e2e.test.ts`：真实 Electron 与本机静态页服务；地址栏浏览、tab 标题、按钮状态、地址拦截（地址栏与页面跳转）、容器配置与附着拒绝、cookie 跨重启；权限请求、HTTP 认证、下载、JS 对话框与离开确认的处理；清除浏览数据后 cookie 与站点存储不再存在且网页重新加载。
 
 ## 延伸阅读
 
