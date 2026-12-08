@@ -1,4 +1,4 @@
-// 右栏浏览器页：开始页入口与占位页的工具栏。页面承载尚未提供，控件均为禁用。
+// 右栏浏览器页：开始页入口、工具栏、地址栏提示与加载失败页（内置浏览器规格的界面文案表）。
 import { defineDomain } from './define.ts'
 
 export const browser = defineDomain(
@@ -8,9 +8,14 @@ export const browser = defineDomain(
     back: '后退',
     forward: '前进',
     reload: '刷新',
-    address: '输入 HTTP(S) 地址',
+    stop: '停止',
+    address: '输入网址',
     external: '在系统浏览器中打开',
-    unavailable: '浏览器尚未提供',
+    loading: '正在加载',
+    invalidAddress: '请输入以 http 或 https 开头的网址。',
+    blockedAddress: '内置浏览器不能打开这个地址。',
+    loadFailed: '无法加载这个网页',
+    retry: '重试',
   },
   {
     tab: 'Browser',
@@ -18,8 +23,13 @@ export const browser = defineDomain(
     back: 'Back',
     forward: 'Forward',
     reload: 'Reload',
-    address: 'Enter an HTTP(S) address',
+    stop: 'Stop',
+    address: 'Enter a URL',
     external: 'Open in system browser',
-    unavailable: 'The browser is not available yet',
+    loading: 'Loading',
+    invalidAddress: 'Enter a URL that starts with http or https.',
+    blockedAddress: "The built-in browser can't open this address.",
+    loadFailed: "This page couldn't be loaded",
+    retry: 'Retry',
   },
 )

@@ -5,6 +5,7 @@ import { useChat, useCurrentSession } from '../../app/chat.tsx'
 import { useI18n } from '../../app/i18n.tsx'
 import { useSettings } from '../../app/settings.tsx'
 import { IconButton } from '../../app/icon-button.tsx'
+import { browserTitleStore } from './browser-tab.tsx'
 import { pageKindOf } from './layout-persistence.ts'
 import {
   closeOtherPages,
@@ -36,6 +37,7 @@ export function RightPanel({
   const sessionId = useChat((s) => s.activeSessionId)
   const attention = useStore(rightPanelLayoutStore, (state) => (state.attention?.sessionId === sessionId ? state.attention.revision : null))
   const storedLayout = useStore(rightPanelLayoutStore, () => getRightPanelLayout(sessionId))
+  const browserTitle = useStore(browserTitleStore, (titles) => (sessionId === null ? undefined : titles[sessionId]))
   const session = useCurrentSession()
   const visible = visibleRightPanelTabs(tabs, diagnostics, !!session?.directory && !session.projectId)
   if (sessionId === null) return null
@@ -52,7 +54,8 @@ export function RightPanel({
   const panelTabs = layout.tabs.flatMap((key) => {
     const definition = definitionOf(key)
     if (key !== 'start' && !definition) return []
-    const title = definition ? t(definition.label) : t('rightPanel.start')
+    // 浏览器页的 tab 显示网页标题（没有标题时为主机名），没有网页时沿用页面名。
+    const title = definition ? (definition.id === 'browser' && browserTitle) || t(definition.label) : t('rightPanel.start')
     return [
       {
         id: key,

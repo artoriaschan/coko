@@ -60,6 +60,13 @@ if (location.protocol === 'coko-app:' && location.host === 'app') {
     },
     checkForUpdates: () => ipcRenderer.invoke(IPC.checkForUpdates) as Promise<void>,
     installUpdate: () => ipcRenderer.invoke(IPC.installUpdate) as Promise<void>,
+    onBrowserBlocked: (listener) => {
+      const handler = (_event: IpcRendererEvent, webContentsId: unknown) => {
+        if (typeof webContentsId === 'number') listener(webContentsId)
+      }
+      ipcRenderer.on(IPC.browserBlocked, handler)
+      return () => void ipcRenderer.removeListener(IPC.browserBlocked, handler)
+    },
   }
   contextBridge.exposeInMainWorld('coko', bridge)
 }
