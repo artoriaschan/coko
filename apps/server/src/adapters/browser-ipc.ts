@@ -1,4 +1,4 @@
-import type { BrowserPageInfo, BrowserPort } from '@coko/agent'
+import { BrowserSiteChangedError, type BrowserPageInfo, type BrowserPort } from '@coko/agent'
 import { getLogger } from '@coko/logging'
 import { createRequestTracker, type MainBrowserCallResult } from '@coko/protocol'
 import type { ControlChannel } from '../control/channel.ts'
@@ -20,6 +20,8 @@ export function serveBrowserPort(control: ControlChannel): BrowserPort | undefin
       mirror.set(message.sessionId, { pages: message.pages, ...(message.selected ? { selected: message.selected } : {}) })
     } else if (message.type === 'browser.call.result') {
       if (message.ok) calls.resolve(message.requestId, message.value)
+      else if (message.error.code === 'site-changed')
+        calls.reject(message.requestId, new BrowserSiteChangedError(message.error.message, message.error.site ?? null))
       else calls.reject(message.requestId, new Error(message.error.message))
     }
   })

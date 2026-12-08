@@ -344,3 +344,31 @@ describe('State Update timeline provenance', () => {
     expect(shape(buildTimeline(conversation([user(text)])))).toEqual([`user:${text}*`])
   })
 })
+
+describe('时间线：嵌套调用的审批', () => {
+  it('浏览器函数的审批请求挂在外层 browser 调用上：外层工具卡等待审批，回答后回到执行中', () => {
+    const call = entry(
+      'message',
+      { role: 'assistant', content: [{ type: 'toolCall', id: 'b1', name: 'browser', arguments: { code: 'return 1' } }], stopReason: 'toolUse', timestamp: 0 },
+      'r',
+    )
+    const request = entry(
+      'approval_request',
+      {
+        requestId: 'q1',
+        toolCallId: 'b1.1',
+        toolName: 'browser_function',
+        kind: 'tool',
+        subject: 'a.test',
+        suggestions: [],
+        nested: { parentToolCallId: 'b1', label: 'page.info' },
+      },
+      'r',
+    )
+    const tool = (entries: SessionEntry[]) => buildTimeline(conversation(entries)).find((item) => item.kind === 'tool')
+    expect(tool([user('go'), call, request])).toMatchObject({ kind: 'tool', call: { id: 'b1' }, status: 'awaiting' })
+    expect(tool([user('go'), call, request, entry('approval_decision', { requestId: 'q1', outcome: 'allowed', scope: 'once' }, 'r')])).toMatchObject({
+      status: 'running',
+    })
+  })
+})

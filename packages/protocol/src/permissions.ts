@@ -54,7 +54,11 @@ export const ApprovalReview = Type.Union([
 ])
 export type ApprovalReview = Static<typeof ApprovalReview>
 
-/** approval_request v2：review 为可选的审查信息（v1 原样迁移）。 */
+/** 嵌套调用的请求：toolCallId 为 `<外层 id>.<序号>`；parentToolCallId 是外层调用，label 是触发它的操作（内置浏览器为函数名）。 */
+export const ApprovalNested = Type.Object({ parentToolCallId: Id, label: Type.String() }, strict)
+export type ApprovalNested = Static<typeof ApprovalNested>
+
+/** approval_request v3：review 为可选的审查信息，nested 为嵌套调用的外层调用与操作（旧版原样迁移）。 */
 export const ApprovalRequestPayload = Type.Object(
   {
     requestId: Id,
@@ -69,6 +73,7 @@ export const ApprovalRequestPayload = Type.Object(
     planId: Type.Optional(Id),
     revision: Type.Optional(Type.Integer({ minimum: 1 })),
     review: Type.Optional(ApprovalReview),
+    nested: Type.Optional(ApprovalNested),
   },
   strict,
 )

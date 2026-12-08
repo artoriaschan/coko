@@ -94,7 +94,20 @@ export const approvalReviewSchema = Type.Union([
 export type ApprovalReview = Static<typeof approvalReviewSchema>
 
 /** approval_request v2：另带可选的审查信息 review（v1 原样迁移）。 */
-export const approvalRequestPayloadSchema = Type.Object({ ...approvalRequestFields, review: Type.Optional(approvalReviewSchema) }, strict)
+const approvalRequestV2Schema = Type.Object({ ...approvalRequestFields, review: Type.Optional(approvalReviewSchema) }, strict)
+
+/**
+ * 嵌套调用（ToolExecutionContext.runNested）的请求：toolCallId 为 `<外层 id>.<序号>`，不对应模型消息里的工具调用；parentToolCallId 是外层调用，
+ * label 是触发它的操作（内置浏览器为函数名，例如 page.info）。
+ */
+export const approvalNestedSchema = Type.Object({ parentToolCallId: Id, label: Type.String() }, strict)
+export type ApprovalNested = Static<typeof approvalNestedSchema>
+
+/** approval_request v3：另带可选的 nested（v2 原样迁移）。 */
+export const approvalRequestPayloadSchema = Type.Object(
+  { ...approvalRequestFields, review: Type.Optional(approvalReviewSchema), nested: Type.Optional(approvalNestedSchema) },
+  strict,
+)
 export type ApprovalRequestPayload = Static<typeof approvalRequestPayloadSchema>
 
 export const approvalOutcomeSchema = Type.Union([
@@ -162,7 +175,11 @@ export const permissionEntryPayloads = definePayloads({
     { schema: permissionModePayloadSchema, migrate: (previous: EntryJson) => previous },
   ],
   permission_rule: [{ schema: permissionRulePayloadSchema }],
-  approval_request: [{ schema: approvalRequestV1Schema }, { schema: approvalRequestPayloadSchema, migrate: (previous: EntryJson) => previous }],
+  approval_request: [
+    { schema: approvalRequestV1Schema },
+    { schema: approvalRequestV2Schema, migrate: (previous: EntryJson) => previous },
+    { schema: approvalRequestPayloadSchema, migrate: (previous: EntryJson) => previous },
+  ],
   approval_decision: [
     { schema: approvalDecisionV1Schema },
     { schema: approvalDecisionV2Schema, migrate: (previous: EntryJson) => previous },

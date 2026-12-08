@@ -51,9 +51,19 @@ async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number
     },
   })
   let requestId = 0
-  const run = (sessionId: string, fn: SidecarBrowserCall['fn'], args: Record<string, unknown>, pageId?: string) =>
+  const run = (sessionId: string, fn: SidecarBrowserCall['fn'], args: Record<string, unknown>, pageId?: string, expectedSite?: string | null) =>
     executor.run(
-      { type: 'browser.call', requestId: ++requestId, sessionId, callId: 'b1', fn, args, deadlineMs: 60_000, ...(pageId ? { pageId } : {}) },
+      {
+        type: 'browser.call',
+        requestId: ++requestId,
+        sessionId,
+        callId: 'b1',
+        fn,
+        args,
+        deadlineMs: 60_000,
+        ...(pageId ? { pageId } : {}),
+        ...(expectedSite !== undefined ? { expectedSite } : {}),
+      },
       new AbortController().signal,
     )
   return { pages, loads, events, run }
@@ -99,6 +109,19 @@ describe('浏览器请求的执行', () => {
     expect(await h.run('s1', 'page.info', {}, '1')).toMatchObject({ ok: false, error: { code: 'page-not-found' } })
     expect(await h.run('s1', 'page.goto', { url: 'https://a.test/' }, '1')).toMatchObject({ ok: false, error: { code: 'page-not-found' } })
     expect(h.events).toEqual([])
+  })
+
+  it('网页的站点与 Sidecar 判定时的 expectedSite 不同：不执行，以 site-changed 回答并带当前站点；相同时照常执行', async () => {
+    const h = await setup()
+    await h.run('s1', 'tabs.open', { url: 'https://b.test/' })
+    expect(await h.run('s1', 'page.info', {}, '1', 'a.test')).toEqual({
+      ok: false,
+      error: { code: 'site-changed', message: 'The page is now on b.test, not a.test.', site: 'b.test' },
+    })
+    expect(await h.run('s1', 'page.goto', { url: 'https://a.test/' }, '1', 'a.test')).toMatchObject({ ok: false, error: { code: 'site-changed' } })
+    expect(h.loads).toEqual(['s1 1 https://b.test/'])
+    expect(await h.run('s1', 'page.goto', { url: 'https://c.test/' }, '1', 'b.test')).toMatchObject({ ok: true })
+    expect(await h.run('s1', 'page.info', {}, '1', 'c.test')).toMatchObject({ ok: true, value: { url: 'https://c.test/' } })
   })
 
   it('应用窗口已关闭时报错并说明原因，不新建网页（BR-10）', async () => {

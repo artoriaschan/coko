@@ -445,7 +445,7 @@ describe('auto-review 的取值与入口（判定与 accept-edits 相同；Revie
       [4, { mode: 'accept-edits' }],
     ])
     expect(entries.filter((e) => e.kind === 'approval_request' || e.kind === 'approval_decision').map((e) => [e.kind, e.payloadVersion, e.payload])).toEqual([
-      ['approval_request', 2, { requestId: 'r-old', toolCallId: 't-old', toolName: 'bash', kind: 'tool', subject: 'ls', suggestions: [] }],
+      ['approval_request', 3, { requestId: 'r-old', toolCallId: 't-old', toolName: 'bash', kind: 'tool', subject: 'ls', suggestions: [] }],
       ['approval_decision', 4, { requestId: 'r-old', outcome: 'denied', by: 'headless' }],
     ])
     const db = new DatabaseSync(join(dirs.dataDir, 'coko.db'), { readOnly: true })

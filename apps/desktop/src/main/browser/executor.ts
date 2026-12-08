@@ -1,11 +1,12 @@
 import { getLogger } from '@coko/logging'
-import type { BrowserErrorCode, SidecarBrowserCall } from '@coko/protocol'
+import { browserSite, type BrowserErrorCode, type SidecarBrowserCall } from '@coko/protocol'
 import { isBlockedUrl } from '../../shared/browser-address.ts'
 import type { DebugSession } from './debug-session.ts'
 import type { BrowserPages } from './pages.ts'
 import { PagePerception, PerceptionError } from './perception/ax.ts'
 
-// 主进程执行端：browser 工具的浏览器请求（Sidecar 已做权限判定）。每个 Session 一条串行队列；导航类函数先过地址规则；网页容器由 surface.ts
+// 主进程执行端：browser 工具的浏览器请求（Sidecar 已做权限判定）。每个 Session 一条串行队列；轮到请求时先复核目标网页的站点仍是 Sidecar 判定时
+// 看到的（expectedSite），不同则不执行、以 site-changed 回答；导航类函数先过地址规则；网页容器由 surface.ts
 // 经 host() 给出（未加载的网页先加载、等认领）；bu.* 由 perception/ 在网页容器的调试会话上执行，每个调试会话一个页面感知实例（保留 id 记录）。结果是交给脚本的 JSON 值或带错误码的失败，message 为给模型的英文说明。
 const log = getLogger(['main', 'browser'])
 
@@ -29,13 +30,16 @@ export interface PageHost {
 
 export class BrowserCallError extends Error {
   readonly code: BrowserErrorCode
-  constructor(code: BrowserErrorCode, message: string) {
+  /** site-changed：网页当前的站点。 */
+  readonly site: string | null | undefined
+  constructor(code: BrowserErrorCode, message: string, site?: string | null) {
     super(message)
     this.code = code
+    this.site = site
   }
 }
 
-export type BrowserCallOutcome = { ok: true; value: unknown } | { ok: false; error: { code: BrowserErrorCode; message: string } }
+export type BrowserCallOutcome = { ok: true; value: unknown } | { ok: false; error: { code: BrowserErrorCode; message: string; site?: string | null } }
 
 export interface BrowserExecutor {
   run(call: SidecarBrowserCall, signal: AbortSignal): Promise<BrowserCallOutcome>
@@ -62,11 +66,22 @@ export function createBrowserExecutor(options: {
     if (!page) throw new BrowserCallError('page-not-found', `No page ${call.pageId ?? ''} in this session.`)
     return page
   }
+  /** 判定与执行之间网页的站点变了：不执行，让 Sidecar 按当前站点重新判定。 */
+  const sameSite = (call: SidecarBrowserCall, host: PageHost) => {
+    const site = browserSite(host.url)
+    if (call.expectedSite !== undefined && site !== call.expectedSite)
+      throw new BrowserCallError(
+        'site-changed',
+        `The page is now on ${site ?? 'a page without a site'}, not ${call.expectedSite ?? 'a page without a site'}.`,
+        site,
+      )
+    return host
+  }
   const loadWait = (call: SidecarBrowserCall) => Math.min(LOAD_WAIT_MS, call.deadlineMs)
   const loaded = (url: string, result: { loading?: true; error?: string }) => ({ url, ...result })
   const perceptions = new WeakMap<DebugSession, PagePerception>()
   const perceive = async (call: SidecarBrowserCall, signal: AbortSignal) => {
-    const { debug } = await options.host(call.sessionId, existing(call).id, signal)
+    const { debug } = sameSite(call, await options.host(call.sessionId, existing(call).id, signal))
     let perception = perceptions.get(debug)
     if (!perception) perceptions.set(debug, (perception = new PagePerception(debug)))
     return perception
@@ -89,11 +104,11 @@ export function createBrowserExecutor(options: {
       }
       case 'page.goto': {
         const url = address(call.args)
-        const host = await options.host(call.sessionId, existing(call).id, signal)
+        const host = sameSite(call, await options.host(call.sessionId, existing(call).id, signal))
         return loaded(url, await host.load(url, loadWait(call)))
       }
       case 'page.info': {
-        const host = await options.host(call.sessionId, existing(call).id, signal)
+        const host = sameSite(call, await options.host(call.sessionId, existing(call).id, signal))
         return { title: host.title, url: host.url }
       }
       case 'bu.state': {
@@ -146,7 +161,7 @@ export function createBrowserExecutor(options: {
             code: failure.code,
             message: failure.message,
           })
-          return { ok: false, error: { code: failure.code, message: failure.message } }
+          return { ok: false, error: { code: failure.code, message: failure.message, ...(failure.site !== undefined ? { site: failure.site } : {}) } }
         }
       })
       queues.set(call.sessionId, result)

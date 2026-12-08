@@ -117,3 +117,64 @@ describe('经过自动审查的请求', () => {
     expect(reviewRow()).toEqual(['自动审查未放行', '会执行下载的脚本。'])
   })
 })
+
+describe('内置浏览器的站点审批（嵌套的 browser_function）', () => {
+  const SCRIPT = "await tabs.open('https://a.test/')\nreturn await page.info()"
+  const site: ApprovalRequestPayload = {
+    requestId: 'r3',
+    toolCallId: 'b1.1',
+    toolName: 'browser_function',
+    kind: 'tool',
+    subject: 'a.test',
+    suggestions: [{ behavior: 'allow', tool: 'Browser', content: 'a.test' }],
+    nested: { parentToolCallId: 'b1', label: 'tabs.open' },
+  }
+  const renderSite = (locale: 'zh' | 'en', answers: string[] = []) =>
+    render(
+      <I18nProvider locale={locale}>
+        <TooltipProvider>
+          <ApprovalPanel
+            request={site}
+            call={{ id: 'b1', name: 'browser', arguments: { code: SCRIPT } }}
+            onAllow={async () => (answers.push('allow'), true)}
+            onAllowAlways={async (scope) => (answers.push(scope), true)}
+            onReject={async (feedback) => (answers.push(`reject ${feedback ?? ''}`), true)}
+          />
+        </TooltipProvider>
+      </I18nProvider>,
+    )
+  const functionRow = () => {
+    const dd = document.querySelector('[data-browser-function]')
+    return [dd?.previousElementSibling?.textContent, dd?.textContent]
+  }
+
+  it('标题、说明与触发的函数（中英文）；卡片以标题为可访问名称，“总是允许”保存 Browser(<站点>)', async () => {
+    const first = await renderSite('en')
+    await expect.element(page.getByRole('region', { name: 'Allow the agent to read and act on a.test?' })).toBeVisible()
+    await expect.element(page.getByText('Once allowed, the agent can read pages on this site and click, type, and run scripts as you.')).toBeVisible()
+    expect(functionRow()).toEqual(['Function', 'tabs.open'])
+    await page.getByRole('button', { name: 'Always allow' }).click()
+    await expect.element(page.getByText('Saves the rule Browser(a.test)')).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await first.unmount()
+    await renderSite('zh')
+    await expect.element(page.getByRole('region', { name: '允许 Agent 在 a.test 上读取和操作？' })).toBeVisible()
+    await expect.element(page.getByText('允许后，Agent 可以读取这个站点的页面内容，并以你的登录身份点击、输入和执行脚本。')).toBeVisible()
+    expect(functionRow()).toEqual(['触发的函数', 'tabs.open'])
+  })
+
+  it('脚本全文默认收起，可用键盘展开；在展开控件上按 Enter 不会允许', async () => {
+    const answers: string[] = []
+    await renderSite('en', answers)
+    const details = () => document.querySelector<HTMLDetailsElement>('[data-slot="approval-detail"] details')!
+    expect(details().open).toBe(false)
+    ;(page.getByText('Show the full script').element() as HTMLElement).focus()
+    await userEvent.keyboard('{Enter}')
+    await expect.poll(() => details().open).toBe(true)
+    expect(details().textContent).toContain(SCRIPT)
+    expect(answers).toEqual([])
+    ;(page.getByRole('group', { name: 'Request details' }).element() as HTMLElement).focus()
+    await userEvent.keyboard('{Enter}')
+    await expect.poll(() => answers).toEqual(['allow'])
+  })
+})
