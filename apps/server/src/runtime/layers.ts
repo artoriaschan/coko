@@ -58,7 +58,7 @@ import { ProjectService } from '../application/projects.ts'
 import { WorkspaceService } from '../application/workspaces.ts'
 import type { SidecarConfig } from '../config.ts'
 import type { ControlChannel } from '../control/channel.ts'
-import { serveBrowserSessions } from '../adapters/browser-ipc.ts'
+import { serveBrowserPort, serveBrowserSessions } from '../adapters/browser-ipc.ts'
 import { startHttpServer, type HttpServer } from '../http/server.ts'
 
 /** 启动失败；code 经 fatal 控制消息交给 main。 */
@@ -417,6 +417,8 @@ const AssemblyLive = Layer.effect(
       subagents,
       handoff,
       lsp,
+      // 内置浏览器：只有 IPC 模式（有 main）才有端口；无界面运行的通道是 standalone。
+      ...(control.mode === 'ipc' && !headless ? { browser: serveBrowserPort(control)! } : {}),
       extra,
     })
     const context = createContextAssembly({ contributions, config, cokoHome: sidecar.cokoHome, plugins })

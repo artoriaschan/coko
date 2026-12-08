@@ -1,6 +1,7 @@
 import { Type, type Static } from 'typebox'
 
-// 内置浏览器在控制通道上的消息（.scratch 设计第 2 节）。网页列表的权威数据在 main；Sidecar 只负责告诉 main 哪些 Session 已不存在。
+// 内置浏览器在控制通道上的消息（docs/subsystems/builtin-browser.md）。网页列表的权威数据在 main：Sidecar 告诉 main 哪些 Session 已不存在，
+// main 把每个 Session 的网页镜像推给 Sidecar；browser 工具的浏览器函数经 browser.call 由 main 执行。
 
 const strict = { additionalProperties: false } as const
 const RequestId = Type.Integer({ minimum: 1 })
@@ -19,3 +20,89 @@ export type SidecarBrowserSessionsExistResult = Static<typeof SidecarBrowserSess
 /** 启动对账：Sidecar 每次就绪后，main 询问网页列表里的 Session 是否仍存在，补上删除通知丢失的情况。 */
 export const MainBrowserSessionsExist = Type.Object({ type: Type.Literal('browser.sessions-exist'), requestId: RequestId, sessionIds: SessionIds }, strict)
 export type MainBrowserSessionsExist = Static<typeof MainBrowserSessionsExist>
+
+// ---- browser 工具的浏览器请求（Agent 侧）----
+
+/** 网页的站点：主机名（小写，去掉末尾的点，IPv6 带方括号，不含端口）；非 http(s) 网址（空白页、加载失败页）为 null。Sidecar 与 main 共用。 */
+export function browserSite(url: string): string | null {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+  return parsed.hostname.toLowerCase().replace(/\.$/, '') || null
+}
+
+/** 经主进程执行的浏览器函数；tabs.list 与 tabs.get 只读 Sidecar 的网页镜像，不发请求。 */
+export const BrowserFunction = Type.Union([Type.Literal('tabs.open'), Type.Literal('page.goto'), Type.Literal('page.info')])
+export type BrowserFunction = Static<typeof BrowserFunction>
+
+/**
+ * 浏览器请求失败的原因：page-not-found（id 不在本 Session 或已关闭）、window-closed（应用窗口已关闭）、container-timeout（网页容器没有按时就绪）、
+ * blocked-address（地址规则拒绝）、invalid-argument、internal。
+ */
+export const BrowserErrorCode = Type.Union([
+  Type.Literal('page-not-found'),
+  Type.Literal('window-closed'),
+  Type.Literal('container-timeout'),
+  Type.Literal('blocked-address'),
+  Type.Literal('invalid-argument'),
+  Type.Literal('internal'),
+])
+export type BrowserErrorCode = Static<typeof BrowserErrorCode>
+
+/**
+ * 一次浏览器函数（已在 Sidecar 经权限判定）。callId 为外层 browser 调用的 toolCallId；pageId 除 tabs.open 外必填（Sidecar 按 page 指针选定）；
+ * deadlineMs 为脚本剩余的时限，主进程的等待不超过它。
+ */
+export const SidecarBrowserCall = Type.Object(
+  {
+    type: Type.Literal('browser.call'),
+    requestId: RequestId,
+    sessionId: Type.String({ minLength: 1 }),
+    callId: Type.String({ minLength: 1 }),
+    fn: BrowserFunction,
+    pageId: Type.Optional(Type.String({ pattern: '^[1-9][0-9]{0,15}$' })),
+    args: Type.Record(Type.String(), Type.Unknown()),
+    deadlineMs: Type.Integer({ minimum: 0 }),
+  },
+  strict,
+)
+export type SidecarBrowserCall = Static<typeof SidecarBrowserCall>
+/** 脚本超时、Run 中断或放弃等待：主进程不再开始该请求剩余的步骤，也不回答。 */
+export const SidecarBrowserCallCancel = Type.Object({ type: Type.Literal('browser.call.cancel'), requestId: RequestId }, strict)
+export type SidecarBrowserCallCancel = Static<typeof SidecarBrowserCallCancel>
+
+/** 对 browser.call 的回答：value 为交给脚本的 JSON 值；失败时 message 是给模型的英文说明。 */
+export const MainBrowserCallResult = Type.Union([
+  Type.Object({ type: Type.Literal('browser.call.result'), requestId: RequestId, ok: Type.Literal(true), value: Type.Unknown() }, strict),
+  Type.Object(
+    {
+      type: Type.Literal('browser.call.result'),
+      requestId: RequestId,
+      ok: Type.Literal(false),
+      error: Type.Object({ code: BrowserErrorCode, message: Type.String() }, strict),
+    },
+    strict,
+  ),
+])
+export type MainBrowserCallResult = Static<typeof MainBrowserCallResult>
+
+/**
+ * 某个 Session 网页镜像的全量替换：列表、地址、标题或右栏选中的网页变化时推送，Sidecar 每次就绪后对所有有记录的 Session 各推一次。
+ * selected 是该 Session 右栏当前选中的网页（没有或未知时省略）。
+ */
+export const MainBrowserPages = Type.Object(
+  {
+    type: Type.Literal('browser.pages'),
+    sessionId: Type.String({ minLength: 1 }),
+    pages: Type.Array(
+      Type.Object({ pageId: Type.String({ minLength: 1 }), url: Type.String(), site: Type.Union([Type.String(), Type.Null()]), title: Type.String() }, strict),
+    ),
+    selected: Type.Optional(Type.String({ minLength: 1 })),
+  },
+  strict,
+)
+export type MainBrowserPages = Static<typeof MainBrowserPages>

@@ -1,0 +1,286 @@
+// browser 工具：模型给出一段 JavaScript，在 pi-codemode 的 QuickJS 虚拟机（工作线程）里作为 async 函数体执行；唯一的能力是调用下面的浏览器函数。
+// 每个经主进程执行的函数是一次嵌套调用（隐藏工具 browser_function，经 ToolExecutionContext.runNested 走本 Run 的权限判定、Hook 与审批），
+// 判定通过后经 BrowserPort 交给主进程。工具自管时限（判定阶段暂停计时），结果组装见 output.ts。
+import { CodemodeSandbox, loadQuickJSWasm, type CodemodeTool } from '@earendil-works/pi-codemode'
+import { Type } from 'typebox'
+import type { CokoTool, ToolExecutionContext } from '../types.ts'
+import { formatBrowserResult, type BrowserEnding } from './output.ts'
+
+/** 经主进程执行的浏览器函数。 */
+export type BrowserFunctionName = 'tabs.open' | 'page.goto' | 'page.info'
+
+/** 网页镜像里的一个网页（主进程推送）；site 为主机名，非 http(s) 时为 null。 */
+export interface BrowserPageInfo {
+  pageId: string
+  url: string
+  site: string | null
+  title: string
+}
+
+/** 宿主的浏览器端口：网页镜像与浏览器请求（失败时以 Error 拒绝，message 交给脚本）。 */
+export interface BrowserPort {
+  pages(sessionId: string): { pages: readonly BrowserPageInfo[]; selected?: string }
+  call(
+    request: { sessionId: string; callId: string; fn: BrowserFunctionName; pageId?: string; args: Record<string, unknown>; deadlineMs: number },
+    signal?: AbortSignal,
+  ): Promise<unknown>
+}
+
+export interface BrowserToolsOptions {
+  port: BrowserPort
+  sessionId: string
+  /** 每个 Session 的 page 指针（内存态，跨 Run 保留），由宿主持有。 */
+  pointers: Map<string, string>
+  /** 打包后的 QuickJS wasm 与工作线程入口；省略时用依赖包自带的（源码运行）。 */
+  sandbox?: { wasmPath: string; workerUrl: URL }
+  /** 每次调用结束时的诊断日志（不含脚本与页面内容）。 */
+  log?: (fields: { callId: string; calls: number; ended: BrowserEnding; durationMs: number; judgingMs: number }) => void
+}
+
+/** 缺省与最长的单次调用时限。 */
+export const BROWSER_DEFAULT_TIMEOUT_MS = 60_000
+export const BROWSER_MAX_TIMEOUT_MS = 120_000
+/** QuickJS 虚拟机的内存上限。 */
+const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
+/** 嵌套调用的工具名：登记在注册表里供判定，不提供给模型。 */
+export const BROWSER_FUNCTION_TOOL = 'browser_function'
+
+export const NO_PAGE_TEXT = 'No page is open in this session. Call tabs.open(url) first.'
+
+const DESCRIPTION = [
+  "Run JavaScript that controls the built-in browser shown in the app's right panel, with the user's sign-ins.",
+  '`code` is the body of an async function: use `await`, `return` a value, and `text(...)` or `console.log(...)` to output.',
+  'The script has no require, fetch, process, timers or file access; variables do not persist between calls, but opened pages stay open.',
+  'Functions:',
+  '- tabs.list(): pages of this session, [{ id, site, title, url, selected }]',
+  '- tabs.open(url): open a new page and point `page` at it; returns { id, url, loading? }',
+  '- tabs.get(id): point `page` at an existing page; returns { id, site }',
+  '- page.goto(url): navigate the current page; returns { url, loading? }',
+  '- page.info(): { title, url } of the current page',
+  '`page` is the page last used by the agent, otherwise the page selected in the right panel.',
+  `Time limit: ${BROWSER_DEFAULT_TIMEOUT_MS / 1000} s by default, timeout_ms up to ${BROWSER_MAX_TIMEOUT_MS}.`,
+].join('\n')
+
+const browserParameters = Type.Object({
+  code: Type.String({ description: 'Body of an async JavaScript function.' }),
+  timeout_ms: Type.Optional(Type.Integer({ minimum: 1000, maximum: BROWSER_MAX_TIMEOUT_MS, description: 'Time limit in milliseconds.' })),
+})
+
+const functionParameters = Type.Object({
+  function: Type.String(),
+  /** 判定对象：目标网页（导航类为目标网址）的站点；空白页等没有站点时为 null。 */
+  site: Type.Union([Type.String(), Type.Null()]),
+  page: Type.Optional(Type.String()),
+  args: Type.Record(Type.String(), Type.Unknown()),
+  /** 外层脚本全文：PreToolUse Hook 与 Reviewer 看到触发它的脚本。 */
+  script: Type.String(),
+})
+
+const siteOf = (url: string): string | null => {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.hostname.toLowerCase().replace(/\.$/, '') || null : null
+  } catch {
+    return null
+  }
+}
+const textOf = (content: readonly { type: string; text?: string }[]) => content.map((block) => block.text ?? '').join('\n')
+
+/** 一次外层调用进行中的状态：嵌套调用据此取剩余时限。 */
+interface ActiveCall {
+  remainingMs(): number
+}
+
+/** browser 与 browser_function；后者只经 runNested 执行（宿主登记它但不提供给模型）。 */
+export function createBrowserTools(options: BrowserToolsOptions): {
+  browser: CokoTool<typeof browserParameters>
+  browserFunction: CokoTool<typeof functionParameters>
+} {
+  const { port, sessionId, pointers } = options
+  const active = new Map<string, ActiveCall>()
+
+  const browserFunction: CokoTool<typeof functionParameters> = {
+    name: BROWSER_FUNCTION_TOOL,
+    label: BROWSER_FUNCTION_TOOL,
+    description: 'One browser function called from a browser script (nested calls only).',
+    parameters: functionParameters,
+    effect: 'side-effect',
+    permissionSubject: (args) => args.site ?? undefined,
+    async execute(toolCallId, args, signal) {
+      const callId = toolCallId.slice(0, toolCallId.lastIndexOf('.'))
+      const call = active.get(callId)
+      if (!call) throw new Error(`${BROWSER_FUNCTION_TOOL} only runs inside a browser script`)
+      const value = await port.call(
+        {
+          sessionId,
+          callId,
+          fn: args.function as BrowserFunctionName,
+          ...(args.page ? { pageId: args.page } : {}),
+          args: args.args,
+          deadlineMs: Math.floor(call.remainingMs()),
+        },
+        signal,
+      )
+      return { content: [{ type: 'text', text: JSON.stringify(value) ?? 'undefined' }], details: { value } }
+    },
+  }
+
+  const browser: CokoTool<typeof browserParameters> = {
+    name: 'browser',
+    label: 'browser',
+    description: DESCRIPTION,
+    parameters: browserParameters,
+    effect: 'side-effect',
+    // 自管时限：判定阶段（Hook、审批）不计时，统一超时会把它算进去。
+    timeoutMs: 0,
+    async execute(toolCallId, { code, timeout_ms }, signal, _onUpdate, context) {
+      if (!context?.runNested) throw new Error('The browser tool needs the agent runtime')
+      const started = Date.now()
+      const limitMs = timeout_ms ?? BROWSER_DEFAULT_TIMEOUT_MS
+      const stop = new AbortController()
+      const timer = pausableTimer(limitMs, () => stop.abort(new Error('timeout')))
+      const scriptSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
+      const calls: { fn: string; pageId?: string; ok: boolean }[] = []
+      active.set(toolCallId, { remainingMs: timer.remainingMs })
+
+      const nested = async (fn: BrowserFunctionName, pageId: string | undefined, args: Record<string, unknown>, site: string | null) => {
+        const outcome = await context.runNested!(
+          { name: BROWSER_FUNCTION_TOOL, args: { function: fn, site, ...(pageId ? { page: pageId } : {}), args, script: code } },
+          { signal: scriptSignal, onJudging: timer.judging },
+        )
+        calls.push({ fn, ...(pageId ? { pageId } : {}), ok: !outcome.isError })
+        if (outcome.isError) throw new Error(textOf(outcome.content))
+        return (outcome.details as { value: unknown }).value
+      }
+      const globals = browserGlobals({ sessionId, port, pointers, context, nested })
+      const sandbox = new CodemodeSandbox({
+        timeoutMs: Infinity,
+        memoryLimitBytes: MEMORY_LIMIT_BYTES,
+        globals,
+        ...(options.sandbox ? { wasm: loadQuickJSWasm(options.sandbox.wasmPath), workerUrl: options.sandbox.workerUrl } : {}),
+      })
+      try {
+        const result = await sandbox.execute(code, { signal: scriptSignal })
+        const ended: BrowserEnding = result.ok
+          ? 'ok'
+          : result.error.kind === 'aborted' && timer.expired()
+            ? 'timeout'
+            : result.error.kind === 'aborted'
+              ? 'aborted'
+              : 'error'
+        options.log?.({ callId: toolCallId, calls: calls.length, ended, durationMs: Date.now() - started, judgingMs: timer.judgedMs() })
+        return { ...formatBrowserResult(result, ended, limitMs), details: { calls, ended } }
+      } finally {
+        timer.clear()
+        active.delete(toolCallId)
+        await sandbox.close()
+      }
+    },
+  }
+  return { browser, browserFunction }
+}
+
+/** 脚本里的 tabs.* 与 page.*：tabs.list / tabs.get 只读网页镜像，其余经嵌套调用由主进程执行。 */
+function browserGlobals(input: {
+  sessionId: string
+  port: BrowserPort
+  pointers: Map<string, string>
+  context: ToolExecutionContext
+  nested: (fn: BrowserFunctionName, pageId: string | undefined, args: Record<string, unknown>, site: string | null) => Promise<unknown>
+}): CodemodeTool[] {
+  const { sessionId, port, pointers, context, nested } = input
+  const mirror = () => port.pages(sessionId)
+  /** page 指向的网页（BR-30）：上一次操作的网页，否则右栏选中的网页；都没有时报错。 */
+  const target = () => {
+    const { pages, selected } = mirror()
+    const pointer = pointers.get(sessionId)
+    const page = pages.find((candidate) => candidate.pageId === pointer) ?? pages.find((candidate) => candidate.pageId === selected)
+    if (!page) throw new Error(NO_PAGE_TEXT)
+    return page
+  }
+  const url = (name: string, value: unknown) => {
+    if (typeof value !== 'string') throw new Error(`${name}(url): url must be a string`)
+    return value
+  }
+  const global = (name: string, execute: (args: unknown[]) => Promise<unknown>): CodemodeTool => ({
+    name,
+    spread: true,
+    execute: (args) => execute(args as unknown[]),
+  })
+  return [
+    global('tabs.list', async () => {
+      const { pages, selected } = mirror()
+      return Promise.all(
+        pages.map(async (page) => {
+          // 预判不允许的站点只给主机名，不暴露标题与网址（BR-47）；没有权限判定的运行时视为允许。
+          const allowed = page.site === null || !context.judge || (await context.judge(BROWSER_FUNCTION_TOOL, page.site)) === 'allow'
+          return { id: page.pageId, site: page.site, ...(allowed ? { title: page.title, url: page.url } : {}), selected: page.pageId === selected }
+        }),
+      )
+    }),
+    global('tabs.get', async ([id]) => {
+      const page = mirror().pages.find((candidate) => candidate.pageId === String(id))
+      if (!page) throw new Error(`tabs.get(id): no page ${String(id)} in this session`)
+      pointers.set(sessionId, page.pageId)
+      return { id: page.pageId, site: page.site }
+    }),
+    global('tabs.open', async ([value]) => {
+      const address = url('tabs.open', value)
+      const opened = (await nested('tabs.open', undefined, { url: address }, siteOf(address))) as { id: string }
+      pointers.set(sessionId, opened.id)
+      return opened
+    }),
+    global('page.goto', async ([value]) => {
+      const address = url('page.goto', value)
+      const page = target()
+      const result = await nested('page.goto', page.pageId, { url: address }, siteOf(address))
+      pointers.set(sessionId, page.pageId)
+      return result
+    }),
+    global('page.info', async () => {
+      const page = target()
+      const result = await nested('page.info', page.pageId, {}, page.site)
+      pointers.set(sessionId, page.pageId)
+      return result
+    }),
+  ]
+}
+
+/** 只在没有嵌套调用处于判定阶段时走的计时器。 */
+function pausableTimer(limitMs: number, onExpire: () => void) {
+  let used = 0
+  let since = Date.now()
+  let judging = 0
+  let judgedMs = 0
+  let judgingSince = 0
+  let expired = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const arm = () => {
+    since = Date.now()
+    timer = setTimeout(
+      () => {
+        expired = true
+        onExpire()
+      },
+      Math.max(0, limitMs - used),
+    )
+  }
+  arm()
+  return {
+    judging(active: boolean) {
+      if (active) {
+        if (judging++ > 0) return
+        clearTimeout(timer)
+        used += Date.now() - since
+        judgingSince = Date.now()
+      } else if (--judging === 0) {
+        judgedMs += Date.now() - judgingSince
+        if (!expired) arm()
+      }
+    },
+    remainingMs: () => Math.max(0, limitMs - used - (judging > 0 ? 0 : Date.now() - since)),
+    expired: () => expired,
+    judgedMs: () => judgedMs,
+    clear: () => clearTimeout(timer),
+  }
+}

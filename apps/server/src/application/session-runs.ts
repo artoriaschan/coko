@@ -346,7 +346,9 @@ export class SessionRuns {
     const search = catalog.length
       ? createToolSearch({
           catalog,
-          regularNames: available.filter((tool) => !deferred.has(tool.name)).map((tool) => tool.name),
+          regularNames: available
+            .filter((tool) => !deferred.has(tool.name) && !contributed.some((item) => item.nestedOnly && item.tool === tool))
+            .map((tool) => tool.name),
           loadedNames: () => runContext.loadedNames,
           onLoad: (toolCallId, names) => runContext.pendingLoads.set(toolCallId, { toolCallId, names, source: 'search' }),
         })

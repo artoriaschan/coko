@@ -478,6 +478,7 @@ function run(): void {
     assertMainFrame,
     mainContents: () => (mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow.webContents : undefined),
     channel,
+    sidecarPort: () => (supervisor.state.phase === 'ready' ? supervisor.state.port : undefined),
   })
   void startup.then((result) => {
     if (result.ok) browserSurface.reconcile()

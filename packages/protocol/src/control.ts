@@ -1,5 +1,13 @@
 import { Type, type Static } from 'typebox'
-import { MainBrowserSessionsExist, SidecarBrowserSessionsDeleted, SidecarBrowserSessionsExistResult } from './control-browser.ts'
+import {
+  MainBrowserCallResult,
+  MainBrowserPages,
+  MainBrowserSessionsExist,
+  SidecarBrowserCall,
+  SidecarBrowserCallCancel,
+  SidecarBrowserSessionsDeleted,
+  SidecarBrowserSessionsExistResult,
+} from './control-browser.ts'
 import { ErrorCode } from './errors.ts'
 import { ModelProtocol, Provider, ProviderFields, ProviderId, ProviderSaveMode } from './http.ts'
 import { SecretName } from './secrets.ts'
@@ -132,6 +140,8 @@ export const SidecarToMainMessage = Type.Union([
   SidecarNotify,
   SidecarBrowserSessionsDeleted,
   SidecarBrowserSessionsExistResult,
+  SidecarBrowserCall,
+  SidecarBrowserCallCancel,
 ])
 export type SidecarToMainMessage = Static<typeof SidecarToMainMessage>
 
@@ -204,6 +214,8 @@ export const MainToSidecarMessage = Type.Union([
   MainSecretStore,
   MainSecretDecryptResult,
   MainBrowserSessionsExist,
+  MainBrowserCallResult,
+  MainBrowserPages,
 ])
 export type MainToSidecarMessage = Static<typeof MainToSidecarMessage>
 

@@ -100,6 +100,8 @@ export interface SchedulingOptions {
    * 也不提交执行记录；拒绝原因成为该调用的错误。独占调用在这里看到的是同批前面调用完成之后的状态。
    */
   prepare?: (call: PreparedCall) => Promise<Partial<Omit<ToolExecutionContext, 'idempotencyKey'>> | undefined>
+  /** 嵌套调用的入口与权限预判（运行时给出），按外层调用的 toolCallId 生成。 */
+  nested?: (toolCallId: string) => Pick<ToolExecutionContext, 'runNested' | 'judge'>
 }
 
 export interface PreparedCall {
@@ -122,6 +124,7 @@ export function withScheduling(tool: CokoTool, options: SchedulingOptions): Coko
         ...(options.outputRedaction ? { outputRedaction: options.outputRedaction } : {}),
         idempotencyKey: idempotencyKeyFor(options.sessionId, toolCallId),
         ...(options.outputDirectory ? { outputFile: toolOutputFile(options.outputDirectory, toolCallId) } : {}),
+        ...options.nested?.(toolCallId),
       }
       return options.scheduler.run(
         effect,

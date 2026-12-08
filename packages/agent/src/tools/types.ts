@@ -98,6 +98,23 @@ export interface ToolExecutionContext {
    * their results. Absent when the runtime has no permission decision or no Read deny rule applies.
    */
   readDenied?: (path: string) => boolean
+  /**
+   * Run one nested call through this Run's hook chain (permission decision, PreToolUse / PermissionRequest hooks, Reviewer,
+   * approval, PostToolUse), the same steps as a model-issued call, without the scheduler: no execution slot, no `tool_exec`,
+   * no stored output; recovery treats the outer call as the unit. The call id is `<toolCallId>.<n>`. `onJudging(true/false)`
+   * brackets the decision stage (hooks, review, waiting for the user) so the outer tool can pause its own time limit.
+   * Never rejects for tool failures: blocked, rejected and failed calls come back with `isError: true`.
+   * Absent outside the runtime.
+   */
+  runNested?: (
+    call: { name: string; args: unknown },
+    options: { signal?: AbortSignal; onJudging?: (active: boolean) => void },
+  ) => Promise<{ content: AgentToolResult<unknown>['content']; details: unknown; isError: boolean }>
+  /**
+   * What the permission decision would answer for a call right now (mode and rules only): no hooks, no Reviewer, never asks.
+   * Absent when the runtime has no permission decision.
+   */
+  judge?: (name: string, subject: string | undefined) => Promise<'allow' | 'deny' | 'ask'>
 }
 
 export type { AgentToolResult, AgentToolUpdateCallback }

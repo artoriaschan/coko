@@ -1,6 +1,6 @@
 ---
 kind: reference
-description: "当前的权限判定与审批契约：五种模式（含 auto-review；旧数据的 plan 读取时迁移）、权限类与额外读取根、判定顺序、自动审查的 Reviewer（调用条件、输入、结果与失败、复核与时序、预算）、规则语法与作用域（含只读的 project 作用域）、受保护路径、ApprovalBroker 状态与重新判定、审批条目、协议路由、拒绝语义、命令沙箱（Seatbelt）与单次提权、审批卡、工具卡与模式选择。修改判定、规则、审批流程、Reviewer、沙箱或权限界面前查阅。"
+description: "当前的权限判定与审批契约：五种模式（含 auto-review；旧数据的 plan 读取时迁移）、权限类与额外读取根、判定顺序、嵌套调用（runNested 与 judge）、自动审查的 Reviewer（调用条件、输入、结果与失败、复核与时序、预算）、规则语法与作用域（含只读的 project 作用域）、受保护路径、ApprovalBroker 状态与重新判定、审批条目、协议路由、拒绝语义、命令沙箱（Seatbelt）与单次提权、审批卡、工具卡与模式选择。修改判定、规则、审批流程、Reviewer、沙箱或权限界面前查阅。"
 lifecycle: active
 ---
 
@@ -114,6 +114,10 @@ worktree 会话始终排除其来源主检出；项目移动、主要文件夹�
 **受保护路径**：任意深度的 `.git`、`.coko`、`.vscode`、`.idea` 目录，以及任意位置的 `.bashrc`、`.zshrc`、`.profile`、`.bash_profile`、`.zprofile`、`.gitconfig`、`.ssh`、`.mcp.json`。比较前转小写；解析前或解析后的路径任一命中即受保护。判定只约束 edit 组（bash 的写入目标无法预知）；受限档位的命令由 Seatbelt 在可写根之下拒绝写入这些路径段（见下节），full-access 不受限制。
 
 **目录工具与 Read 拒绝规则。** grep、find、ls 的判定对象是搜索根；拒绝规则覆盖搜索根之下的路径时，调用照常放行，结果中不列出被覆盖的文件（find 不进入被覆盖的目录），末尾注明 `[N path(s) omitted: denied by permission rules]`。按每个结果的路径与经搜索根真实路径换算后的路径判定。不带内容的 `Read` 拒绝规则在判定时就拒绝整个调用。
+
+### 嵌套调用
+
+工具执行时可经执行上下文的 `runNested` 让另一个工具走与模型直接调用相同的步骤：参数校验、本 Run 组合好的 `beforeToolCall`（判定、PreToolUse / PermissionRequest Hook、Reviewer、审批，以及之后的准入与扩展 hook）、执行与 `afterToolCall`（PostToolUse 等）。嵌套调用的 id 为 `<外层 toolCallId>.<序号>`，审批请求与决定以这个 id 记录；它不经调度器（外层 side-effect 调用已独占执行槽，同批其他调用在外层结束后才执行），没有执行前复核、`tool_exec` 与输出落盘，崩溃恢复以外层调用为单位。拒绝、暂停、无人值守拒绝与 Hook 拦截的文本与直接调用相同，以错误结果交还给外层工具。执行上下文的 `judge(name, subject)` 给出不询问的预判（当时的模式与规则，不运行 Hook、不经 Reviewer）。宿主以 `ContributedTool.nestedOnly` 贡献只供嵌套调用的工具：它在本 Run 的注册表里（判定取它的权限类与判定对象），不提供给模型。当前唯一的使用者是内置浏览器的 `browser` 工具（[内置浏览器](builtin-browser.md#agent-的浏览器脚本工具)）：`browser` 本身按未归类的宿主工具判定，嵌套的 `browser_function` 暂为所有模式放行的类，站点许可之前每次 `browser` 调用询问一次。
 
 ## 自动审查（Reviewer）
 

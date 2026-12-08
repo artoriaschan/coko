@@ -76,6 +76,7 @@ if (location.protocol === 'coko-app:' && location.host === 'app') {
     closeBrowserPage: (sessionId, pageId) => ipcRenderer.invoke(IPC.closeBrowserPage, sessionId, pageId) as Promise<void>,
     activateBrowserPage: (sessionId, pageId) => ipcRenderer.invoke(IPC.activateBrowserPage, sessionId, pageId) as Promise<void>,
     claimBrowserPage: (sessionId, pageId, webContentsId) => ipcRenderer.invoke(IPC.claimBrowserPage, sessionId, pageId, webContentsId) as Promise<boolean>,
+    selectBrowserPage: (sessionId, pageId) => ipcRenderer.invoke(IPC.selectBrowserPage, sessionId, pageId) as Promise<void>,
     onBrowserPages: (listener) => {
       const handler = (_event: IpcRendererEvent, sessionId: unknown, pages: unknown) => {
         if (typeof sessionId === 'string' && Array.isArray(pages)) listener(sessionId, pages as BrowserPageView[])

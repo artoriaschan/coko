@@ -1,0 +1,11 @@
+Run JavaScript that controls the built-in browser shown in the app's right panel, with the user's sign-ins.
+`code` is the body of an async function: use `await`, `return` a value, and `text(...)` or `console.log(...)` to output.
+The script has no require, fetch, process, timers or file access; variables do not persist between calls, but opened pages stay open.
+Functions:
+- tabs.list(): pages of this session, [{ id, site, title, url, selected }]
+- tabs.open(url): open a new page and point `page` at it; returns { id, url, loading? }
+- tabs.get(id): point `page` at an existing page; returns { id, site }
+- page.goto(url): navigate the current page; returns { url, loading? }
+- page.info(): { title, url } of the current page
+`page` is the page last used by the agent, otherwise the page selected in the right panel.
+Time limit: 60 s by default, timeout_ms up to 120000.

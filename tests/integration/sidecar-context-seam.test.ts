@@ -3,7 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SYSTEM_PROMPT } from '@coko/agent'
+import { BROWSER_SYSTEM_SENTENCE, DEFAULT_SYSTEM_PROMPT } from '@coko/agent'
 import { API_ROUTES, apiPaths, permissionPaths } from '@coko/protocol'
 import { client, connect, exchange, fauxScript, isRunEnd, sidecarDirs, startSidecar, tempDir, writeCokoHome } from './sidecar-harness.ts'
 
@@ -44,6 +44,7 @@ describe('上下文装配 seam', () => {
         'coko.base': DEFAULT_SYSTEM_PROMPT,
         environment: expect.stringContaining('<environment>'),
         memory: expect.stringMatching(/^<memory>\n/),
+        browser: BROWSER_SYSTEM_SENTENCE,
       })
       expect(messages.filter((m) => m.role === 'system')).toHaveLength(1)
     }

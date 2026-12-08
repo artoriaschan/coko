@@ -116,6 +116,7 @@ export function createFakeWebPage() {
       entry(sessionId).pages = entry(sessionId).pages.map((record) => (record.id === pageId ? { ...record, loaded: true } : record))
       push(sessionId)
     },
+    selectBrowserPage: async () => {},
     claimBrowserPage: async (sessionId, pageId, webContentsId) => {
       const record = entry(sessionId).pages.find((item) => item.id === pageId)
       const container = pages.find((item) => item.webContentsId === webContentsId)

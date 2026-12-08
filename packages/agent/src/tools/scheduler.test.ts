@@ -206,7 +206,8 @@ describe('工具调度', () => {
       { kind: 'tool_exec', runId: result.runId, payload: { toolCallId: 'x1', toolName: 'legacy', idempotencyKey: 's1:x1' } },
     ])
     expect(Object.fromEntries(committedAtStart)).toEqual({ r1: false, w1: true, x1: true })
-    expect(p.contexts.get('w1')).toEqual({ idempotencyKey: 's1:w1' })
+    // 运行时为每个调用提供嵌套调用入口；这个 Run 没有权限判定，没有 judge。
+    expect(p.contexts.get('w1')).toEqual({ idempotencyKey: 's1:w1', runNested: expect.any(Function) })
   })
 
   it('tool_exec 提交失败：execute 未被调用，同批其余调用也不执行，Run 以 commit_failed 结束', async () => {

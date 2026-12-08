@@ -1,0 +1,94 @@
+// 浏览器请求的应答方（接缝 1 的替身）：接在真实 Sidecar 的控制通道上扮演 main，按 Session 维护网页、应答 browser.call、
+// 记录收到的请求与取消，并能推送 browser.pages。缺省应答模拟 main 的执行端；hang 让某种函数的请求挂起不答。
+import { browserSite, type SidecarBrowserCall } from '@coko/protocol'
+import type { SidecarProcess } from './sidecar-harness.ts'
+
+export interface FakePage {
+  pageId: string
+  url: string
+  title: string
+}
+
+export interface FakeBrowserMain {
+  /** 按到达顺序收到的 browser.call。 */
+  readonly calls: SidecarBrowserCall[]
+  /** 收到的 browser.call.cancel 的 requestId。 */
+  readonly cancels: number[]
+  /** 请求开始与应答的先后（`start <requestId>` / `end <requestId>`），用于检查请求是否交叠。 */
+  readonly timeline: string[]
+  /** 设置某个 Session 的网页并推送 browser.pages。 */
+  setPages(sessionId: string, pages: FakePage[], selected?: string): void
+  /** 之后该函数的请求挂起不答。 */
+  hang(fn: string): void
+}
+
+export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' | 'send'>, options: { delayMs?: number } = {}): FakeBrowserMain {
+  const calls: SidecarBrowserCall[] = []
+  const cancels: number[] = []
+  const timeline: string[] = []
+  const hung = new Set<string>()
+  const sessions = new Map<string, { pages: FakePage[]; selected?: string; nextId: number }>()
+  const stateOf = (sessionId: string) => {
+    let state = sessions.get(sessionId)
+    if (!state) sessions.set(sessionId, (state = { pages: [], nextId: 1 }))
+    return state
+  }
+  const push = (sessionId: string) => {
+    const state = stateOf(sessionId)
+    sidecar.send({
+      type: 'browser.pages',
+      sessionId,
+      pages: state.pages.map((page) => ({ ...page, site: browserSite(page.url) })),
+      ...(state.selected ? { selected: state.selected } : {}),
+    })
+  }
+  const answer = (call: SidecarBrowserCall): { ok: true; value: unknown } | { ok: false; error: { code: string; message: string } } => {
+    const state = stateOf(call.sessionId)
+    const args = call.args as { url?: string }
+    if (call.fn === 'tabs.open') {
+      const page = { pageId: String(state.nextId++), url: args.url!, title: `Title of ${args.url}` }
+      state.pages.push(page)
+      push(call.sessionId)
+      return { ok: true, value: { id: page.pageId, url: page.url } }
+    }
+    const page = state.pages.find((candidate) => candidate.pageId === call.pageId)
+    if (!page) return { ok: false, error: { code: 'page-not-found', message: `No page ${call.pageId} in this session.` } }
+    if (call.fn === 'page.goto') {
+      Object.assign(page, { url: args.url!, title: `Title of ${args.url}` })
+      push(call.sessionId)
+      return { ok: true, value: { url: page.url } }
+    }
+    return { ok: true, value: { title: page.title, url: page.url } }
+  }
+
+  sidecar.onMessage((message) => {
+    if (message.type === 'browser.call.cancel') cancels.push(message.requestId)
+    if (message.type !== 'browser.call') return
+    calls.push(message)
+    timeline.push(`start ${message.requestId}`)
+    if (hung.has(message.fn)) return
+    setTimeout(() => {
+      timeline.push(`end ${message.requestId}`)
+      const result = answer(message)
+      sidecar.send(
+        result.ok
+          ? { type: 'browser.call.result', requestId: message.requestId, ok: true, value: result.value }
+          : { type: 'browser.call.result', requestId: message.requestId, ok: false, error: result.error as never },
+      )
+    }, options.delayMs ?? 0)
+  })
+
+  return {
+    calls,
+    cancels,
+    timeline,
+    setPages(sessionId, pages, selected) {
+      const state = stateOf(sessionId)
+      state.pages = pages.map((page) => ({ ...page }))
+      state.selected = selected
+      state.nextId = Math.max(state.nextId, ...pages.map((page) => Number(page.pageId) + 1))
+      push(sessionId)
+    },
+    hang: (fn) => void hung.add(fn),
+  }
+}

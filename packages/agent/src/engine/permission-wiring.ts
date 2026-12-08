@@ -35,6 +35,8 @@ export interface PermissionWiring {
   observeSandbox(tool: CokoTool): CokoTool
   /** Run 结束：批准后未执行的提权、复核目标与沙箱拒绝记录不延续到下一个 Run。 */
   reset(): void
+  /** 不询问的权限预判（ToolExecutionContext.judge）；没有权限判定时 undefined。 */
+  judge: Gate['judge'] | undefined
 }
 
 export function createPermissionWiring(options: {
@@ -161,5 +163,6 @@ export function createPermissionWiring(options: {
       escalations.clear()
       gate?.reset()
     },
+    judge: gate?.judge,
   }
 }
