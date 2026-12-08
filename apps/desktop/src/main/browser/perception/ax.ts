@@ -1,6 +1,6 @@
 // Adapted from browser-use-pi (MIT), Copyright (c) 2026 Browser Use contributors.
 // 来源：https://github.com/browser-use/browser-use-pi 提交 6a838a9 的 src/ax.ts；许可全文见仓库根目录 THIRD_PARTY_NOTICES.md。
-// Coko 的改动：经 page.ts 的适配层接到网页容器的调试会话，每个网页一个实例；页面里执行的函数改为表达式字符串（主进程不带 DOM 类型，
+// Coko 的改动：增加 page.clickAt / typeText / pressKey / scroll（与 bu.* 共用动作后的观察）；经 page.ts 的适配层接到网页容器的调试会话，每个网页一个实例；页面里执行的函数改为表达式字符串（主进程不带 DOM 类型，
 // 打包也不改写它们）；去掉 REPL 专用的打印与提示、上传说明与隐藏的文件输入框、对话框处理（主进程认领时附着的 handleDialogs 负责）；
 // 状态的长度上限由调用方给出；目标不可操作时返回 [skipped] 回执而不是抛错；密码框拒绝输入；id 已失效时抛错并提示重新读取状态。
 import { setTimeout as delay } from 'node:timers/promises'
@@ -66,6 +66,49 @@ const isContextLoss = (e: unknown) =>
   )
 /** 可操作性校验的失败原因（POINT_JS、KIND_JS 与遮挡）：不执行动作，回执说明原因（BR-33）。 */
 const UNACTIONABLE = /^(Target |File input)/
+
+/** 当前焦点所在 input 的 type（穿过 shadow root 与同源 iframe）；焦点不在 input 上时为空串。 */
+const FOCUSED_TYPE_JS = `(() => {
+  let focusedField = document.activeElement;
+  for (;;) {
+    const inner = focusedField?.shadowRoot?.activeElement ?? focusedField?.contentDocument?.activeElement;
+    if (!inner) break;
+    focusedField = inner;
+  }
+  return focusedField?.tagName === 'INPUT' ? String(focusedField.type).toLowerCase() : '';
+})()`
+
+export type KeyModifier = 'Alt' | 'Control' | 'Meta' | 'Shift'
+/** CDP Input.dispatchKeyEvent 的 modifiers 位。 */
+export const MODIFIER_BITS: Record<KeyModifier, number> = { Alt: 1, Control: 2, Meta: 4, Shift: 8 }
+/** page.pressKey 支持的具名键：code、Windows 虚拟键码与按下时插入的字符。 */
+const NAMED_KEYS: Record<string, [code: string, keyCode: number, text?: string]> = {
+  Enter: ['Enter', 13, '\r'],
+  Tab: ['Tab', 9],
+  Backspace: ['Backspace', 8],
+  Delete: ['Delete', 46],
+  Escape: ['Escape', 27],
+  ArrowLeft: ['ArrowLeft', 37],
+  ArrowUp: ['ArrowUp', 38],
+  ArrowRight: ['ArrowRight', 39],
+  ArrowDown: ['ArrowDown', 40],
+  Home: ['Home', 36],
+  End: ['End', 35],
+  PageUp: ['PageUp', 33],
+  PageDown: ['PageDown', 34],
+  ' ': ['Space', 32, ' '],
+}
+export const KEY_NAMES = Object.keys(NAMED_KEYS).filter((name) => name !== ' ')
+
+/** 键名到按键事件的字段；不支持的名字返回 undefined。 */
+export function keyDefinition(key: string): { code: string; keyCode: number; text?: string } | undefined {
+  const named = NAMED_KEYS[key]
+  if (named) return { code: named[0], keyCode: named[1], ...(named[2] === undefined ? {} : { text: named[2] }) }
+  const upper = key.toUpperCase()
+  if (/^[a-z]$/i.test(key)) return { code: `Key${upper}`, keyCode: upper.charCodeAt(0), text: key }
+  if (/^[0-9]$/.test(key)) return { code: `Digit${key}`, keyCode: key.charCodeAt(0), text: key }
+  return [...key].length === 1 ? { code: '', keyCode: 0, text: key } : undefined
+}
 
 /** Scroll-into-view check and the center point of a target, in top-level viewport coordinates. */
 const POINT_JS = `function(editableCover) {
@@ -456,22 +499,26 @@ export class PagePerception {
 
   /** Runs one action on id and returns one line: navigated to <url> / page changed / no change, or why it was skipped. */
   private async act(op: string, id: number, body: () => Promise<string>) {
-    this.acted = true
-    this.actedAt = 0
-    await this.trackNetwork()
-    const before = await this.probe().catch(() => undefined)
-    let detail: string
     try {
-      detail = await body()
+      return await this.observe(`${op} ${this.describe(id)}`, body)
     } catch (error) {
       if (error instanceof PerceptionError) throw error
       const message = error instanceof Error ? error.message : String(error)
       if (UNACTIONABLE.test(message)) return `[skipped] ${op} ${this.describe(id)}: ${message}`
       throw new Error(`${op} ${this.describe(id)} failed: ${message}`)
     }
+  }
+
+  /** 执行一个动作并观察页面之后的变化：`[ok] <label><body 的补充> -> <变化>`（BR-34）。bu.* 与 page.clickAt 等共用。 */
+  private async observe(label: string, body: () => Promise<string | void>) {
+    this.acted = true
+    this.actedAt = 0
+    await this.trackNetwork()
+    const before = await this.probe().catch(() => undefined)
+    const detail = (await body()) ?? ''
     this.actedAt = Date.now()
     const settled = await this.settle()
-    return `[ok] ${op} ${this.describe(id)}${detail} -> ${await this.change(before, settled.probe)}`
+    return `[ok] ${label}${detail} -> ${await this.change(before, settled.probe)}`
   }
 
   private async change(before: Probe | undefined, after?: Probe) {
@@ -550,6 +597,41 @@ export class PagePerception {
       ).catch(() => undefined)
       if (options.enter) await this.key('Enter', 13, '\r')
       return ` = ${JSON.stringify(clip(text, 60))}${moved ? ' (into the focused overlay input)' : ''}${actual !== undefined && actual !== text ? ` (field now shows ${JSON.stringify(clip(actual, 60))})` : ''}${options.enter ? ' +Enter' : ''}`
+    })
+  }
+
+  /** page.clickAt：按视口坐标点击（CSS 像素）。 */
+  clickAt(x: number, y: number): Promise<string> {
+    return this.observe(`clickAt (${x}, ${y})`, () => this.page.clickAt(x, y))
+  }
+
+  /** page.typeText：向当前焦点插入文本；焦点在密码框时不执行（BR-35）。跨站 iframe 里的焦点读不到，按普通输入处理（已知限制）。 */
+  async typeText(text: string): Promise<string> {
+    if ((await this.page.evaluate<string>(FOCUSED_TYPE_JS)) === 'password') throw new PerceptionError('password-field', PASSWORD_FIELD_TEXT)
+    return this.observe(`typeText ${JSON.stringify(clip(text, 60))}`, async () => void (await this.page.cdp('Input.insertText', { text })))
+  }
+
+  /** page.pressKey：按一次键（KeyboardEvent.key 的名字或单个字符），可带修饰键；修饰键含 Control / Meta / Alt 时不插入字符。 */
+  pressKey(key: string, modifiers: readonly KeyModifier[]): Promise<string> {
+    const definition = keyDefinition(key)
+    if (!definition) throw new PerceptionError('invalid-argument', `pressKey: unsupported key ${JSON.stringify(key)}`)
+    const { code, keyCode, text } = definition
+    const mask = modifiers.reduce((sum, name) => sum | MODIFIER_BITS[name], 0)
+    const typed = text !== undefined && (mask & ~MODIFIER_BITS.Shift) === 0 ? text : undefined
+    const k = { key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers: mask }
+    return this.observe(`pressKey ${[...modifiers, key].join('+')}`, async () => {
+      await this.page.cdp(
+        'Input.dispatchKeyEvent',
+        typed === undefined ? { type: 'rawKeyDown', ...k } : { type: 'keyDown', ...k, text: typed, unmodifiedText: typed },
+      )
+      await this.page.cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...k })
+    })
+  }
+
+  /** page.scroll：在视口坐标 (x, y) 处滚动鼠标滚轮（CSS 像素，dy 向下为正）。 */
+  scroll(x: number, y: number, dy: number, dx: number): Promise<string> {
+    return this.observe(`scroll (${x}, ${y}) by dx=${dx}, dy=${dy}`, async () => {
+      await this.page.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: dx, deltaY: dy })
     })
   }
 

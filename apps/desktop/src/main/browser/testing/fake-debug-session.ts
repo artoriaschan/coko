@@ -54,6 +54,10 @@ export function createFakeDebugSession(page: {
   effect?: FakeEffect
   /** effect 为 navigate 时的新网址。 */
   navigateTo?: string
+  /** 焦点所在输入框的 type（page.typeText 的密码框判断）；省略时焦点在普通文本框。 */
+  focused?: string
+  /** 其余 Runtime.evaluate（page.evaluate、page.waitFor）的应答；省略时返回 undefined。 */
+  evaluate?: (params: Record<string, unknown>) => unknown
 }) {
   let url = page.url ?? 'https://a.test/'
   let doc = 1
@@ -96,7 +100,8 @@ export function createFakeDebugSession(page: {
         if (expression.includes('__buObs')) return { result: { value: { idle: 1e6, ready: 'complete', url, title: page.title ?? 'T', n: mutations, doc } } }
         if (expression.includes('createTreeWalker')) return { result: { value: page.visible ?? '' } }
         if (expression.includes('location.href')) return { result: { value: { url, title: page.title ?? 'T' } } }
-        return { result: {} }
+        if (expression.includes('focusedField')) return { result: { value: page.focused ?? 'text' } }
+        return page.evaluate ? page.evaluate(params) : { result: { type: 'undefined' } }
       }
       case 'DOM.resolveNode': {
         const id = Number(params.backendNodeId)
@@ -116,6 +121,9 @@ export function createFakeDebugSession(page: {
         return {}
       case 'Input.dispatchKeyEvent':
         if (params.type === 'keyUp' && params.key !== 'a') react()
+        return {}
+      case 'Input.insertText':
+        react()
         return {}
       default:
         return {}

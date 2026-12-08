@@ -1,5 +1,6 @@
 // browser 工具结果的组装（BR-38 至 BR-40）：脚本的 text / console 输出与返回值或错误整体放进 <browser_output> 标记块，块前一句不可信声明；
 // 超时与中断的说明在块后。块内文本超过 DEFAULT_MAX_LINES / DEFAULT_MAX_BYTES 时保留开头，全文经 untruncatedText 落盘（调度器追加路径）。
+import type { ImageContent } from '@earendil-works/pi-ai'
 import type { CodemodeResult } from '@earendil-works/pi-codemode'
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, truncateHead } from '../truncate.ts'
 import type { CokoToolResult } from '../types.ts'
@@ -18,9 +19,22 @@ const TRUNCATED_LINE = '[output truncated]'
 /** 页面内容不能提前结束标记块。 */
 const escape = (text: string) => text.replaceAll('</browser_output', '<\\/browser_output')
 
-export function formatBrowserResult(result: CodemodeResult, ended: BrowserEnding, limitMs: number): Omit<CokoToolResult<unknown>, 'details'> {
-  const outputs = result.output.flatMap((item) => (item.type === 'text' ? [item.text] : []))
-  const images = result.output.flatMap((item) => (item.type === 'image' ? [{ type: 'image' as const, data: item.data, mimeType: item.mimeType }] : []))
+/**
+ * host 是宿主一侧收集的内容：截图（page.screenshot，排在脚本 image() 的图片之前，序号与脚本拿到的一致）与对话框行（排在脚本输出之后、返回值之前）。
+ * images 为交给模型的图片张数，dropped 为丢弃的张数（供工具卡）。
+ */
+export function formatBrowserResult(
+  result: CodemodeResult,
+  ended: BrowserEnding,
+  limitMs: number,
+  host: { screenshots: readonly ImageContent[]; notes: readonly string[] } = { screenshots: [], notes: [] },
+): { result: Omit<CokoToolResult<unknown>, 'details'>; images: number; dropped: number } {
+  const outputs = [...result.output.flatMap((item) => (item.type === 'text' ? [item.text] : [])), ...host.notes]
+  const images = [
+    ...host.screenshots,
+    ...result.output.flatMap((item) => (item.type === 'image' ? [{ type: 'image' as const, data: item.data, mimeType: item.mimeType }] : [])),
+  ]
+  const kept = images.slice(0, BROWSER_MAX_IMAGES)
   const tail = result.ok
     ? result.value === undefined
       ? undefined
@@ -51,8 +65,12 @@ export function formatBrowserResult(result: CodemodeResult, ended: BrowserEnding
   ]
   const text = [BROWSER_OUTPUT_DECLARATION, '<browser_output>', ...(body === '' ? [] : [body]), '</browser_output>', ...after].join('\n')
   return {
-    content: [{ type: 'text', text }, ...images.slice(0, BROWSER_MAX_IMAGES)],
-    ...(ended === 'ok' ? {} : { isError: true }),
-    ...(whole.truncated ? { untruncatedText: full } : {}),
+    result: {
+      content: [{ type: 'text', text }, ...kept],
+      ...(ended === 'ok' ? {} : { isError: true }),
+      ...(whole.truncated ? { untruncatedText: full } : {}),
+    },
+    images: kept.length,
+    dropped: images.length - kept.length,
   }
 }

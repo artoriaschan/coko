@@ -44,13 +44,23 @@ export const BrowserFunction = Type.Union([
   Type.Literal('bu.click'),
   Type.Literal('bu.type'),
   Type.Literal('page.cdp'),
+  Type.Literal('page.evaluate'),
+  Type.Literal('page.waitFor'),
+  Type.Literal('page.snapshot'),
+  Type.Literal('page.clickAt'),
+  Type.Literal('page.typeText'),
+  Type.Literal('page.pressKey'),
+  Type.Literal('page.scroll'),
+  Type.Literal('page.screenshot'),
+  Type.Literal('page.console'),
 ])
 export type BrowserFunction = Static<typeof BrowserFunction>
 
 /**
  * 浏览器请求失败的原因：page-not-found（id 不在本 Session 或已关闭）、window-closed（应用窗口已关闭）、container-timeout（网页容器没有按时就绪）、
- * blocked-address（地址规则拒绝）、site-changed（网页已不在 Sidecar 判定所用的站点，未执行，带当前站点 site）、password-field（bu.type 的目标是密码框）、
- * cdp-denied（page.cdp 的命令在拒绝名单上）、invalid-argument（含页面感知里已失效的元素 id）、internal。
+ * blocked-address（地址规则拒绝）、site-changed（网页已不在 Sidecar 判定所用的站点，未执行，带当前站点 site）、password-field（bu.type / page.typeText
+ * 的目标是密码框）、cdp-denied（page.cdp 的命令在拒绝名单上）、invalid-argument（含页面感知里已失效的元素 id、page.evaluate 里抛出的异常）、timeout（主进程侧单个函数的上限到时：page.evaluate、
+ * page.waitFor、page.screenshot）、internal。
  */
 export const BrowserErrorCode = Type.Union([
   Type.Literal('page-not-found'),
@@ -61,6 +71,7 @@ export const BrowserErrorCode = Type.Union([
   Type.Literal('password-field'),
   Type.Literal('cdp-denied'),
   Type.Literal('invalid-argument'),
+  Type.Literal('timeout'),
   Type.Literal('internal'),
 ])
 export type BrowserErrorCode = Static<typeof BrowserErrorCode>
@@ -89,9 +100,32 @@ export type SidecarBrowserCall = Static<typeof SidecarBrowserCall>
 export const SidecarBrowserCallCancel = Type.Object({ type: Type.Literal('browser.call.cancel'), requestId: RequestId }, strict)
 export type SidecarBrowserCallCancel = Static<typeof SidecarBrowserCallCancel>
 
-/** 对 browser.call 的回答：value 为交给脚本的 JSON 值；失败时 message 是给模型的英文说明。 */
+/** 截图（page.screenshot）：base64 的 JPEG 与像素尺寸。 */
+export const BrowserImage = Type.Object(
+  { data: Type.String(), mimeType: Type.String(), width: Type.Integer({ minimum: 0 }), height: Type.Integer({ minimum: 0 }) },
+  strict,
+)
+export type BrowserImage = Static<typeof BrowserImage>
+/** 函数执行期间网页弹出、已自动接受的 JS 对话框（BR-19）；prompt 带默认值（即填入的回答）。 */
+export const BrowserDialog = Type.Object({ type: Type.String(), message: Type.String(), defaultPrompt: Type.Optional(Type.String()) }, strict)
+export type BrowserDialog = Static<typeof BrowserDialog>
+
+/**
+ * 对 browser.call 的回答：value 为交给脚本的 JSON 值；images 为截图（不经脚本，由 browser 工具收进结果）；dialogs 为执行期间网页弹出的对话框。
+ * 失败时 message 是给模型的英文说明。
+ */
 export const MainBrowserCallResult = Type.Union([
-  Type.Object({ type: Type.Literal('browser.call.result'), requestId: RequestId, ok: Type.Literal(true), value: Type.Unknown() }, strict),
+  Type.Object(
+    {
+      type: Type.Literal('browser.call.result'),
+      requestId: RequestId,
+      ok: Type.Literal(true),
+      value: Type.Unknown(),
+      images: Type.Optional(Type.Array(BrowserImage)),
+      dialogs: Type.Optional(Type.Array(BrowserDialog)),
+    },
+    strict,
+  ),
   Type.Object(
     {
       type: Type.Literal('browser.call.result'),
