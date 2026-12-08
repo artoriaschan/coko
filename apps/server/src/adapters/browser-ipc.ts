@@ -1,9 +1,55 @@
+import type { BrowserPageInfo, BrowserPort } from '@coko/agent'
 import { getLogger } from '@coko/logging'
+import { createRequestTracker, type MainBrowserCallResult } from '@coko/protocol'
 import type { ControlChannel } from '../control/channel.ts'
 
 // 内置浏览器在 Sidecar 一侧的控制通道接口。网页列表的权威数据在 main（apps/desktop/src/main/browser/pages.ts）；
-// 这里只告诉 main 哪些 Session 已被永久删除，并回答 main 的启动对账。
+// 这里告诉 main 哪些 Session 已被永久删除、回答 main 的启动对账，保存 main 推送的网页镜像，并把 browser 工具的浏览器函数发给 main 执行。
 const log = getLogger(['adapters', 'browser'])
+/** 控制通道上等待一次浏览器请求的余量：主进程按剩余时限执行，这里多等这么久再放弃。 */
+const CALL_GRACE_MS = 2_000
+
+/** browser 工具的端口：只在 IPC 模式（有 main）下存在。 */
+export function serveBrowserPort(control: ControlChannel): BrowserPort | undefined {
+  if (control.mode !== 'ipc') return undefined
+  const mirror = new Map<string, { pages: BrowserPageInfo[]; selected?: string }>()
+  // 每个请求的等待上限不同：tracker 的上限取最长时限，较短的由各请求的 AbortSignal.timeout 结束。
+  const calls = createRequestTracker<Extract<MainBrowserCallResult, { ok: true }>['value']>({ timeoutMs: 2 ** 31 - 1 })
+  control.onMessage((message) => {
+    if (message.type === 'browser.pages') {
+      mirror.set(message.sessionId, { pages: message.pages, ...(message.selected ? { selected: message.selected } : {}) })
+    } else if (message.type === 'browser.call.result') {
+      if (message.ok) calls.resolve(message.requestId, message.value)
+      else calls.reject(message.requestId, new Error(message.error.message))
+    }
+  })
+  control.onDisconnect(() => calls.rejectAll(new Error('The app window is closed, so the built-in browser is unavailable.')))
+  return {
+    pages: (sessionId) => mirror.get(sessionId) ?? { pages: [] },
+    async call(request, signal) {
+      const started = Date.now()
+      const wait = AbortSignal.timeout(request.deadlineMs + CALL_GRACE_MS)
+      let requestId = 0
+      try {
+        const value = await calls.request(
+          (id) => {
+            requestId = id
+            void control.send({ type: 'browser.call', requestId: id, ...request })
+          },
+          { signal: signal ? AbortSignal.any([signal, wait]) : wait },
+        )
+        log.info('browser call', { sessionId: request.sessionId, callId: request.callId, fn: request.fn, pageId: request.pageId, ms: Date.now() - started })
+        return value
+      } catch (error) {
+        // 中止（脚本超时、Run 中断）或放弃等待：告诉 main 不再继续这个请求。
+        if (requestId > 0 && (signal?.aborted || wait.aborted)) void control.send({ type: 'browser.call.cancel', requestId }).catch(() => undefined)
+        log.warn('browser call failed', { sessionId: request.sessionId, callId: request.callId, fn: request.fn, message: (error as Error).message })
+        if (wait.aborted && !signal?.aborted) throw new Error(`${request.fn}: the browser did not answer in time`)
+        throw error
+      }
+    },
+  }
+}
 
 export interface BrowserSessions {
   /** Session 树被永久删除后调用（SessionLifecycle.forget，含子 Session）。 */

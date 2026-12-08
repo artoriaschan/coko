@@ -1,7 +1,7 @@
 import { createStore } from 'zustand/vanilla'
 import type { BrowserPageView, CokoBridge } from '../../../shared/bridge.ts'
 import { createRendererLog } from '../../app/renderer-log.ts'
-import { onRightPanelPagesClosed, syncBrowserTabs } from '../right-panel/layout-store.ts'
+import { onRightPanelPagesClosed, rightPanelLayoutStore, syncBrowserTabs } from '../right-panel/layout-store.ts'
 
 // 渲染层一侧的内置浏览器网页：主进程网页列表（main/browser/pages.ts）的镜像、新建 / 关闭 / 加载的请求，以及已挂载的网页容器与可见网页的定位锚点。
 // 网页的存在、网址与标题以主进程为准；右栏布局只保存 tab 的顺序与选中项，收到列表时经 syncBrowserTabs 对齐。
@@ -22,7 +22,7 @@ export interface WebPage extends EventTarget {
 
 export type BrowserPagesHost = Pick<
   CokoBridge,
-  'listBrowserPages' | 'createBrowserPage' | 'closeBrowserPage' | 'activateBrowserPage' | 'claimBrowserPage' | 'onBrowserPages'
+  'listBrowserPages' | 'createBrowserPage' | 'closeBrowserPage' | 'activateBrowserPage' | 'claimBrowserPage' | 'selectBrowserPage' | 'onBrowserPages'
 >
 
 /** ready：已收到主进程的完整列表；之前右栏不按列表过滤网页 tab。 */
@@ -57,6 +57,18 @@ export function connectBrowserPages(next: BrowserPagesHost | undefined): () => v
   if (!next) return () => {}
   let connected = true
   const off = next.onBrowserPages((sessionId, pages) => connected && apply(sessionId, pages))
+  // 右栏选中的网页 tab 告诉主进程：browser 工具的 page 在 Agent 还没操作过网页时指向它（BR-30）。只报变化。
+  const reported = new Map<string, string | null>()
+  const report = () => {
+    for (const [sessionId, layout] of Object.entries(rightPanelLayoutStore.getState().sessions)) {
+      const pageId = layout.active?.startsWith('browser:') ? layout.active.slice('browser:'.length) : null
+      if (reported.get(sessionId) === pageId) continue
+      reported.set(sessionId, pageId)
+      next.selectBrowserPage(sessionId, pageId).catch((error: Error) => warn('browser page select failed', { message: error.message }))
+    }
+  }
+  const offLayout = rightPanelLayoutStore.subscribe(report)
+  report()
   next.listBrowserPages().then(
     (all) => {
       if (!connected) return
@@ -72,6 +84,7 @@ export function connectBrowserPages(next: BrowserPagesHost | undefined): () => v
   return () => {
     connected = false
     off()
+    offLayout()
     if (host === next) host = undefined
     browserPagesStore.setState({ ready: false, sessions: {} }, true)
   }

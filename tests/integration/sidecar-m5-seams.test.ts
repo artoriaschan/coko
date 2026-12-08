@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
-import { DEFAULT_SYSTEM_PROMPT } from '@coko/agent'
+import { BROWSER_SYSTEM_SENTENCE, DEFAULT_SYSTEM_PROMPT } from '@coko/agent'
 import { API_ROUTES, apiPaths, permissionPaths, type SessionEntryRecord } from '@coko/protocol'
 import { createGitWorkspace, GIT_FIXTURE_AUTHOR } from '../fixtures/git/index.ts'
 import { leaksIn, marker, persisted } from './secrets-gate-harness.ts'
@@ -84,7 +84,12 @@ describe('M5 装配接入点', () => {
       expect.objectContaining({
         role: 'system',
         // 记忆默认开启：没有条目也有 Memory 段。
-        sections: { 'coko.base': DEFAULT_SYSTEM_PROMPT, environment: expect.stringContaining('<environment>'), memory: expect.stringMatching(/^<memory>\n/) },
+        sections: {
+          'coko.base': DEFAULT_SYSTEM_PROMPT,
+          environment: expect.stringContaining('<environment>'),
+          memory: expect.stringMatching(/^<memory>\n/),
+          browser: BROWSER_SYSTEM_SENTENCE,
+        },
       }),
     )
     expect(texts(messages![1]!.content)).toEqual([dateBlock, 'hello'])

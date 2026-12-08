@@ -77,7 +77,12 @@ export const electronConfigs: InlineConfig[] = [
 export const sidecarConfig: InlineConfig = {
   config: false,
   cwd: desktopRoot,
-  entry: { index: '../server/src/index.ts', headless: '../server/src/headless/index.ts' },
+  // codemode-worker 是 browser 工具脚本虚拟机的工作线程入口（pi-codemode 打包后不能按自身位置找到它，Sidecar 显式传入）。
+  entry: {
+    index: '../server/src/index.ts',
+    headless: '../server/src/headless/index.ts',
+    'codemode-worker': '../../packages/agent/src/tools/browser/codemode-worker.ts',
+  },
   outDir: 'dist/sidecar',
   format: 'esm',
   fixedExtension: true,
@@ -98,6 +103,7 @@ export async function buildElectron(): Promise<void> {
 export async function buildSidecar(): Promise<void> {
   await tsdown({ ...sidecarConfig, define: testBuildDefine() })
   await copyNodePty()
+  await copyQuickJsWasm()
 }
 
 /** 开发时的 watch 构建：首次构建成功后 ready 完成；之后每次成功重建调用 onRebuild。 */
@@ -172,7 +178,14 @@ export function watchElectron(onRebuild: () => void): DevWatcher {
 
 /** Sidecar 的 watch 构建：首次构建后复制 node-pty（重建只清理上一次的 chunk，不动 node_modules）；之后每次重建调用 onRebuild。 */
 export function watchSidecar(onRebuild: () => void): DevWatcher {
-  const sidecar = watchConfig({ ...sidecarConfig, define: testBuildDefine() }, () => copyNodePty().then(() => undefined), onRebuild)
+  const sidecar = watchConfig(
+    { ...sidecarConfig, define: testBuildDefine() },
+    async () => {
+      await copyNodePty()
+      await copyQuickJsWasm()
+    },
+    onRebuild,
+  )
   return { ready: sidecar.ready, close: () => closeBundles([sidecar.started]) }
 }
 
@@ -194,6 +207,16 @@ export async function writeSidecarReloadStamp(): Promise<void> {
  * dist/sidecar/node_modules/node-pty：sidecar 的 index.mjs 按 Node 的解析规则从相邻的 node_modules 加载它。spawn-helper 设为 0755
  * （npm 包会丢失可执行位）。sidecar 经 extraResource 放在 Resources/sidecar，不在 asar 内，不需要 asar 解包。
  */
+/**
+ * browser 工具脚本虚拟机（pi-codemode）的 QuickJS wasm：与产物同目录（dist/sidecar/quickjs.wasm），随 dist/sidecar 进入 Resources/sidecar，
+ * 在 asar 之外。Sidecar 找到它与 codemode-worker.mjs 时显式传给沙箱（apps/server/src/application/context/browser.ts）。
+ */
+export async function copyQuickJsWasm(): Promise<string> {
+  const target = join(desktopRoot, 'dist', 'sidecar', 'quickjs.wasm')
+  await copyFile(createRequire(join(desktopRoot, '..', '..', 'packages', 'agent', 'package.json')).resolve('quickjs-wasi/quickjs.wasm'), target)
+  return target
+}
+
 export async function copyNodePty(): Promise<string> {
   const serverRequire = createRequire(join(desktopRoot, '..', 'server', 'package.json'))
   const source = dirname(serverRequire.resolve('node-pty/package.json'))

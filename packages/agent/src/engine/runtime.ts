@@ -1,7 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { Agent, type AgentEvent, type AgentMessage, type AgentState, type AgentTool } from '@earendil-works/pi-agent-core'
+import {
+  Agent,
+  runToolCall,
+  type AgentEvent,
+  type AgentLoopConfig,
+  type AgentMessage,
+  type AgentState,
+  type AgentTool,
+  type AgentToolCall,
+} from '@earendil-works/pi-agent-core'
 import { usesIncrementalTools } from '../models/registry.ts'
-import type { ToolResultMessage } from '@earendil-works/pi-ai'
+import type { AssistantMessage, ToolResultMessage } from '@earendil-works/pi-ai'
+import type { ToolExecutionContext } from '../tools/types.ts'
 import { composeAfterToolCall, composeBeforeToolCall, type HostBlock } from '../extensions/hooks/index.ts'
 import { createLocalExecPort } from '../ports/local-exec.ts'
 import { createBuiltinToolRegistry } from '../tools/builtin/index.ts'
@@ -142,11 +152,54 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     ...(options.toolResultsDirectory ? { outputDirectory: options.toolResultsDirectory } : {}),
     ...(options.toolOutputRedaction ? { outputRedaction: options.toolOutputRedaction } : {}),
     prepare: wiring.prepare,
+    nested: (toolCallId) => ({ runNested: nestedRunner(toolCallId), ...(wiring.judge ? { judge: wiring.judge } : {}) }),
+  }
+
+  /**
+   * 嵌套调用（ToolExecutionContext.runNested）：经 pi 的 runToolCall 走本 Run 的 hook 链，id 为 `<外层 id>.<序号>`。不经调度器：外层
+   * side-effect 调用已独占执行槽，嵌套调用再排队会互相等待；也没有 tool_exec 与输出落盘，崩溃恢复以外层调用为单位。
+   */
+  const nestedRunner = (parentId: string): NonNullable<ToolExecutionContext['runNested']> => {
+    let sequence = 0
+    return async (call, { signal, onJudging }) => {
+      const tool = registry.get(call.name)
+      if (!tool) return { content: [{ type: 'text', text: `Tool ${call.name} not found` }], details: undefined, isError: true }
+      const assistantMessage = agent.state.messages.findLast((message) => message.role === 'assistant')
+      const outcome = await runToolCall(
+        { type: 'toolCall', id: `${parentId}.${++sequence}`, name: call.name, arguments: call.args as AgentToolCall['arguments'] },
+        {
+          tools: [tool as AgentTool<any>],
+          beforeToolCall: async (context, hookSignal) => {
+            onJudging?.(true)
+            try {
+              return await beforeToolCall(context, hookSignal)
+            } finally {
+              onJudging?.(false)
+            }
+          },
+          afterToolCall: (context, hookSignal) => after(context, hookSignal),
+          assistantMessage: assistantMessage as AssistantMessage,
+          context: { messages: agent.state.messages, tools: agent.state.tools },
+          ...(signal ? { signal } : {}),
+        },
+      )
+      return { content: outcome.result.content, details: outcome.result.details, isError: outcome.isError }
+    }
   }
 
   // 权限判定位于 hook 链首：被拒绝或等待中的调用不经过其后的 hook（例如 checkpoint 备份）。
   const before = composeBeforeToolCall(wiring.beforeToolCall ? [{ beforeToolCall: wiring.beforeToolCall }, ...hooks] : hooks)
   const after = composeAfterToolCall(hooks)
+  const beforeToolCall: NonNullable<AgentLoopConfig['beforeToolCall']> = async (context, signal) => {
+    if (current?.commitError) return { block: true, reason: 'Run stopped: the record could not be saved' }
+    // 摘要模式不注册工具：模型仍然给出的调用不经权限判定，直接拦下（该轮结束后 Run 以错误结束）。
+    if (current?.summary) return { block: true, reason: SUMMARY_TOOL_CALL_TEXT }
+    const result = await before(context, signal)
+    if (!result?.block) return result
+    const { hostBlock, ...block } = result
+    if (hostBlock) current?.hostBlocks.set(context.toolCall.id, hostBlock)
+    return block
+  }
 
   const context = options.context
   // 对话请求与摘要请求共用：同样的重试策略与 retry 进度；每次请求（含重试）由 meter 测量，结束后提交 model_request。
@@ -202,16 +255,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     streamFn: (model, request, streamOptions) => (current?.summary ? summaryStream : stream)(model, request, streamOptions),
     identity: { attribution: null },
     ...(options.sessionId ? { sessionId: options.sessionId } : {}),
-    beforeToolCall: async (context, signal) => {
-      if (current?.commitError) return { block: true, reason: 'Run stopped: the record could not be saved' }
-      // 摘要模式不注册工具：模型仍然给出的调用不经权限判定，直接拦下（该轮结束后 Run 以错误结束）。
-      if (current?.summary) return { block: true, reason: SUMMARY_TOOL_CALL_TEXT }
-      const result = await before(context, signal)
-      if (!result?.block) return result
-      const { hostBlock, ...block } = result
-      if (hostBlock) current?.hostBlocks.set(context.toolCall.id, hostBlock)
-      return block
-    },
+    beforeToolCall: (context, signal) => beforeToolCall(context, signal),
     afterToolCall: (context, signal) => after(context, signal),
     ...(context?.transformMessages ? { transformContext: async (messages: AgentMessage[]) => context.transformMessages!(messages) } : {}),
     prepareRequest: async ({ context: request, model }, signal) => {

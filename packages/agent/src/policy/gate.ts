@@ -151,6 +151,8 @@ export interface PermissionGate {
   recordSandboxDenial(command: string): void
   /** Run 结束：清空本 Run 的复核目标与沙箱拒绝记录。 */
   reset(): void
+  /** 按当时的模式与规则判定（不运行 Hook、不询问、不经 Reviewer），供工具预判一次调用（ToolExecutionContext.judge）。 */
+  judge(name: string, subject: string | undefined): Promise<'allow' | 'deny' | 'ask'>
 }
 
 /** 用户拒绝或规则拒绝时调用不执行；文本即模型看到的工具错误。 */
@@ -606,5 +608,6 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
       sandboxDenied.clear()
       calls.length = 0
     },
+    judge: async (name, subject) => (await evaluate(name, subject)).decision.behavior,
   }
 }

@@ -76,6 +76,8 @@ export interface ContributedTool {
    * MCP 工具以 Server 名为分组（始终加载的 Server 不设）；未设置的 Host Tool 照旧直接提供。
    */
   onDemandGroup?: string
+  /** 只供其他工具经 ToolExecutionContext.runNested 调用：登记在本 Run 的注册表里（判定取权限类与判定对象），不提供给模型。 */
+  nestedOnly?: boolean
 }
 
 /**
@@ -253,6 +255,8 @@ export interface ContextContributionOptions {
   handoff?: import('../handoff.ts').HandoffService
   /** 语言服务器（application/lsp.ts）；省略时 lsp 贡献只有规则工具名。 */
   lsp?: import('../lsp.ts').LspService
+  /** 内置浏览器的端口（adapters/browser-ipc.ts）；只在有 main 的 Sidecar 存在，省略时 browser 贡献为空。 */
+  browser?: import('@coko/agent').BrowserPort
   /** 仅测试：额外的贡献，排在全部领域之后（集成测试驱动 seam）。 */
   extra?: readonly ContextContribution[]
 }

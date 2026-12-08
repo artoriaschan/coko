@@ -37,7 +37,7 @@ pnpm 负责依赖管理和脚本入口。产品运行时只有 Electron：main /
 | packages/ui | radix-ui、react-resizable-panels、class-variance-authority、clsx、tailwind-merge、tailwindcss、tw-animate-css、@tabler/icons-react、streamdown、@streamdown/code、@streamdown/math、@streamdown/mermaid、@streamdown/cjk、katex、sonner、lexical、@lexical/react（其可选 peer yjs 只供协作插件，不安装）；peer react、react-dom；开发依赖 react、react-dom、@types/react、@types/react-dom、vite、@vitejs/plugin-react、@tailwindcss/vite、typescript（样式守卫解析 TSX）、vitest、vitest-browser-react、@vitest/browser-playwright、playwright |
 | packages/i18n | vitest |
 | packages/session | vitest、electron（devDependency，仅用于以 `ELECTRON_RUN_AS_NODE=1` 运行存储测试） |
-| packages/agent | @earendil-works/pi-agent-core、@earendil-works/pi-ai、typebox、diff、ignore、vitest；pi-ai 只经子路径导入 Chat Completions、Responses、Anthropic Messages 三个协议及 DeepSeek、OpenAI、Anthropic 模型目录 |
+| packages/agent | @earendil-works/pi-agent-core、@earendil-works/pi-ai、@earendil-works/pi-codemode、typebox、diff、ignore、vitest；pi-ai 只经子路径导入 Chat Completions、Responses、Anthropic Messages 三个协议及 DeepSeek、OpenAI、Anthropic 模型目录 |
 | apps/server | hono、@hono/node-server、ws、effect、typebox、@earendil-works/pi-agent-core、@earendil-works/pi-ai、@coko/protocol、@coko/session、@coko/agent、@coko/logging、vitest、@types/ws（devDependency）；@vscode/ripgrep（devDependency，仅供 ripgrep grep 的契约测试解析二进制，运行时路径由 `--ripgrep` 传入） |
 | packages/logging | @logtape/logtape、@logtape/file、@logtape/redaction、vitest；文件 sink 经 `@coko/logging/file` 入口导出 |
 | M3 票 01 | packages/agent：@earendil-works/pi-mcp（MCP 客户端：票 07 接入 stdio 与 streamable HTTP 传输、McpClient 工具）、yaml（Skills 与命令的 frontmatter）；apps/desktop：@coko/agent（devDependency，renderer 只导入 `@coko/agent/entries`） |
@@ -59,6 +59,7 @@ pnpm 负责依赖管理和脚本入口。产品运行时只有 Electron：main /
 | Agent 循环、工具执行、事件流、steering 与 follow-up | **@earendil-works/pi-agent-core 1.4.0** |
 | 模型调用与 provider 适配 | **@earendil-works/pi-ai 1.4.0** |
 | MCP 客户端 | **@earendil-works/pi-mcp 1.4.0** |
+| 内置浏览器的脚本执行（`browser` 工具） | **@earendil-works/pi-codemode 1.4.0**（依赖 quickjs-wasi 3.6.2）：QuickJS 的 wasm 虚拟机在工作线程中执行脚本，唯一的能力是调用宿主注入的函数。桌面构建为 Sidecar 多打一个入口 `codemode-worker.mjs`，并把 `quickjs-wasi/quickjs.wasm` 复制到 `dist/sidecar/`，两者随 `Resources/sidecar` 分发（asar 之外），Sidecar 显式交给沙箱；见 [内置浏览器](subsystems/builtin-browser.md#agent-的浏览器脚本工具) |
 | 浏览器操作（MCP 预设） | @playwright/mcp 0.0.83：设置 → MCP 的"添加浏览器"写入 `npx -y @playwright/mcp@0.0.83 --isolated`，首次连接时由用户本机的 npx 下载，不进 manifest 与 `pnpm-lock.yaml`；见 [MCP](subsystems/mcp.md#浏览器预设) |
 | Skills 与命令模板的 frontmatter 解析 | yaml 2.9.0（只由 packages/agent 使用），[包元数据](https://registry.npmjs.org/yaml/2.9.0) |
 | pi 遥测契约 | **@earendil-works/pi-telemetry 1.4.0**；作为 pi-ai 的传递依赖对齐，业务直接使用时再显式声明 |

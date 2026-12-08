@@ -219,9 +219,10 @@ it('Electron: 切到别的 Session 后网页保持加载、心跳不中断，切
     rogue.setAttribute('partition', 'persist:coko-browser')
     rogue.setAttribute('src', src)
     document.body.append(rogue)
+    // dom-ready 之后才能取 webContents id：did-attach 时调用 getWebContentsId 偶发抛错（未捕获），这个 evaluate 就永远不返回。
     return new Promise<boolean>((resolve) =>
       rogue.addEventListener(
-        'did-attach',
+        'dom-ready',
         () => void window.coko!.claimBrowserPage('anything', '1', (rogue as unknown as { getWebContentsId(): number }).getWebContentsId()).then(resolve),
       ),
     )

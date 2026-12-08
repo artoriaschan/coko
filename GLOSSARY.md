@@ -227,6 +227,22 @@ _Avoid_: deferred tool、lazy tool
 模型按关键词或确切名称，从当前可用的 On-demand Tool 中找到并加载所需工具的操作；中文称“工具搜索”。
 _Avoid_: tool discovery、tool lookup、ToolSearch
 
+**Nested Call**：
+一个工具在执行中让另一个工具走与模型直接调用相同的判定、Hook、审批与执行步骤的调用；不占执行槽，崩溃恢复以外层调用为单位；中文称“嵌套调用”。
+_Avoid_: sub-call、inner tool call
+
+**Built-in Browser**：
+桌面应用右栏里用户与 Agent 共用的浏览器，网页带用户的登录态；Agent 经 `browser` 工具执行脚本操作它；中文称“内置浏览器”。
+_Avoid_: webview（指实现）、Playwright 浏览器
+
+**Web Page**：
+内置浏览器里的一个网页，即右栏的一个浏览器 tab，属于打开它的 Session；中文称“网页”。
+_Avoid_: tab（泛指右栏 tab 时）、page（指脚本里的 `page` 指针时）
+
+**Site**：
+网页网址的完整主机名（不含端口），是对网页判定权限的对象；非 http(s) 的网页没有站点；中文称“站点”。
+_Avoid_: domain、origin
+
 ## 上下文与指令
 
 **Instruction File**：

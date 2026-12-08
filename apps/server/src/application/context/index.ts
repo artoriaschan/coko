@@ -44,6 +44,7 @@ import { schedulesContribution } from './schedules.ts'
 import { skillsContribution } from './skills.ts'
 import { subagentsContribution } from './subagents.ts'
 import { teamsContribution } from './teams.ts'
+import { browserContribution } from './browser.ts'
 import { todoContribution } from './todo.ts'
 import type {
   ContextAction,
@@ -66,8 +67,8 @@ export type * from './types.ts'
 const log = getLogger(['application', 'context'])
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-/** system section 的顺序：环境 → 指令 → Skills 索引 → Memory → plan → goal → 子代理（子 Session 的 <subagent>）→ 团队（teammate 的 <team>）。 */
-const SECTION_ORDER = ['environment', 'instructions', 'skills', 'memory', 'plan', 'goal', 'subagents', 'teams']
+/** system section 的顺序：环境 → 指令 → Skills 索引 → Memory → plan → goal → 子代理（子 Session 的 <subagent>）→ 团队（teammate 的 <team>）→ 内置浏览器。 */
+const SECTION_ORDER = ['environment', 'instructions', 'skills', 'memory', 'plan', 'goal', 'subagents', 'teams', 'browser']
 /** 输入展开的顺序：命令 → File Reference。 */
 const EXPAND_ORDER = ['commands', 'references']
 
@@ -95,6 +96,7 @@ export function createContributions(options: ContextContributionOptions): Contex
     handoffContribution(options),
     lspContribution(options),
     teamsContribution(options),
+    browserContribution(options),
     ...(options.extra ?? []),
   ]
   return contributions
@@ -356,7 +358,9 @@ export function providedTools(
   scope: ContextScope,
   entries: readonly EntryLike[] = [],
 ): CokoTool[] {
-  const available = availableTools(base, contributed, context, scope)
+  // 只供嵌套调用的工具留在注册表里（availableTools），不提供给模型。
+  const nested = new Set(contributed.filter((item) => item.nestedOnly).map((item) => item.tool))
+  const available = availableTools(base, contributed, context, scope).filter((tool) => !nested.has(tool))
   const catalog = onDemandCatalog(contributed, available, scope)
   if (!catalog.length) return available
   const deferred = new Set(catalog.map((tool) => tool.name))

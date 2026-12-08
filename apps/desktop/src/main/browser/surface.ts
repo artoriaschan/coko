@@ -1,10 +1,11 @@
 import { getLogger } from '@coko/logging'
-import { createRequestTracker, type SidecarToMainMessage } from '@coko/protocol'
+import { browserSite, createRequestTracker, type SidecarToMainMessage } from '@coko/protocol'
 import { ipcMain, session, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { IPC, type BrowserPageView } from '../../shared/bridge.ts'
 import { BROWSER_PARTITION } from '../../shared/browser-address.ts'
 import type { SidecarControlChannel } from '../control-channel.ts'
 import { handleDialogs } from '../browser-guest.ts'
+import { BrowserCallError, createBrowserExecutor, WINDOW_CLOSED_TEXT, type PageHost } from './executor.ts'
 import type { BrowserPages } from './pages.ts'
 
 // 网页列表与渲染层网页容器之间的主进程一侧：renderer 的读取、新建、关闭、加载与认领（IPC），列表变化的推送，网页容器的地址与标题回写，
@@ -17,6 +18,8 @@ const UNCLAIMED_MS = 10_000
 const RECONCILE_TIMEOUT_MS = 10_000
 /** 认领时等待对话框接管就绪的上限；超时照常加载，只是首个网页的 prompt 内容可能报告不出来。 */
 const DIALOGS_READY_MS = 2_000
+/** browser 工具等待网页容器被认领的上限（设计的限额表）。 */
+const CONTAINER_MS = 10_000
 
 export interface BrowserSurface {
   /** web-contents-created 中类型为 webview 的容器：登记为未认领。 */
@@ -36,6 +39,8 @@ export function serveBrowserSurface(options: {
   /** 主窗口的 webContents（推送用）；窗口已关闭时为 undefined。 */
   mainContents: () => WebContents | undefined
   channel: SidecarControlChannel
+  /** Sidecar 当前监听的端口（地址规则拒绝指向它的网址）。 */
+  sidecarPort: () => number | undefined
 }): BrowserSurface {
   const { pages, channel } = options
   const unclaimed = new Map<number, ReturnType<typeof setTimeout>>()
@@ -48,6 +53,22 @@ export function serveBrowserSurface(options: {
     const contents = options.mainContents()
     if (contents && !contents.isDestroyed()) contents.send(IPC.browserPages, sessionId, pages.list(sessionId) satisfies readonly BrowserPageView[])
   })
+
+  /** 每个 Session 右栏当前选中的网页（渲染层上报，内存态）：browser 工具的 page 在 Agent 还没操作过网页时指向它（BR-30）。 */
+  const selected = new Map<string, string>()
+  /** 把某个 Session 的网页镜像推给 Sidecar（browser 工具读站点、标题与选中项）。 */
+  const pushPages = (sessionId: string) => {
+    if (!channel.isReady()) return
+    const list = pages.list(sessionId)
+    const chosen = selected.get(sessionId)
+    channel.send({
+      type: 'browser.pages',
+      sessionId,
+      pages: list.map((page) => ({ pageId: page.id, url: page.url, site: browserSite(page.url), title: page.title })),
+      ...(chosen !== undefined && list.some((page) => page.id === chosen) ? { selected: chosen } : {}),
+    })
+  }
+  pages.onChange(pushPages)
 
   const sessionIdOf = (value: unknown) => {
     if (typeof value !== 'string' || value === '' || value.length > 200) throw new Error('Invalid session id')
@@ -81,6 +102,16 @@ export function serveBrowserSurface(options: {
     options.assertMainFrame(event)
     await options.ready
     pages.activate(sessionIdOf(sessionId), pageIdOf(pageId))
+  })
+  ipcMain.handle(IPC.selectBrowserPage, async (event, sessionId: unknown, pageId: unknown) => {
+    options.assertMainFrame(event)
+    await options.ready
+    const session = sessionIdOf(sessionId)
+    const page = pageId === null ? undefined : pageIdOf(pageId)
+    if (selected.get(session) === page) return
+    if (page === undefined) selected.delete(session)
+    else selected.set(session, page)
+    pushPages(session)
   })
   ipcMain.handle(IPC.claimBrowserPage, async (event, sessionId: unknown, pageId: unknown, webContentsId: unknown) => {
     const host = options.assertMainFrame(event).webContents
@@ -132,8 +163,77 @@ export function serveBrowserSurface(options: {
     if (guest.isDestroyed()) return false
     log.info('webview claimed', { sessionId, pageId, webContentsId: guest.id, url: withoutQuery(url) })
     if (url !== '') void guest.loadURL(url).catch(() => {})
+    for (const resolve of waiters.get(key) ?? []) resolve(guest)
+    waiters.delete(key)
     return true
   }
+
+  /** 等待浏览器请求的网页容器被认领（claim 完成后交付）。 */
+  const waiters = new Map<string, Set<(guest: WebContents) => void>>()
+  /** browser 工具要操作的网页的容器：未加载的网页先标为已加载，渲染层挂载容器并认领，至多等 CONTAINER_MS。 */
+  async function host(sessionId: string, pageId: string, signal: AbortSignal): Promise<PageHost> {
+    const key = keyOf(sessionId, pageId)
+    const ready = containers.get(key)
+    const guest =
+      ready && !ready.isDestroyed()
+        ? ready
+        : await new Promise<WebContents>((resolve, reject) => {
+            const main = options.mainContents()
+            if (!main) return reject(new BrowserCallError('window-closed', WINDOW_CLOSED_TEXT))
+            const set = waiters.get(key) ?? new Set()
+            waiters.set(key, set)
+            const done = () => {
+              clearTimeout(timer)
+              set.delete(deliver)
+              signal.removeEventListener('abort', onAbort)
+              main.off('destroyed', onClosed)
+            }
+            const deliver = (guest: WebContents) => {
+              done()
+              resolve(guest)
+            }
+            const fail = (error: Error) => {
+              done()
+              reject(error)
+            }
+            const onAbort = () => fail(new BrowserCallError('internal', 'Cancelled'))
+            const onClosed = () => fail(new BrowserCallError('window-closed', WINDOW_CLOSED_TEXT))
+            const timer = setTimeout(() => fail(new BrowserCallError('container-timeout', 'The page did not become ready in time.')), CONTAINER_MS)
+            set.add(deliver)
+            signal.addEventListener('abort', onAbort, { once: true })
+            main.once('destroyed', onClosed)
+            pages.activate(sessionId, pageId)
+          })
+    return {
+      get url() {
+        return guest.getURL()
+      },
+      get title() {
+        return guest.getTitle()
+      },
+      async load(url, timeoutMs) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const loading = new Promise<{ loading: true }>((resolve) => (timer = setTimeout(() => resolve({ loading: true }), timeoutMs)))
+        const finished = guest.loadURL(url).then(
+          () => ({}),
+          (error: Error & { code?: string }) => ({ error: error.code ?? error.message }),
+        )
+        try {
+          return await Promise.race([finished, loading])
+        } finally {
+          clearTimeout(timer)
+        }
+      },
+    }
+  }
+  const executor = createBrowserExecutor({
+    pages,
+    host,
+    windowOpen: () => options.mainContents() !== undefined,
+    sidecarPort: options.sidecarPort,
+  })
+  /** 进行中的浏览器请求，按 requestId；Sidecar 取消或通道断开时中止。 */
+  const calls = new Map<number, AbortController>()
 
   // 启动对账：requestId 对应的回答由 onMessage 交付。
   const reconciles = createRequestTracker<string[]>({ timeoutMs: RECONCILE_TIMEOUT_MS })
@@ -145,8 +245,23 @@ export function serveBrowserSurface(options: {
   channel.onMessage((message: SidecarToMainMessage) => {
     if (message.type === 'browser.sessions-deleted') forget(message.sessionIds, 'deleted')
     else if (message.type === 'browser.sessions-exist.result') reconciles.resolve(message.requestId, message.missing)
+    else if (message.type === 'browser.call.cancel') calls.get(message.requestId)?.abort()
+    else if (message.type === 'browser.call') {
+      const controller = new AbortController()
+      calls.set(message.requestId, controller)
+      void executor.run(message, controller.signal).then((outcome) => {
+        calls.delete(message.requestId)
+        // 被取消的请求不再回答（Sidecar 已放弃等待）。
+        if (controller.signal.aborted || !channel.isReady()) return
+        channel.send({ type: 'browser.call.result', requestId: message.requestId, ...outcome })
+      })
+    }
   })
-  channel.onUnavailable(() => reconciles.rejectAll(new Error('Sidecar unavailable')))
+  channel.onUnavailable(() => {
+    reconciles.rejectAll(new Error('Sidecar unavailable'))
+    for (const controller of calls.values()) controller.abort()
+    calls.clear()
+  })
 
   return {
     trackGuest(guest) {
@@ -172,6 +287,7 @@ export function serveBrowserSurface(options: {
     },
     reconcile() {
       const sessionIds = pages.sessionIds()
+      for (const id of sessionIds) pushPages(id)
       if (sessionIds.length === 0 || !channel.isReady()) return
       reconciles
         .request((requestId) => channel.send({ type: 'browser.sessions-exist', requestId, sessionIds }))

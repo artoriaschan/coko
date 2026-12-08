@@ -38,6 +38,8 @@ export const IPC = {
   closeBrowserPage: 'coko:close-browser-page',
   activateBrowserPage: 'coko:activate-browser-page',
   claimBrowserPage: 'coko:claim-browser-page',
+  /** renderer → main：某个 Session 右栏选中的网页（browser 工具的 page 缺省指向它）。 */
+  selectBrowserPage: 'coko:select-browser-page',
   /** main → renderer：某个 Session 的网页列表变化；参数为 sessionId 与该 Session 的全部网页（BrowserPageView[]）。 */
   browserPages: 'coko:browser-pages',
   /** renderer → main：清除内置浏览器分区的全部数据并重新加载网页容器（设置 → 浏览器）。 */
@@ -230,6 +232,8 @@ export interface CokoBridge {
   activateBrowserPage(sessionId: string, pageId: string): Promise<void>
   /** 把刚附着的网页容器（<webview> 的 webContents id）认领为该网页；main 校验后加载网页记录的网址。返回是否认领成功。 */
   claimBrowserPage(sessionId: string, pageId: string, webContentsId: number): Promise<boolean>
+  /** 该 Session 右栏当前选中的网页（没有选中网页 tab 时为 null）：browser 工具的 page 在 Agent 还没操作过网页时指向它。 */
+  selectBrowserPage(sessionId: string, pageId: string | null): Promise<void>
   /** 订阅网页列表的变化（参数为 sessionId 与该 Session 的全部网页；删除的 Session 为空列表）；返回取消订阅。 */
   onBrowserPages(listener: (sessionId: string, pages: BrowserPageView[]) => void): () => void
   /** 清除内置浏览器的 cookie、站点存储和缓存，之后重新加载所有网页容器；返回是否全部清除成功。 */
