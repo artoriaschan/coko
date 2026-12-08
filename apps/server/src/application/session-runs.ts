@@ -437,7 +437,7 @@ export class SessionRuns {
       workspaceId: session.workspaceId,
       cwd,
       ...projectScope(project),
-      ...(model ? { model: { providerId: model.provider, modelId: model.id, contextWindow: model.contextWindow } } : {}),
+      ...(model ? { model: { providerId: model.provider, modelId: model.id, contextWindow: model.contextWindow, images: model.input.includes('image') } } : {}),
       sessionId: session.id,
       ...(session.directory && !project ? { sessionDirectory: session.directory } : {}),
       permissionRules,

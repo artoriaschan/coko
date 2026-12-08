@@ -1,0 +1,5 @@
+[ok] clickAt (120, 48) -> page changed
+[ok] typeText "hello" -> page changed
+[ok] pressKey Enter -> page changed
+[ok] pressKey Meta+a -> no change
+[ok] scroll (400, 300) by dx=0, dy=600 -> no change

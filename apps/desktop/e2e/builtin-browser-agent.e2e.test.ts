@@ -11,6 +11,14 @@ import { desktopLogPath, launchApp, waitConnected } from './harness.ts'
 
 const ADDRESS = /^(输入网址|Enter a URL)$/
 
+/** 其余页面函数的试验页：console 输出、确认框、文本框与密码框、可滚动的长页面。 */
+const PLAY = `<title>Play</title><h1>Play</h1>
+<input id="q" style="position:absolute;left:20px;top:80px;width:200px;height:30px">
+<input id="pw" type="password" style="position:absolute;left:20px;top:130px;width:200px;height:30px">
+<button id="del" style="position:absolute;left:20px;top:180px;width:120px;height:30px" onclick="document.body.dataset.deleted = confirm('Delete the draft?')">Delete</button>
+<div style="height:5000px"></div>
+<script>console.log('page says hi'); console.warn('careful')</script>`
+
 const FORM = `<title>Form</title><h1>Sign up</h1><form method="post" action="/submit">
 <label>Name <input name="name"></label> <label>Secret <input type="password" name="secret"></label> <button>Send</button></form>`
 
@@ -22,6 +30,7 @@ async function staticSite() {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname
     paths.push(path)
     if (path === '/form') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(FORM)
+    if (path === '/play') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(PLAY)
     if (path === '/submit' && req.method === 'POST') {
       let body = ''
       req.on('data', (chunk: Buffer) => (body += chunk.toString()))
@@ -217,5 +226,117 @@ it(
     const log = await readFile(desktopLogPath(root), 'utf8')
     expect(log.match(/"debugger detached"/g)).toHaveLength(1)
     expect(log.match(/"debugger reattach"/g)).toHaveLength(1)
+  },
+)
+
+it(
+  'Electron: page.evaluate 与 page.console 读真实页面；函数对象被拒、同步死循环 5 秒后抛错且网页仍可用；坐标点击触发的 confirm 进入回执；密码框拒绝 typeText；未选中的网页能截图（AC-39、AC-44、AC-36 的对话框回执、AC-16 的截图）',
+  { timeout: 120_000 },
+  async () => {
+    const site = await staticSite()
+    const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-play-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const workspace = join(root, 'workspace')
+    await mkdir(workspace)
+    const browser = (id: string, code: string) => ({ content: [{ type: 'toolCall', name: 'browser', id, arguments: { code } }] })
+    const play = [
+      `const first = await tabs.open('${site.origin}/play')`,
+      "text('title: ' + await page.evaluate('document.title'))",
+      "text('console: ' + JSON.stringify(await page.console()))",
+      "text('again: ' + JSON.stringify(await page.console()))",
+      "try { await page.evaluate(() => document.title) } catch (error) { text('function: ' + error.message) }",
+      'const started = Date.now()',
+      "try { await page.evaluate('(() => { while (true) {} })()') } catch (error) { text('loop: ' + error.message) }",
+      "text('loop seconds: ' + Math.round((Date.now() - started) / 1000))",
+      "text('after loop: ' + await page.evaluate('(n) => n + 1', 41))",
+      // 坐标点击按钮：页面弹出 confirm，被自动接受。
+      'text(await page.clickAt(80, 195))',
+      "text('deleted: ' + await page.evaluate('document.body.dataset.deleted'))",
+      'await page.waitFor(\'document.body.dataset.deleted === "true"\')',
+      // 点击文本框后向焦点输入，按 Tab 把焦点移到密码框，typeText 被拒。
+      'await page.clickAt(120, 95)',
+      "text(await page.typeText('hello'))",
+      "text('q: ' + await page.evaluate('document.getElementById(\"q\").value'))",
+      "await page.pressKey('Tab')",
+      "try { await page.typeText('test-only-value') } catch (error) { text('password: ' + error.message) }",
+      "text('pw: ' + JSON.stringify(await page.evaluate('document.getElementById(\"pw\").value')))",
+      'await page.scroll(300, 300, 800)',
+      "await page.waitFor('scrollY > 0', { timeoutMs: 3000 })",
+      "text('snapshot has button: ' + (await page.snapshot()).some((node) => node.role === 'button' && node.name === 'Delete'))",
+      // 再开一个网页（右栏选中它），回到第一个网页截图：未选中的网页照常截图。
+      `await tabs.open('${site.origin}/agent')`,
+      'tabs.get(first.id)',
+      'return await page.screenshot()',
+    ].join('\n')
+    const script = join(root, 'faux.json')
+    await writeFile(
+      script,
+      JSON.stringify({
+        input: ['text', 'image'],
+        responses: [
+          { match: 'PLAY', ...browser('p1', play) },
+          { match: 'PLAY', content: 'played' },
+        ],
+      }),
+    )
+    const launched = await launchApp({ COKO_FAUX_SCRIPT: script }, { dir: root })
+    onTestFinished(() => launched.dispose())
+    const page = launched.window
+    await waitConnected(page)
+    const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent play' })
+    const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Play' })
+    await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
+    await page.reload()
+    await waitConnected(page)
+    await page.locator(`[data-session-id="${sessionId}"]`).first().click()
+    const runEnds = async () =>
+      (await api<{ entries: Entry[] }>(page, 'GET', `/api/sessions/${sessionId}`)).entries.filter((entry) => entry.kind === 'run_end').length
+
+    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'PLAY' })
+    await expect.poll(runEnds, { timeout: 60_000 }).toBe(1)
+    const { entries } = await api<{ entries: Entry[] }>(page, 'GET', `/api/sessions/${sessionId}`)
+    const message = entries.find((entry) => entry.kind === 'message' && entry.payload.toolCallId === 'p1')?.payload as {
+      isError: boolean
+      content: { type: string; text?: string; data?: string; mimeType?: string }[]
+    }
+    const text = message.content.flatMap((block) => (block.type === 'text' ? [block.text!] : [])).join('\n')
+    const lines = text.split('\n')
+    expect(message.isError).toBe(false)
+    expect(lines).toContain('title: Play')
+    // 未打包运行时 Electron 往每个网页的 console 写一条安全警告（打包后没有），不属于页面自身的输出。
+    const logged = JSON.parse(lines.find((line) => line.startsWith('console: '))!.slice('console: '.length)) as { level: string; text: string }[]
+    expect(logged.filter((entry) => !entry.text.includes('Electron Security Warning'))).toEqual([
+      { level: 'info', text: 'page says hi' },
+      { level: 'warning', text: 'careful' },
+    ])
+    expect(lines).toContain('again: []')
+    expect(lines.find((line) => line.startsWith('function: '))).toContain('takes JavaScript source as a string, not a function')
+    expect(lines).toContain('loop: page.evaluate: the code did not finish within 5 s and was stopped.')
+    expect(Number(lines.find((line) => line.startsWith('loop seconds: '))!.slice('loop seconds: '.length))).toBeLessThanOrEqual(7)
+    expect(lines).toContain('after loop: 42')
+    expect(lines).toContain('[ok] clickAt (80, 195) -> page changed')
+    expect(lines).toContain('deleted: true')
+    // 对话框内容在触发它的那次函数的回执里。
+    expect(lines).toContain('[dialog] page.clickAt: confirm "Delete the draft?" (accepted)')
+    expect(lines.some((line) => /^\[ok\] typeText "hello" -> (page changed|no change)$/.test(line))).toBe(true)
+    expect(lines).toContain('q: hello')
+    expect(lines).toContain('password: This field is a password input. Ask the user to type it in the browser panel.')
+    expect(lines).toContain('pw: ""')
+    expect(lines).toContain('snapshot has button: true')
+    const returned = JSON.parse(lines.find((line) => line.startsWith('[return] '))!.slice('[return] '.length)) as {
+      image: number
+      width: number
+      height: number
+    }
+    expect(returned.image).toBe(1)
+    expect(Math.max(returned.width, returned.height)).toBeLessThanOrEqual(1568)
+    expect(Math.min(returned.width, returned.height)).toBeGreaterThan(0)
+    const images = message.content.filter((block) => block.type === 'image')
+    expect(images.map((image) => image.mimeType)).toEqual(['image/jpeg'])
+    // JPEG 的 SOF0 段给出的尺寸与回执一致。
+    const jpeg = Buffer.from(images[0]!.data!, 'base64')
+    expect(jpeg.subarray(0, 2).toString('hex')).toBe('ffd8')
+    const sof = jpeg.indexOf(Buffer.from([0xff, 0xc0]))
+    expect([jpeg.readUInt16BE(sof + 7), jpeg.readUInt16BE(sof + 5)]).toEqual([returned.width, returned.height])
   },
 )

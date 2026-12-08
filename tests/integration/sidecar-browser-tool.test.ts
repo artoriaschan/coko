@@ -24,12 +24,12 @@ const textOf = (result: { content: { type: string; text: string }[] } | undefine
 /** 模型可见文本的输出快照（tests/fixtures/browser-tool/，独立维护，不由本次输出生成）。 */
 const snapshot = async (name: string) => (await readFile(new URL(`../fixtures/browser-tool/${name}`, import.meta.url), 'utf8')).trimEnd()
 
-async function setup(responses: unknown[], options: { mode?: string; delayMs?: number } = {}) {
+async function setup(responses: unknown[], options: { mode?: string; delayMs?: number; images?: boolean } = {}) {
   const root = await tempDir()
   const dirs = await sidecarDirs()
   const requestLog = join(root, 'requests.jsonl')
   await writeFile(requestLog, '')
-  const script = await fauxScript(root, { requestLog, responses })
+  const script = await fauxScript(root, { requestLog, responses, ...(options.images ? { input: ['text', 'image'] } : {}) })
   const sidecar = await startSidecar({ dirs, env: { COKO_FAUX_SCRIPT: script } })
   const main = serveFakeBrowserMain(sidecar, { delayMs: options.delayMs ?? 0 })
   const cookie = await exchange(sidecar)
@@ -252,6 +252,80 @@ it('bu.state / bu.click / bu.type 作用于 page 指向的网页，参数原样�
   ])
   expect(textOf(resultOf(entries, 'u1'))).toContain(['bu.state on 3', 'bu.click on 3', '[return] "bu.type on 3"'].join('\n'))
 })
+
+it('一次调用里 6 次 page.screenshot：模型收到 4 张图并有说明，脚本拿到序号与尺寸（AC-16 的截图部分）', { timeout: 120_000 }, async () => {
+  const code = 'const shots = []\nfor (let i = 0; i < 6; i++) shots.push(await page.screenshot())\nreturn shots'
+  const h = await setup([browser('s1', code), reply('done')], { images: true })
+  const sessionId = await h.open()
+  h.main.setPages(sessionId, [{ pageId: '2', url: 'https://a.test/', title: 'A' }], '2')
+  const entries = await h.send(sessionId, 'look at the page')
+  expect(h.main.calls.map(({ fn, pageId }) => `${fn} ${pageId}`)).toEqual(Array(6).fill('page.screenshot 2'))
+  const result = resultOf(entries, 's1') as unknown as { isError: boolean; content: { type: string; text: string; data?: string; mimeType?: string }[] }
+  expect(result.isError).toBe(false)
+  expect(textOf({ content: result.content.filter((block) => block.type === 'text') })).toBe(await snapshot('screenshots.txt'))
+  const images = result.content.filter((block) => block.type === 'image')
+  expect(images.map((image) => [Buffer.from(image.data!, 'base64').toString(), image.mimeType])).toEqual([1, 2, 3, 4].map((n) => [`shot ${n}`, 'image/jpeg']))
+  // 模型下一次请求的上下文里同样是这 4 张图。
+  const last = (await h.requests()).at(-1)!
+  expect(JSON.stringify(last).match(/"type":"image"/g)).toHaveLength(4)
+})
+
+it('当前模型不支持图片输入：page.screenshot 抛错并说明原因、不发请求，同一脚本里的 bu.state 正常（AC-17）', { timeout: 120_000 }, async () => {
+  const code = 'try {\n  await page.screenshot()\n} catch (error) {\n  text(error.message)\n}\nreturn await bu.state()'
+  const h = await setup([browser('n1', code), reply('done')])
+  const sessionId = await h.open()
+  h.main.setPages(sessionId, [{ pageId: '1', url: 'https://a.test/', title: 'A' }], '1')
+  const entries = await h.send(sessionId, 'screenshot please')
+  expect(h.main.calls.map((call) => call.fn)).toEqual(['bu.state'])
+  expect(textOf(resultOf(entries, 'n1'))).toBe(
+    [
+      DECLARATION,
+      '<browser_output>',
+      'The current model does not accept images, so page.screenshot() is unavailable.',
+      '[return] "bu.state on 1"',
+      '</browser_output>',
+    ].join('\n'),
+  )
+})
+
+it(
+  '其余页面函数的参数原样到达主进程；page.evaluate 传函数对象时抛错且不发请求；脚本运行期间的对话框写进回执（BR-29、BR-32、BR-19）',
+  { timeout: 120_000 },
+  async () => {
+    const code = [
+      'try {',
+      '  await page.evaluate(() => document.title)',
+      '} catch (error) {',
+      '  text(error.message)',
+      '}',
+      "text(await page.evaluate('(sel) => document.querySelector(sel).textContent', 'h1'))",
+      `await page.waitFor('document.readyState === "complete"', { timeoutMs: 2000 })`,
+      'await page.snapshot()',
+      'await page.clickAt(10, 20)',
+      "await page.typeText('hi')",
+      "await page.pressKey('Tab', ['Shift'])",
+      'await page.scroll(5, 6, 300)',
+      'await page.console()',
+      `return await page.evaluate('confirm("Delete the draft?")')`,
+    ].join('\n')
+    const h = await setup([browser('f1', code), reply('done')])
+    const sessionId = await h.open()
+    h.main.setPages(sessionId, [{ pageId: '4', url: 'https://a.test/', title: 'A' }], '4')
+    const entries = await h.send(sessionId, 'use the page')
+    expect(h.main.calls.map(({ fn, pageId, args }) => ({ fn, pageId, args }))).toEqual([
+      { fn: 'page.evaluate', pageId: '4', args: { code: '(sel) => document.querySelector(sel).textContent', arg: 'h1' } },
+      { fn: 'page.waitFor', pageId: '4', args: { code: 'document.readyState === "complete"', timeoutMs: 2000 } },
+      { fn: 'page.snapshot', pageId: '4', args: {} },
+      { fn: 'page.clickAt', pageId: '4', args: { x: 10, y: 20 } },
+      { fn: 'page.typeText', pageId: '4', args: { text: 'hi' } },
+      { fn: 'page.pressKey', pageId: '4', args: { key: 'Tab', modifiers: ['Shift'] } },
+      { fn: 'page.scroll', pageId: '4', args: { x: 5, y: 6, dy: 300 } },
+      { fn: 'page.console', pageId: '4', args: {} },
+      { fn: 'page.evaluate', pageId: '4', args: { code: 'confirm("Delete the draft?")' } },
+    ])
+    expect(textOf(resultOf(entries, 'f1'))).toBe(await snapshot('evaluate-and-dialog.txt'))
+  },
+)
 
 it('同一 Run 并行发起的两次调用：主进程收到的请求不交叠（AC-19）', { timeout: 120_000 }, async () => {
   const code = (site: string) => `await tabs.open('https://${site}/')\nawait page.info()\nawait page.info()`

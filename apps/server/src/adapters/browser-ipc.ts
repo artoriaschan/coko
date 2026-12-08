@@ -1,6 +1,6 @@
-import type { BrowserPageInfo, BrowserPort } from '@coko/agent'
+import type { BrowserCallAnswer, BrowserPageInfo, BrowserPort } from '@coko/agent'
 import { getLogger } from '@coko/logging'
-import { createRequestTracker, type MainBrowserCallResult } from '@coko/protocol'
+import { createRequestTracker } from '@coko/protocol'
 import type { ControlChannel } from '../control/channel.ts'
 
 // 内置浏览器在 Sidecar 一侧的控制通道接口。网页列表的权威数据在 main（apps/desktop/src/main/browser/pages.ts）；
@@ -14,12 +14,17 @@ export function serveBrowserPort(control: ControlChannel): BrowserPort | undefin
   if (control.mode !== 'ipc') return undefined
   const mirror = new Map<string, { pages: BrowserPageInfo[]; selected?: string }>()
   // 每个请求的等待上限不同：tracker 的上限取最长时限，较短的由各请求的 AbortSignal.timeout 结束。
-  const calls = createRequestTracker<Extract<MainBrowserCallResult, { ok: true }>['value']>({ timeoutMs: 2 ** 31 - 1 })
+  const calls = createRequestTracker<BrowserCallAnswer>({ timeoutMs: 2 ** 31 - 1 })
   control.onMessage((message) => {
     if (message.type === 'browser.pages') {
       mirror.set(message.sessionId, { pages: message.pages, ...(message.selected ? { selected: message.selected } : {}) })
     } else if (message.type === 'browser.call.result') {
-      if (message.ok) calls.resolve(message.requestId, message.value)
+      if (message.ok)
+        calls.resolve(message.requestId, {
+          value: message.value,
+          ...(message.images ? { images: message.images } : {}),
+          ...(message.dialogs ? { dialogs: message.dialogs } : {}),
+        })
       else calls.reject(message.requestId, new Error(message.error.message))
     }
   })
@@ -31,7 +36,7 @@ export function serveBrowserPort(control: ControlChannel): BrowserPort | undefin
       const wait = AbortSignal.timeout(request.deadlineMs + CALL_GRACE_MS)
       let requestId = 0
       try {
-        const value = await calls.request(
+        const answer = await calls.request(
           (id) => {
             requestId = id
             void control.send({ type: 'browser.call', requestId: id, ...request })
@@ -39,7 +44,7 @@ export function serveBrowserPort(control: ControlChannel): BrowserPort | undefin
           { signal: signal ? AbortSignal.any([signal, wait]) : wait },
         )
         log.info('browser call', { sessionId: request.sessionId, callId: request.callId, fn: request.fn, pageId: request.pageId, ms: Date.now() - started })
-        return value
+        return answer
       } catch (error) {
         // 中止（脚本超时、Run 中断）或放弃等待：告诉 main 不再继续这个请求。
         if (requestId > 0 && (signal?.aborted || wait.aborted)) void control.send({ type: 'browser.call.cancel', requestId }).catch(() => undefined)
