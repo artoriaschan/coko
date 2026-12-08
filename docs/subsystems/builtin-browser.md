@@ -1,12 +1,12 @@
 ---
 kind: reference
-description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、pi-codemode 脚本环境、tabs / page 函数与 page 指针、bu.state / bu.click / bu.type 的状态文本、id、可操作性校验与回执、调试会话的生命周期与跨进程 iframe 的已知限制、嵌套调用与控制通道上的浏览器请求、时限、结果格式、站点许可与站点复核、恢复与分发）。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
+description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、pi-codemode 脚本环境、tabs / page 函数与 page 指针、bu.state / bu.click / bu.type 的状态文本、id、可操作性校验与回执、调试会话的生命周期与跨进程 iframe 的已知限制、嵌套调用与控制通道上的浏览器请求、时限、结果格式、站点许可（Browser 规则、各模式、跨站跳转、tabs.list 的遮蔽）与站点复核、恢复与分发）。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
 lifecycle: active
 ---
 
 # 内置浏览器
 
-本文说明右栏浏览器页当前的用户侧行为、地址限制与 Agent 的浏览器脚本工具。浏览器页是一个真实的网页容器（Electron `<webview>`），用户可以输入网址浏览、登录；一个 Session 可以同时打开多个网页，每个网页是右栏的一个 tab；网页属于它所在的 Session，切到别的 Session 后保持加载，应用重启后列表恢复。Agent 经 `browser` 工具执行一段脚本来新开网页、导航、读取标题与网址、读取页面状态并按 id 点击与输入（见[下文](#agent-的浏览器脚本工具)），第一次在某个站点上读或操作时先询问用户（[站点许可](#站点许可)）；截图、页面里执行 JS、原始 CDP 等其余函数，站点规则的长期保存与各模式的差异尚未提供。
+本文说明右栏浏览器页当前的用户侧行为、地址限制与 Agent 的浏览器脚本工具。浏览器页是一个真实的网页容器（Electron `<webview>`），用户可以输入网址浏览、登录；一个 Session 可以同时打开多个网页，每个网页是右栏的一个 tab；网页属于它所在的 Session，切到别的 Session 后保持加载，应用重启后列表恢复。Agent 经 `browser` 工具执行一段脚本来新开网页、导航、读取标题与网址、读取页面状态并按 id 点击与输入（见[下文](#agent-的浏览器脚本工具)），第一次在某个站点上读或操作时先询问用户（[站点许可](#站点许可)）；选“本会话总是允许”或“总是允许”后该站点不再询问；截图、页面里执行 JS、原始 CDP 等其余函数尚未提供。
 
 ## 结构入口
 
@@ -157,16 +157,23 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 
 ## 站点许可
 
-`browser` 与 `browser_function` 都是权限类 `browser`，规则组名 `Browser`（[权限判定与审批](permissions.md#模式)）。调用 `browser` 本身没有判定对象，所有模式放行，不产生 Approval Request；每次经主进程执行的函数在执行之前按站点判定：`page.info` 等以目标网页当时的站点（取自 Sidecar 的网页镜像）为对象，`page.goto` 与 `tabs.open` 以目标网址的站点为对象；没有站点的网页（空白页、加载失败页）上的函数不询问。目前只有 full-access 与 `Browser(<主机名>)` 允许规则（按完整主机名精确匹配）放行，其余模式询问。
+`browser` 与 `browser_function` 都是权限类 `browser`，规则组名 `Browser`（[权限判定与审批](permissions.md#模式)）。调用 `browser` 本身没有判定对象，所有模式放行，不产生 Approval Request；每次经主进程执行的函数在执行之前按站点判定：`page.info` 等以目标网页当时的站点（取自 Sidecar 的网页镜像）为对象，`page.goto` 与 `tabs.open` 以目标网址的站点为对象；没有站点的网页（空白页、加载失败页）上的函数不询问。
+
+- **规则。** 写作 `Browser(<主机名>)`，例如 `Browser(github.com)`：主机名按完整主机名精确匹配，不含端口，不做通配，子域名各算一个站点（有 `Browser(a.test)` 时 `a.test:8080` 放行，`www.a.test` 与 `a.test.evil.test` 仍询问）；不带内容的 `Browser` 允许规则放行所有站点。审批卡的“本会话总是允许”保存为该 Session 的规则，“总是允许”保存为全局规则，之后不再询问；规则与其他规则一样在设置的 Permissions 分区里查看和删除。拒绝规则（`Browser(<主机名>)` 拒绝该站点上的函数，不带内容的连 `browser` 调用一起拒绝）与询问规则在任何模式下优先：full-access 下被拒绝规则覆盖的函数那一步抛 “Permission denied by rule Browser(<主机名>).”，没有 Approval Request。项目设置（`.coko/settings.json`）里的 `Browser` 允许规则不生效并有诊断 `project-cannot-grant`，拒绝与询问规则生效。
+- **各模式。** full-access 全部放行；auto-review 交给 Reviewer 代答，送审的调用是 `browser_function`，参数为函数名（`function`）、站点（`site`）、函数参数与脚本全文（`script`）；default、accept-edits、read-only 询问用户；规划中（Plan Mode）不特殊处理。
 
 - 询问时脚本停在那一步，审批卡写明站点（标题“允许 Agent 在 {site} 上读取和操作？”）、说明（“允许后，Agent 可以读取这个站点的页面内容，并以你的登录身份点击、输入和执行脚本。”）、触发的函数，脚本全文可以展开；选项与其他工具的审批卡相同，“总是允许”保存的规则为 `Browser(<主机名>)`。审批请求的 `toolCallId` 是嵌套调用的 id，`nested` 指向外层 `browser` 调用与函数名；外层工具卡同时显示等待审批。
-- “允许一次”后脚本从原处继续，同一次 `browser` 调用里对该站点的后续函数不再询问；下一次 `browser` 调用再次询问。带反馈拒绝时那一步抛 “The user rejected this tool call and said: …”，脚本可以捕获后继续执行不涉及该站点的函数，未捕获时工具结果为错误；无反馈的拒绝、暂停与停止与直接调用工具时相同（[嵌套调用](permissions.md#嵌套调用)）。
+- “允许一次”后脚本从原处继续，同一次 `browser` 调用里对该站点的后续函数不再询问；下一次 `browser` 调用再次询问。PermissionRequest Hook 或 Reviewer 代答的允许同样是单次允许，作用范围相同：同一次调用里对该站点只送审一次。带反馈拒绝时那一步抛 “The user rejected this tool call and said: …”，脚本可以捕获后继续执行不涉及该站点的函数，未捕获时工具结果为错误；无反馈的拒绝、暂停与停止与直接调用工具时相同（[嵌套调用](permissions.md#嵌套调用)）。
 - 等待审批（以及 Hook 与 Reviewer）的时间不计入 `timeout_ms`；等待中用户中断 Run 时审批以取消结束，脚本终止。
 - 站点复核：主进程轮到请求时，目标网页的站点（`webContents` 当时的网址）与 `expectedSite` 不同则不执行，以 `site-changed`（带当前站点）回答；Sidecar 按新站点重新判定（可能出现新的 Approval Request）后再发，同一个函数至多重新判定 3 次，之后把这个错误交给脚本（Sidecar debug 日志 `browser site re-judged`）。导航类函数的 `expectedSite` 同样是网页当前的站点；`tabs.open` 没有目标网页，不复核。执行期间页面自己跳转不在复核范围内。
+- **跨站跳转。** 不拦截页面自身的跳转（点击链接、提交表单、脚本跳转）。动作把网页带到另一个站点 B 时，回执只有 B 的网址（`-> navigated to <网址>`），不带 B 的页面内容；下一次以这个网页为目标的函数按 B 判定，B 未被允许时在那一步询问。镜像尚未更新时由站点复核得到同样结果。
+- **列表遮蔽。** `tabs.list()` 不经嵌套调用、不询问：对镜像里每个有站点的网页做不询问的预判（`judge`，当时的模式与规则，加上本次调用里的单次允许），允许的给出标题与网址，其余只有 `id`、`site` 与 `selected`；`selected` 标出右栏当前选中的网页。
 
 ## 验证
 
 - `tests/integration/sidecar-browser-tool.test.ts`：真实 Sidecar 与真实 pi-codemode，faux 模型，`tests/integration/browser-main.ts` 扮演主进程应答浏览器请求；注册条件（根 Session 有、子代理、standalone 与无界面运行没有）、未定义的全局与报错行号、全新作用域、`tabs.*` 与 `page` 指针、`bu.*` 的参数与目标网页、跨 Session 的 id、请求不交叠、两种超时与取消、中断、截断与全文路径、不可信标记块与系统提示、调用中退出后的 Outcome Confirmation。
+- `tests/integration/sidecar-browser-site-rules.test.ts`：站点规则与各模式，真实 Sidecar；“本会话总是允许”与“总是允许”的作用域、主机名精确匹配、full-access 下的拒绝规则与项目设置的允许规则及诊断、full-access / read-only / auto-review（Reviewer 的输入与同一调用内复用）、PermissionRequest Hook 代答的复用、跨站跳转后的回执与重新询问、`tabs.list` 的遮蔽。
+- `apps/desktop/src/renderer/features/settings/permissions-section.browser.test.tsx`：Browser Mode，`Browser(<主机名>)` 规则在全局与会话规则里的显示与删除。
 - `tests/integration/sidecar-browser-approvals.test.ts`：站点许可，真实 Sidecar 与权限判定；default 模式下主进程收到请求之前出现站点请求（`nested`、建议规则 `Browser(<站点>)`）、允许一次的作用域、带反馈拒绝的捕获与未捕获、等待审批不计时与等待中中断、站点在判定与执行之间变化后重新判定。共用装配在 `tests/integration/browser-tool-harness.ts`。
 - `apps/desktop/src/main/browser/executor.test.ts`：主进程执行端，网页列表用真实实现、网页容器与调试会话用替身；三个函数、地址限制（五种被拒两种通过）、其他 Session 的网页、站点复核、窗口关闭、同一 Session 串行；`bu.*` 的分派、密码框的错误码与参数校验。
 - `apps/desktop/src/main/browser/perception/ax.test.ts`：页面感知对假调试会话（`testing/fake-debug-session.ts`）；状态文本的格式、新控件标记与超长时保留首尾，四种不可操作与遮挡者、跳转 / 有变化 / 无变化三种回执、输入的事件顺序、密码框不发输入事件、失效的 id。状态文本与回执对照独立维护的输出快照 `tests/fixtures/browser-tool/state.txt`、`receipts.txt`。

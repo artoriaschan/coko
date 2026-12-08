@@ -572,4 +572,15 @@ describe('权限类 browser（内置浏览器的站点许可）', () => {
     expect(decide(outer, { ...allIn('full-access'), rules: [rule('deny', 'Browser')] }).behavior).toBe('deny')
     expect(decide(fn('a.test'), { ...allIn('full-access'), rules: [rule('ask', 'Browser', 'a.test')] })).toMatchObject({ behavior: 'ask', reason: 'ask-rule' })
   })
+
+  it('五种模式 × 规则组合：拒绝与询问规则在每种模式优先于允许规则；不带内容的允许规则放行所有站点；规划中不特殊处理', () => {
+    const withRules = (...rules: PermissionRule[]) => MODES.map((mode) => decide(fn('a.test'), { ...allIn(mode), rules }).behavior)
+    expect(withRules(rule('allow', 'Browser', 'a.test'))).toEqual(['allow', 'allow', 'allow', 'allow', 'allow'])
+    expect(withRules(rule('allow', 'Browser'))).toEqual(['allow', 'allow', 'allow', 'allow', 'allow'])
+    expect(withRules(rule('allow', 'Browser', 'b.test'))).toEqual(['ask', 'ask', 'ask', 'ask', 'allow'])
+    expect(withRules(rule('allow', 'Browser', 'a.test'), rule('deny', 'Browser', 'a.test'))).toEqual(['deny', 'deny', 'deny', 'deny', 'deny'])
+    expect(withRules(rule('allow', 'Browser'), rule('ask', 'Browser', 'a.test'))).toEqual(['ask', 'ask', 'ask', 'ask', 'ask'])
+    expect(MODES.map((mode) => decide(fn('a.test'), { ...allIn(mode), planning: true }).behavior)).toEqual(['ask', 'ask', 'ask', 'ask', 'allow'])
+    expect(decide(fn('a.test'), { ...allIn('default'), planning: true, rules: [rule('allow', 'Browser', 'a.test')] }).behavior).toBe('allow')
+  })
 })
