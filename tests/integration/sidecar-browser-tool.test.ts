@@ -239,6 +239,20 @@ it('page 先指向右栏选中的网页，Agent 操作过之后指向它；没�
   )
 })
 
+it('bu.state / bu.click / bu.type 作用于 page 指向的网页，参数原样交给主进程，回执作为返回值（BR-29 的 bu.*）', { timeout: 120_000 }, async () => {
+  const code = ['text(await bu.state())', 'text(await bu.click(10))', "return await bu.type(11, 'Ada', { enter: true })"].join('\n')
+  const h = await setup([browser('u1', code), reply('done')])
+  const sessionId = await h.open()
+  h.main.setPages(sessionId, [{ pageId: '3', url: 'https://a.test/form', title: 'Form' }], '3')
+  const entries = await h.send(sessionId, 'fill the form')
+  expect(h.main.calls.map(({ fn, pageId, args }) => ({ fn, pageId, args }))).toEqual([
+    { fn: 'bu.state', pageId: '3', args: {} },
+    { fn: 'bu.click', pageId: '3', args: { id: 10 } },
+    { fn: 'bu.type', pageId: '3', args: { id: 11, text: 'Ada', enter: true } },
+  ])
+  expect(textOf(resultOf(entries, 'u1'))).toContain(['bu.state on 3', 'bu.click on 3', '[return] "bu.type on 3"'].join('\n'))
+})
+
 it('同一 Run 并行发起的两次调用：主进程收到的请求不交叠（AC-19）', { timeout: 120_000 }, async () => {
   const code = (site: string) => `await tabs.open('https://${site}/')\nawait page.info()\nawait page.info()`
   const h = await setup([{ content: [...browser('c1', code('one.test')).content, ...browser('c2', code('two.test')).content] }, reply('done')], { delayMs: 80 })

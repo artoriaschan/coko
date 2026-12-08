@@ -5,6 +5,7 @@ import { IPC, type BrowserPageView } from '../../shared/bridge.ts'
 import { BROWSER_PARTITION } from '../../shared/browser-address.ts'
 import type { SidecarControlChannel } from '../control-channel.ts'
 import { handleDialogs } from '../browser-guest.ts'
+import { guestDebugSession } from './debug-session.ts'
 import { BrowserCallError, createBrowserExecutor, WINDOW_CLOSED_TEXT, type PageHost } from './executor.ts'
 import type { BrowserPages } from './pages.ts'
 
@@ -205,6 +206,7 @@ export function serveBrowserSurface(options: {
             pages.activate(sessionId, pageId)
           })
     return {
+      debug: guestDebugSession(guest),
       get url() {
         return guest.getURL()
       },
