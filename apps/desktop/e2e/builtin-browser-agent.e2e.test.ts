@@ -294,7 +294,7 @@ it(
 )
 
 it(
-  'Electron: page.evaluate 与 page.console 读真实页面；函数对象被拒、同步死循环 5 秒后抛错且网页仍可用；坐标点击触发的 confirm 进入回执；密码框拒绝 typeText；未选中的网页能截图（AC-39、AC-44、AC-36 的对话框回执、AC-16 的截图）',
+  'Electron: page.evaluate 与 page.console 读真实页面；函数对象被拒、同步死循环 5 秒后抛错且网页仍可用；坐标点击触发的 confirm 进入回执；密码框拒绝 typeText；未选中的网页、右栏收起且 Session 不在主区时的网页都能截图（AC-39、AC-44、AC-36 的对话框回执、AC-16 的截图、BR-10）',
   { timeout: 120_000 },
   async () => {
     const site = await staticSite()
@@ -327,9 +327,8 @@ it(
       'await page.scroll(300, 300, 800)',
       "await page.waitFor('scrollY > 0', { timeoutMs: 3000 })",
       "text('snapshot has button: ' + (await page.snapshot()).some((node) => node.role === 'button' && node.name === 'Delete'))",
-      // 再开一个网页（右栏选中它），回到第一个网页截图：未选中的网页照常截图。
+      // 第一次使用时右栏展开并选中第一个网页（BR-14）；再开的网页不被选中，对它截图：未选中的网页照常截图。
       `await tabs.open('${site.origin}/agent')`,
-      'tabs.get(first.id)',
       'return await page.screenshot()',
     ].join('\n')
     const script = join(root, 'faux.json')
@@ -340,6 +339,8 @@ it(
         responses: [
           { match: 'PLAY', ...browser('p1', play) },
           { match: 'PLAY', content: 'played' },
+          { match: 'HIDDEN', ...browser('p2', "await tabs.get('1')\nreturn await page.screenshot()") },
+          { match: 'HIDDEN', content: 'shot' },
         ],
       }),
     )
@@ -349,6 +350,7 @@ it(
     await waitConnected(page)
     const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent play' })
     const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Play' })
+    const { id: otherId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Other' })
     await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
     // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
     await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
@@ -404,6 +406,24 @@ it(
     expect(jpeg.subarray(0, 2).toString('hex')).toBe('ffd8')
     const sof = jpeg.indexOf(Buffer.from([0xff, 0xc0]))
     expect([jpeg.readUInt16BE(sof + 7), jpeg.readUInt16BE(sof + 5)]).toEqual([returned.width, returned.height])
+    // 截图时右栏展开、选中的是第一个网页，被截图的第二个网页未选中。
+    const layout = () =>
+      page.evaluate((id) => JSON.parse(localStorage.getItem(`coko.right-panel.v1.${id}`) ?? 'null') as { active: string; expanded: boolean } | null, sessionId)
+    expect(await layout()).toMatchObject({ active: 'browser:1', expanded: true })
+
+    // 收起右栏并切到另一个 Session：Play 的网页都不显示，对第一个网页截图照常返回。
+    await rightPanel(page)
+      .getByRole('button', { name: /^(收起侧边栏|Collapse sidebar)$/ })
+      .click()
+    await expect.poll(async () => (await layout())?.expanded).toBe(false)
+    await page.locator(`[data-session-id="${otherId}"]`).first().click()
+    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'HIDDEN' })
+    await expect.poll(runEnds, { timeout: 60_000 }).toBe(2)
+    const hidden = (await api<{ entries: Entry[] }>(page, 'GET', `/api/sessions/${sessionId}`)).entries.find(
+      (entry) => entry.kind === 'message' && entry.payload.toolCallId === 'p2',
+    )?.payload as { isError: boolean; content: { type: string; mimeType?: string }[] }
+    expect(hidden.isError).toBe(false)
+    expect(hidden.content.filter((block) => block.type === 'image').map((block) => block.mimeType)).toEqual(['image/jpeg'])
   },
 )
 

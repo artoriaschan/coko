@@ -8,7 +8,7 @@ import { page as browserPage, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import { I18nProvider } from '../../app/i18n.tsx'
 import { createFakeWebPage } from '../../testing/fake-web-page.tsx'
-import { connectBrowserPages } from '../browser/browser-pages.ts'
+import { agentActivePagesStore, browserPageKey, connectBrowserPages } from '../browser/browser-pages.ts'
 import { BLOCKED_EVENT, BrowserSurface, BrowserSurfaceContext, DOWNLOAD_BLOCKED_EVENT } from '../browser/browser-surface.tsx'
 import { BrowserTab, browserPageLabel } from './browser-tab.tsx'
 
@@ -213,6 +213,35 @@ describe('浏览器页', () => {
       await expect.element(screen.getByText('ERR_NAME_NOT_RESOLVED')).toBeInTheDocument()
       expect(contrastOf(screen.getByText('ERR_NAME_NOT_RESOLVED').element())).toBeGreaterThanOrEqual(4.5)
       expect(contrastOf(screen.getByText("This page couldn't be loaded").element())).toBeGreaterThanOrEqual(4.5)
+    } finally {
+      await browserPage.viewport(1280, 800)
+    }
+  })
+})
+
+describe('Agent 操作提示（BR-13）', () => {
+  it.each([
+    ['zh', 'dark', 'Agent 正在操作这个网页'],
+    ['en', 'light', 'The agent is working on this page'],
+  ] as const)('390px（%s、%s）：提示在工具栏内截断，不溢出、不遮挡地址栏，可访问名称为全文，对比度 ≥ 4.5:1', async (locale, theme, text) => {
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    await browserPage.viewport(390, 700)
+    try {
+      const { screen } = await setup(locale)
+      agentActivePagesStore.setState(new Set([browserPageKey('s-1', '1')]), true)
+      onTestFinished(() => agentActivePagesStore.setState(new Set(), true))
+      const hint = screen.getByRole('status', { name: text, exact: true })
+      await expect.element(hint).toBeVisible()
+      const toolbar = screen.getByRole('toolbar').element() as HTMLElement
+      expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth)
+      const box = hint.element().getBoundingClientRect()
+      expect(box.right).toBeLessThanOrEqual(390)
+      const field = screen
+        .getByRole('textbox', { name: /^(输入网址|Enter a URL)$/ })
+        .element()
+        .getBoundingClientRect()
+      expect(box.left >= field.right || box.right <= field.left).toBe(true)
+      expect(contrastOf(hint.element())).toBeGreaterThanOrEqual(4.5)
     } finally {
       await browserPage.viewport(1280, 800)
     }
