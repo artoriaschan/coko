@@ -1,4 +1,4 @@
-// 内置浏览器：右栏浏览器页（开始页入口、工具栏、地址栏提示与加载失败页）与设置的浏览器分区（内置浏览器规格的界面文案表）。
+// 内置浏览器：右栏浏览器页（开始页入口、工具栏、地址栏提示与加载失败页）、设置的浏览器分区与导入登录状态对话框（内置浏览器规格的界面文案表）。
 import { defineDomain } from './define.ts'
 
 export const browser = defineDomain(
@@ -26,6 +26,22 @@ export const browser = defineDomain(
     clearDataCancel: '取消',
     clearDataDone: '已清除浏览数据',
     clearDataFailed: '未能清除浏览数据，部分数据可能仍在，请重试。',
+    more: '更多',
+    importMenu: '从浏览器导入登录状态…',
+    importTitle: '从浏览器导入登录状态',
+    importHint: '选择要导入的站点。只复制一次，之后不会同步。导入时系统可能会请求访问钥匙串。',
+    importSettingsAction: '导入',
+    importSource: '来源',
+    importSearch: '搜索站点',
+    importLoading: '正在读取',
+    importNoSources: '没有找到可以导入的浏览器，目前支持 Google Chrome。',
+    importNoDomains: '这个浏览器没有可导入的站点。',
+    importNoMatch: '没有匹配的站点',
+    importConfirm: '导入',
+    importCancel: '取消',
+    importDone: '已导入 {n} 条，跳过 {m} 条。',
+    importDenied: '没有获得钥匙串授权，未导入任何内容。',
+    importUnreadable: '无法读取浏览器的数据，未导入任何内容。',
   },
   {
     tab: 'Browser',
@@ -51,5 +67,21 @@ export const browser = defineDomain(
     clearDataCancel: 'Cancel',
     clearDataDone: 'Browsing data cleared',
     clearDataFailed: "Couldn't clear all browsing data. Some may remain; try again.",
+    more: 'More',
+    importMenu: 'Import sign-ins from a browser…',
+    importTitle: 'Import sign-ins from a browser',
+    importHint: "Choose the sites to import. This is a one-time copy and won't stay in sync. macOS may ask for Keychain access.",
+    importSettingsAction: 'Import',
+    importSource: 'Source',
+    importSearch: 'Search sites',
+    importLoading: 'Reading',
+    importNoSources: 'No browser to import from was found. Google Chrome is supported.',
+    importNoDomains: 'This browser has no sites to import.',
+    importNoMatch: 'No matching sites',
+    importConfirm: 'Import',
+    importCancel: 'Cancel',
+    importDone: 'Imported {n}, skipped {m}.',
+    importDenied: 'Keychain access was denied. Nothing was imported.',
+    importUnreadable: "Couldn't read the browser's data. Nothing was imported.",
   },
 )

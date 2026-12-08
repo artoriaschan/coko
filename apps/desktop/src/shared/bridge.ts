@@ -34,10 +34,28 @@ export const IPC = {
   browserBlocked: 'coko:browser-blocked',
   /** renderer → main：清除内置浏览器分区的全部数据并重新加载网页容器（设置 → 浏览器）。 */
   clearBrowsingData: 'coko:clear-browsing-data',
+  /** renderer → main：从本机浏览器导入登录状态（BR-23）：列出来源、列出用户配置的域名、导入勾选的域名。 */
+  listImportSources: 'coko:list-import-sources',
+  listImportDomains: 'coko:list-import-domains',
+  importCookies: 'coko:import-cookies',
 } as const
 
 /** 内置浏览器拦下的种类：导航到不能去的地址，或下载。 */
 export type BrowserBlockedKind = 'address' | 'download'
+
+/** 可导入登录状态的来源浏览器（v1 只有 Chrome）与它的用户配置。 */
+export interface BrowserImportSource {
+  readonly id: 'chrome'
+  readonly name: string
+  readonly profiles: readonly { readonly id: string; readonly name: string }[]
+}
+
+/** 导入失败的原因：denied 为钥匙串授权被拒；unreadable 为来源数据或密钥读不出。两者都不改动内置浏览器的数据。 */
+export type BrowserImportFailure = 'denied' | 'unreadable'
+export type BrowserImportDomains = { readonly ok: true; readonly domains: readonly string[] } | { readonly ok: false; readonly reason: 'unreadable' }
+export type BrowserImportResult =
+  | { readonly ok: true; readonly imported: number; readonly skipped: number }
+  | { readonly ok: false; readonly reason: BrowserImportFailure }
 
 /**
  * 自动更新的状态：disabled 带原因（not-packaged：源码或测试运行；no-feed：构建时没有更新源）；available / downloading / downloaded 带
@@ -188,6 +206,12 @@ export interface CokoBridge {
   onBrowserBlocked(listener: (webContentsId: number, kind: BrowserBlockedKind) => void): () => void
   /** 清除内置浏览器的 cookie、站点存储和缓存，之后重新加载所有网页容器；返回是否全部清除成功。 */
   clearBrowsingData(): Promise<boolean>
+  /** 本机可导入登录状态的来源；列出时不读密钥。 */
+  listImportSources(): Promise<BrowserImportSource[]>
+  /** 来源用户配置里有 cookie 的域名（子域名并入上级）；不读密钥。 */
+  listImportDomains(sourceId: BrowserImportSource['id'], profileId: string): Promise<BrowserImportDomains>
+  /** 导入勾选域名及其子域名的 cookie：此时才读来源的密钥（可能弹出钥匙串授权框）；返回导入与跳过的条数，或失败原因。不返回 cookie。 */
+  importCookies(sourceId: BrowserImportSource['id'], profileId: string, domains: readonly string[]): Promise<BrowserImportResult>
 }
 
 // 声明放在契约旁：renderer 与 E2E（经 page.evaluate 访问 window.coko）分属不同 tsconfig 项目，都导入本文件。

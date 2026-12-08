@@ -1,6 +1,6 @@
 ---
 kind: reference
-description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、tab 标题，网页容器的持久分区与登录态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施。修改浏览器页、网页容器的收紧或地址规则前查阅。"
+description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、tab 标题，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施。修改浏览器页、网页容器的收紧或地址规则前查阅。"
 lifecycle: active
 ---
 
@@ -16,12 +16,16 @@ lifecycle: active
 | `apps/desktop/src/main/browser-guest.ts` | 主进程收紧：附着校验与配置覆盖、网页容器的导航拦截、分区请求拦截、拦截通知；清除浏览数据 |
 | `apps/desktop/src/main/window.ts` | 主窗口开启 `<webview>`，并对主窗口附着容器做校验；主窗口自身只停留在 `coko-app://app` |
 | `apps/desktop/src/renderer/features/right-panel/browser-tab.tsx` | 浏览器页：工具栏、地址栏、加载与失败状态、提示、tab 标题 |
-| `apps/desktop/src/renderer/features/settings/browser-section.tsx` | 设置的浏览器分区：清除浏览数据与确认 |
-| `packages/i18n/src/dictionaries/domains/browser.ts` | 浏览器页与设置浏览器分区的文案（中英文） |
+| `apps/desktop/src/renderer/features/settings/browser-section.tsx` | 设置的浏览器分区：导入登录状态的入口，清除浏览数据与确认 |
+| `apps/desktop/src/renderer/features/right-panel/import-sign-ins-dialog.tsx` | 导入登录状态对话框：来源与用户配置选择、域名搜索与勾选、结果与失败提示 |
+| `apps/desktop/src/main/cookie-import.ts` | 导入流程：来源解析（含测试构建钩子）、读口令、写入内置浏览器分区、日志 |
+| `apps/desktop/src/main/chrome-cookies.ts` | 读 Chrome 的用户配置、域名与 cookie，解密 |
+| `apps/desktop/native/keychain.c` | 钥匙串读取模块（Node-API），由 main 进程加载 |
+| `packages/i18n/src/dictionaries/domains/browser.ts` | 浏览器页、设置浏览器分区与导入对话框的文案（中英文） |
 
 ## 浏览器页
 
-工具栏依次是后退、前进、刷新、地址栏和「在系统浏览器中打开」，几何见 [设计系统规格](../tech-stack/ui-design-system.md)。不提供 DevTools、书签、历史记录、页内查找、缩放、地址栏搜索与补全。
+工具栏依次是后退、前进、刷新、地址栏、「在系统浏览器中打开」和「更多」菜单（目前只有「从浏览器导入登录状态…」），几何见 [设计系统规格](../tech-stack/ui-design-system.md)。不提供 DevTools、书签、历史记录、页内查找、缩放、地址栏搜索与补全。
 
 - **地址栏。** 回车提交。没有协议时补 `https://`（`localhost:5173` 这类“主机:端口”也按没有协议处理）；含空白或补完仍不是合法的 http(s) 网址时不导航，地址栏下提示“请输入以 http 或 https 开头的网址。”。其他协议不导航，提示“内置浏览器不能打开这个地址。”。继续输入清除提示，Escape 放弃未提交的输入并恢复当前网址。
 - **按钮。** 后退、前进的可用状态跟随网页历史；还没有网页时只有地址栏可用。加载中刷新变为停止，地址栏左侧显示加载指示。「在系统浏览器中打开」把当前网址交给系统默认浏览器。
@@ -34,6 +38,23 @@ lifecycle: active
 网页容器固定使用持久分区 `persist:coko-browser`，cookie、站点存储和缓存保存在应用数据目录的 `Partitions/coko-browser` 下，所有 Session 与 Workspace 共用，与系统浏览器无关，应用重启后保留。登录由用户在网页里手动完成。
 
 **清除浏览数据。** 设置 → 浏览器 →「清除浏览数据」，确认后由主进程（`clearBrowsingData`，IPC `coko:clear-browsing-data`，只接受主窗口主框架）清除该分区的全部浏览数据：cookie、站点存储（localStorage、IndexedDB、Cache Storage、Service Worker 等，即 `clearStorageData()` 的默认范围）与 HTTP 缓存，所有站点因此退出登录；随后重新加载该分区的全部网页容器（所有 Session 里已加载的网页）。不动网页列表、右栏布局和应用的其他数据（设置、会话、Secret 等不在这个分区）。结果以应用级提示给出；任一步失败时提示“未能清除浏览数据，部分数据可能仍在，请重试。”，网页同样重新加载，再次清除即可。取消确认不做任何事。
+
+## 从 Chrome 导入登录状态
+
+把本机 Google Chrome 里指定站点的 cookie 一次性复制进内置浏览器分区，不必逐个重新登录。入口有两个，打开同一个对话框：浏览器页工具栏「更多」→「从浏览器导入登录状态…」，以及设置 → 浏览器 →「从浏览器导入登录状态」。
+
+- **来源。** 只支持 macOS 上的 Google Chrome（数据目录 `~/Library/Application Support/Google/Chrome`），用户配置取自其中 `Local State` 的 `profile.info_cache`。Edge、Arc、Brave 未验证，不出现在来源里；不支持 Safari。只有一个来源和一个用户配置时不显示选择；有多个用户配置时可在「来源」菜单切换。没有可用来源时对话框说明“没有找到可以导入的浏览器，目前支持 Google Chrome。”。
+- **域名列表。** 只读打开用户配置的 Cookies 库（`Network/Cookies`，旧版在配置目录下），列出有 cookie 的域名，不读密钥；Chrome 运行时也能读，但 Chrome 尚未落盘的新 cookie 读不到。前导点去掉，已列出上级域名的子域名并入上级；勾选一个域名同时包含它的子域名。可按子串搜索；库读不出时列表处说明“无法读取浏览器的数据，未导入任何内容。”。
+- **导入。** 点「导入」后主进程才读钥匙串条目 `Chrome Safe Storage`（account `Chrome`），系统的钥匙串授权框由此弹出。用口令经 PBKDF2-SHA1（盐 `saltysalt`，1003 次，16 字节）派生密钥，对 `v10` 前缀的值做 AES-128-CBC（IV 为 16 个空格）；Cookies 库 `meta.version` ≥ 24 时明文前 32 字节是 `host_key` 的 SHA-256，校验后去掉。未加密的值直接使用。全部读出后才逐条写入分区（`session.cookies.set`，之后 `flushStore`）：同名 cookie 以新值覆盖，会话 cookie 不带过期时间。
+- **跳过并计数。** 其他加密格式（如 Chrome 在非默认数据目录写的 `v11`）、解不开的值、分区 cookie（`top_frame_site_key` 非空）以及分区拒绝写入的 cookie。结果以应用级提示给出“已导入 {n} 条，跳过 {m} 条。”，对话框关闭。
+- **失败。** 钥匙串授权被拒（`errSecUserCanceled` 或 `errSecAuthFailed`）提示“没有获得钥匙串授权，未导入任何内容。”；条目不存在、模块加载失败或来源数据读不出时提示“无法读取浏览器的数据，未导入任何内容。”。两种情况都发生在写入之前，内置浏览器已有的数据不变；对话框与勾选保留，可以重试。
+- **一次性复制。** 之后 Chrome 里的变化不会同步，需要时再导入一次。
+
+钥匙串读取模块 `native/keychain.c` 在构建时用 clang 编译为 `keychain.node`（开发时 `dist/native/`，安装包 `Resources/native/`），由 main 进程以 `process.dlopen` 加载，在线程池里调用 `SecKeychainFindGenericPassword`，等待授权框时不阻塞 main。授权框里的请求方因此是 Coko 自身：用户选「始终允许」时加入该条目访问列表的是 Coko，不是任何程序都能调用的 `/usr/bin/security`。用户之前已允许 `security` 或其他程序，不影响 Coko 仍需授权。
+
+IPC 为 `coko:list-import-sources`、`coko:list-import-domains`、`coko:import-cookies`，只接受主窗口主框架；用户配置须是当前列出的之一（它会拼进来源路径），域名为非空字符串数组。cookie 与口令只在 main 进程内存中，不返回 renderer、不写日志、不进入 Session 或模型请求。日志 `cookie import started`（用户配置、域名个数）、`cookie import finished`（导入与跳过条数）、`cookie import failed`（原因）、`cookie import keychain failed`（OSStatus），不记域名与 cookie 的值。
+
+**测试钩子。** 测试构建（`COKO_TEST_BUILD=1`）中，`COKO_TEST_CHROME_DATA_DIR` 把来源指向测试准备的 Chrome 数据目录，口令只从 `COKO_TEST_CHROME_KEY_FILE` 读取（文件不存在按授权被拒处理），不碰钥匙串；发布构建忽略这两个变量并在日志 `test hooks ignored in a packaged build` 中列出。测试数据由 `apps/desktop/src/main/testing/chrome-profile.ts` 生成。
 
 ## 地址限制
 
@@ -70,6 +91,9 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 - `apps/desktop/src/shared/browser-address.test.ts`：地址栏补全与校验、各协议与 Sidecar 端口的本机写法。
 - `apps/desktop/src/renderer/features/right-panel/browser-tab.browser.test.tsx`：Browser Mode，网页容器用替身（`testing/fake-web-page.tsx`）；工具栏状态、提示、加载中与加载失败、中英文、明暗主题与 390px 宽度、键盘。
 - `apps/desktop/src/renderer/features/settings/browser-section.browser.test.tsx`：Browser Mode，设置浏览器分区的文案、确认与取消、失败提示、中英文、明暗主题、390px 宽度与键盘。
+- `apps/desktop/src/main/chrome-cookies.test.ts`、`cookie-import.test.ts`：测试数据目录与口令；用户配置与域名列出、子域名匹配、v10 解密与 v11 / 分区 cookie 跳过、口令错误、读不出、钥匙串状态的归类、失败时不写入、发布构建忽略钩子。
+- `apps/desktop/src/renderer/features/right-panel/import-sign-ins-dialog.browser.test.tsx`：Browser Mode，导入对话框的选择、搜索、勾选、确认才导入、结果与失败提示、无来源、中英文、明暗主题、390px 宽度与键盘；更多菜单与设置入口见 `browser-tab` 与 `browser-section` 的 Browser Mode 测试。
+- `apps/desktop/e2e/builtin-browser-import.e2e.test.ts`：真实 Electron，经测试钩子导入测试来源；只导入勾选的域名、条数、再次导入覆盖、钥匙串被拒时分区不变、日志不含 cookie 的值。真实钥匙串授权框与真实 Chrome 数据不在自动化范围内，由内置浏览器规格的 02 号验证证据手动覆盖。
 - `apps/desktop/e2e/builtin-browser.e2e.test.ts`：真实 Electron 与本机静态页服务；地址栏浏览、tab 标题、按钮状态、地址拦截（地址栏与页面跳转）、容器配置与附着拒绝、cookie 跨重启；权限请求、HTTP 认证、下载、JS 对话框与离开确认的处理；清除浏览数据后 cookie 与站点存储不再存在且网页重新加载。
 
 ## 延伸阅读

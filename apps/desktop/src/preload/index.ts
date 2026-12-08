@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'ele
 import {
   IPC,
   type BootResult,
+  type BrowserImportDomains,
+  type BrowserImportResult,
+  type BrowserImportSource,
   type CokoBridge,
   type FetchProviderModelsResult,
   type SaveProviderResult,
@@ -68,6 +71,9 @@ if (location.protocol === 'coko-app:' && location.host === 'app') {
       return () => void ipcRenderer.removeListener(IPC.browserBlocked, handler)
     },
     clearBrowsingData: () => ipcRenderer.invoke(IPC.clearBrowsingData) as Promise<boolean>,
+    listImportSources: () => ipcRenderer.invoke(IPC.listImportSources) as Promise<BrowserImportSource[]>,
+    listImportDomains: (sourceId, profileId) => ipcRenderer.invoke(IPC.listImportDomains, sourceId, profileId) as Promise<BrowserImportDomains>,
+    importCookies: (sourceId, profileId, domains) => ipcRenderer.invoke(IPC.importCookies, sourceId, profileId, domains) as Promise<BrowserImportResult>,
   }
   contextBridge.exposeInMainWorld('coko', bridge)
 }

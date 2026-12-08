@@ -130,6 +130,8 @@ node-pty 1.2.0-beta.15 是预发布版本（MIT，运行依赖只有 node-addon-
 | 原生模块 ASAR 解包 | @electron-forge/plugin-auto-unpack-natives 8.0.1 |
 | 自动更新 | Electron 内置 `autoUpdater`，随 Electron 41.0.3 锁定；发布端提供兼容的更新 feed |
 | 原生依赖 | koffi 3.3.1 |
+| 钥匙串读取（Chrome cookie 导入） | 仓库内 Node-API C 模块 `apps/desktop/native/keychain.c`，构建时用系统 clang 编译、链接 Security.framework，由 main 进程加载；不新增 npm 依赖，见 [桌面构建与交付约定](tech-stack/desktop-delivery.md#随包钥匙串读取模块) |
+| Chrome Cookies 库读取 | main 进程使用 Electron 内置的 `node:sqlite`（只读打开） |
 
 Forge 包统一为 8.0.1。`@electron/fuses` 从原清单的 2.0.0 调整为 2.1.3，以满足 Forge 8.0.1 的 Fuses 插件 peer 要求。[Forge CLI 包元数据](https://registry.npmjs.org/@electron-forge/cli/8.0.1)、[Fuses 插件包元数据](https://registry.npmjs.org/@electron-forge/plugin-fuses/8.0.1)
 

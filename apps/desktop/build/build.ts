@@ -1,4 +1,5 @@
-// 桌面构建编排：tsdown 构建 main / preload 与 sidecar（node-pty 复制到 sidecar 的 node_modules），Vite 构建或服务 renderer，复制随包 ripgrep。
+// 桌面构建编排：tsdown 构建 main / preload 与 sidecar（node-pty 复制到 sidecar 的 node_modules），Vite 构建或服务 renderer，复制随包 ripgrep，
+// 编译钥匙串读取模块。
 // Forge hooks、E2E globalSetup 与 `pnpm run build` 共用这里的函数；各任务只清理自己的输出目录。
 import { execFileSync } from 'node:child_process'
 import { chmod, copyFile, cp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -221,6 +222,23 @@ export async function prepareRipgrep(): Promise<string> {
   return target
 }
 
+/**
+ * 钥匙串读取模块（native/keychain.c，内置浏览器 cookie 导入用）编译为 dist/native/keychain.node：开发时 main 从这里加载，打包时经
+ * extraResource 放到 Resources/native。只在 macOS 编译（需要 Xcode 命令行工具的 clang），其他平台只建空目录；不在 asar 内，可以 dlopen。
+ */
+export async function buildNative(): Promise<string> {
+  const outDir = join(desktopRoot, 'dist', 'native')
+  await rm(outDir, { recursive: true, force: true })
+  await mkdir(outDir, { recursive: true })
+  const target = join(outDir, 'keychain.node')
+  if (process.platform !== 'darwin') return outDir
+  const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64'
+  const flags = ['-bundle', '-undefined', 'dynamic_lookup', '-O2', '-Wall', '-Werror', '-mmacosx-version-min=12.0', '-arch', arch]
+  const frameworks = ['-framework', 'Security', '-framework', 'CoreFoundation']
+  execFileSync('clang', [...flags, ...frameworks, join(desktopRoot, 'native', 'keychain.c'), '-o', target])
+  return target
+}
+
 export async function buildRenderer(): Promise<void> {
   await viteBuild({ configFile: viteConfigFile, logLevel: 'warn', define: runtimeVersionsDefine() })
 }
@@ -232,6 +250,7 @@ export async function startRendererDevServer(): Promise<RendererDevServer> {
 
 if (import.meta.main) {
   await prepareRipgrep()
+  await buildNative()
   await buildSidecar()
   await buildElectron()
   await buildRenderer()

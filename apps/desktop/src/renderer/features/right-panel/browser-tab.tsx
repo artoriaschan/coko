@@ -1,11 +1,12 @@
-import { Button, Input } from '@coko/ui'
-import { IconArrowUpRight, IconChevronLeft, IconChevronRight, IconLoader2, IconRefresh, IconX } from '@tabler/icons-react'
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Tooltip, TooltipContent, TooltipTrigger } from '@coko/ui'
+import { IconArrowUpRight, IconChevronLeft, IconChevronRight, IconDots, IconLoader2, IconRefresh, IconX } from '@tabler/icons-react'
 import * as React from 'react'
 import { createStore } from 'zustand/vanilla'
 import { BROWSER_PARTITION, parseAddress } from '../../../shared/browser-address.ts'
 import { useI18n } from '../../app/i18n.tsx'
 import { IconButton } from '../../app/icon-button.tsx'
 import { createRendererLog } from '../../app/renderer-log.ts'
+import { ImportSignInsDialog } from './import-sign-ins-dialog.tsx'
 import type { RightPanelTabProps } from './tabs.ts'
 
 /** 浏览器页用到的网页容器能力：Electron `<webview>` 的子集，Browser Mode 中由替身实现。事件名与字段同 `<webview>`。 */
@@ -89,6 +90,33 @@ type Hint = 'invalidAddress' | 'blockedAddress' | 'downloadBlocked'
 export function BrowserTab({ sessionId }: RightPanelTabProps) {
   // 每个 Session 一个网页：切换 Session 时换一个新的网页容器。
   return <BrowserPage key={sessionId ?? ''} sessionId={sessionId} />
+}
+
+/** 工具栏的更多菜单：从浏览器导入登录状态（BR-23）。 */
+function BrowserMoreMenu() {
+  const { t } = useI18n()
+  const [importing, setImporting] = React.useState(false)
+  const trigger = React.useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button ref={trigger} variant="toolbar" size="icon-sm" aria-label={t('browser.more')}>
+                <IconDots aria-hidden className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{t('browser.more')}</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => setImporting(true)}>{t('browser.importMenu')}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ImportSignInsDialog open={importing} onOpenChange={setImporting} returnFocus={trigger} />
+    </>
+  )
 }
 
 function BrowserPage({ sessionId }: RightPanelTabProps) {
@@ -245,6 +273,7 @@ function BrowserPage({ sessionId }: RightPanelTabProps) {
         >
           <IconArrowUpRight aria-hidden className="size-4" />
         </IconButton>
+        <BrowserMoreMenu />
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {src !== null && <Surface src={src} onPage={attach} />}

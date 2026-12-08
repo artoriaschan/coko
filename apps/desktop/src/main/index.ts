@@ -42,6 +42,8 @@ import { decideWebSocketHeaders } from './websocket-headers.ts'
 import { activationPolicy, e2eBackgroundEnabled } from './e2e-background.ts'
 import { createMainWindow, hardenWebContents, revealMainWindow, type MainWindowMode } from './window.ts'
 import { clearBrowsingData, guardBrowserRequests, hardenBrowserGuest, refuseBrowserFeatures } from './browser-guest.ts'
+import { importCookies, listImportDomains, listImportSources, resolveChromeSource, type KeychainLookup } from './cookie-import.ts'
+import { BROWSER_PARTITION } from '../shared/browser-address.ts'
 
 // 必须在 ready 之前：standard 让 coko-app://app 拥有正常的 origin，secure 让其视为安全上下文。
 protocol.registerSchemesAsPrivileged([
@@ -282,6 +284,44 @@ function run(): void {
   ipcMain.handle(IPC.clearBrowsingData, async (event) => {
     assertMainFrame(event)
     return clearBrowsingData()
+  })
+
+  // 从本机浏览器导入登录状态（BR-23 至 BR-26）。来源只在测试构建中可由 COKO_TEST_CHROME_* 钩子替换（cookie-import.ts）。
+  const chromeSource = resolveChromeSource(process.env, { testBuild: TEST_BUILD, home: homedir() })
+  // 钥匙串读取模块（native/keychain.c）在 main 进程内加载：授权框里的请求方是 Coko 自身。首次导入时才加载。
+  const keychainModule = development ? join(appRoot, 'dist', 'native', 'keychain.node') : join(process.resourcesPath, 'native', 'keychain.node')
+  let keychainLookup: KeychainLookup | undefined
+  const keychain: KeychainLookup = (service, account) => {
+    if (keychainLookup === undefined) {
+      const loaded = { exports: {} as { findGenericPassword?: KeychainLookup } }
+      process.dlopen(loaded, keychainModule)
+      if (typeof loaded.exports.findGenericPassword !== 'function') throw new Error('keychain module has no findGenericPassword')
+      keychainLookup = loaded.exports.findGenericPassword
+    }
+    return keychainLookup(service, account)
+  }
+  /** 只接受当前列出的用户配置：profileId 会拼进来源目录的路径。 */
+  const knownProfile = async (sourceId: unknown, profileId: unknown) =>
+    sourceId === 'chrome' &&
+    typeof profileId === 'string' &&
+    (await listImportSources(chromeSource)).some((source) => source.profiles.some((profile) => profile.id === profileId))
+  ipcMain.handle(IPC.listImportSources, async (event) => {
+    assertMainFrame(event)
+    return listImportSources(chromeSource)
+  })
+  ipcMain.handle(IPC.listImportDomains, async (event, sourceId: unknown, profileId: unknown) => {
+    assertMainFrame(event)
+    if (!(await knownProfile(sourceId, profileId))) return { ok: false, reason: 'unreadable' }
+    return listImportDomains(chromeSource, profileId as string)
+  })
+  ipcMain.handle(IPC.importCookies, async (event, sourceId: unknown, profileId: unknown, domains: unknown) => {
+    assertMainFrame(event)
+    const valid = Array.isArray(domains) && domains.length <= 10_000 && domains.every((domain) => typeof domain === 'string' && domain !== '')
+    if (!valid || !(await knownProfile(sourceId, profileId))) return { ok: false, reason: 'unreadable' }
+    const cookies = session.fromPartition(BROWSER_PARTITION).cookies
+    const result = await importCookies(chromeSource, profileId as string, domains as string[], { keychain, setCookie: (cookie) => cookies.set(cookie) })
+    if (result.ok) await cookies.flushStore()
+    return result
   })
 
   // 自动更新：状态推给主窗口；检查与安装只接受主窗口的请求。安装经与普通退出相同的确认，收尾之后 quitAndInstall。
