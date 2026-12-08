@@ -1,16 +1,19 @@
 import { getLogger } from '@coko/logging'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { BrowserDialog, BrowserErrorCode, BrowserImage, SidecarBrowserCall } from '@coko/protocol'
+import { browserSite, type BrowserDialog, type BrowserErrorCode, type BrowserImage, type SidecarBrowserCall } from '@coko/protocol'
 import { isBlockedUrl } from '../../shared/browser-address.ts'
 import type { PageConsoleMessage } from '../browser-guest.ts'
+import { checkCdp } from './cdp-policy.ts'
 import type { DebugSession } from './debug-session.ts'
 import type { BrowserPages } from './pages.ts'
 import { keyDefinition, MODIFIER_BITS, PagePerception, PerceptionError, type KeyModifier } from './perception/ax.ts'
 
-// 主进程执行端：browser 工具的浏览器请求（Sidecar 已做权限判定）。每个 Session 一条串行队列；导航类函数先过地址规则；网页容器由 surface.ts
+// 主进程执行端：browser 工具的浏览器请求（Sidecar 已做权限判定）。每个 Session 一条串行队列；轮到请求时先复核目标网页的站点仍是 Sidecar 判定时
+// 看到的（expectedSite），不同则不执行、以 site-changed 回答；导航类函数先过地址规则；网页容器由 surface.ts
 // 经 host() 给出（未加载的网页先加载、等认领）；bu.* 与坐标、按键类动作由 perception/ 在网页容器的调试会话上执行，每个调试会话一个页面感知实例
-// （保留 id 记录）；page.evaluate / waitFor / snapshot 直接发 CDP，截图与 console 取自容器。每个函数有自己的上限（设计的限额表）。
-// 结果是交给脚本的 JSON 值（截图另放 images）或带错误码的失败，message 为给模型的英文说明；函数执行期间网页弹出的对话框随结果交回（BR-19）。
+// （保留 id 记录）；page.evaluate / waitFor / snapshot 直接发 CDP，截图与 console 取自容器；page.cdp 先过 cdp-policy.ts 的拒绝名单再发到同一调试会话。
+// 每个函数有自己的上限（设计的限额表）。结果是交给脚本的 JSON 值（截图另放 images）或带错误码的失败，message 为给模型的英文说明；
+// 函数执行期间网页弹出的对话框随结果交回（BR-19）。
 const log = getLogger(['main', 'browser'])
 
 /** 网页加载等待的上限；到时网页继续加载，结果带 loading: true。 */
@@ -18,6 +21,10 @@ const LOAD_WAIT_MS = 30_000
 /** bu.state 的长度上限：缺省与最大（设计的限额表）。 */
 const STATE_DEFAULT_MAX = 20_000
 const STATE_MAX = 50_000
+/** page.cdp 的限额：单条命令的应答时限、参数与结果的 JSON 长度（设计的限额表）。 */
+const CDP_TIMEOUT_MS = 10_000
+const CDP_PARAMS_MAX = 256 * 1024
+const CDP_RESULT_MAX = 1024 * 1024
 /** page.evaluate 单次上限（同步死循环由 V8 在此后中止）与结果大小上限。 */
 const EVALUATE_MS = 5_000
 const RESULT_MAX_BYTES = 1024 * 1024
@@ -47,15 +54,18 @@ export interface PageHost {
 
 export class BrowserCallError extends Error {
   readonly code: BrowserErrorCode
-  constructor(code: BrowserErrorCode, message: string) {
+  /** site-changed：网页当前的站点。 */
+  readonly site: string | null | undefined
+  constructor(code: BrowserErrorCode, message: string, site?: string | null) {
     super(message)
     this.code = code
+    this.site = site
   }
 }
 
 export type BrowserCallOutcome =
   | { ok: true; value: unknown; images?: BrowserImage[]; dialogs?: BrowserDialog[] }
-  | { ok: false; error: { code: BrowserErrorCode; message: string } }
+  | { ok: false; error: { code: BrowserErrorCode; message: string; site?: string | null } }
 
 /** 上限到时以 timeout 失败；被放弃的 promise 不再等待。 */
 async function within<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
@@ -183,6 +193,17 @@ export function createBrowserExecutor(options: {
     if (!page) throw new BrowserCallError('page-not-found', `No page ${call.pageId ?? ''} in this session.`)
     return page
   }
+  /** 判定与执行之间网页的站点变了：不执行，让 Sidecar 按当前站点重新判定。 */
+  const sameSite = (call: SidecarBrowserCall, host: PageHost) => {
+    const site = browserSite(host.url)
+    if (call.expectedSite !== undefined && site !== call.expectedSite)
+      throw new BrowserCallError(
+        'site-changed',
+        `The page is now on ${site ?? 'a page without a site'}, not ${call.expectedSite ?? 'a page without a site'}.`,
+        site,
+      )
+    return host
+  }
   const loadWait = (call: SidecarBrowserCall) => Math.min(LOAD_WAIT_MS, call.deadlineMs)
   const loaded = (url: string, result: { loading?: true; error?: string }) => ({ url, ...result })
   const perceptions = new WeakMap<DebugSession, PagePerception>()
@@ -193,7 +214,7 @@ export function createBrowserExecutor(options: {
     return host
   }
   const perceive = async (touched: Touched, call: SidecarBrowserCall, signal: AbortSignal) => {
-    const { debug } = await hostOf(touched, call.sessionId, existing(call).id, signal)
+    const { debug } = sameSite(call, await hostOf(touched, call.sessionId, existing(call).id, signal))
     let perception = perceptions.get(debug)
     if (!perception) perceptions.set(debug, (perception = new PagePerception(debug)))
     return perception
@@ -206,7 +227,7 @@ export function createBrowserExecutor(options: {
   const execute = async (call: SidecarBrowserCall, signal: AbortSignal, touched: Touched): Promise<unknown> => {
     if (!options.windowOpen()) throw new BrowserCallError('window-closed', WINDOW_CLOSED_TEXT)
     const { args } = call
-    const current = () => hostOf(touched, call.sessionId, existing(call).id, signal)
+    const current = async () => sameSite(call, await hostOf(touched, call.sessionId, existing(call).id, signal))
     switch (call.fn) {
       case 'tabs.open': {
         const url = address(call.args)
@@ -302,6 +323,43 @@ export function createBrowserExecutor(options: {
           throw new BrowserCallError('invalid-argument', 'bu.type(id, text, { enter }): enter must be a boolean')
         return (await perceive(touched, call, signal)).type(id, text, { enter: enter === true })
       }
+      case 'page.cdp':
+        return cdp(call, signal, touched)
+    }
+  }
+
+  /** page.cdp：拒绝名单 → 导航的地址限制 → 发到该网页的调试会话（BR-48）。名单在取网页容器之前判定，被拒的命令不加载网页。 */
+  const cdp = async (call: SidecarBrowserCall, signal: AbortSignal, touched: Touched) => {
+    const { method, params = {} } = call.args
+    if (typeof method !== 'string' || !/^[A-Za-z]+\.[A-Za-z]+$/.test(method))
+      throw new BrowserCallError('invalid-argument', 'page.cdp(method, params?): method must be a CDP method name such as "Runtime.evaluate"')
+    if (typeof params !== 'object' || params === null || Array.isArray(params))
+      throw new BrowserCallError('invalid-argument', 'page.cdp(method, params?): params must be an object')
+    if (JSON.stringify(params).length > CDP_PARAMS_MAX)
+      throw new BrowserCallError('invalid-argument', `page.cdp: params of ${method} are larger than ${CDP_PARAMS_MAX / 1024} KB.`)
+    const verdict = checkCdp(method, params as Record<string, unknown>)
+    if (!verdict.ok) {
+      log.warn('browser cdp denied', { sessionId: call.sessionId, callId: call.callId, pageId: call.pageId, method })
+      throw new BrowserCallError('cdp-denied', `page.cdp: ${method} is not available in the built-in browser.`)
+    }
+    if ('navigation' in verdict) address({ url: verdict.navigation })
+    const host = sameSite(call, await hostOf(touched, call.sessionId, existing(call).id, signal))
+    // 不带 urls 的 getCookies 会带上页面里所有框架（含跨站 iframe）网址的 cookie，只取当前网页的网址。
+    const sent = method === 'Network.getCookies' ? { urls: [host.url] } : params
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new BrowserCallError('internal', `page.cdp: ${method} did not answer within ${CDP_TIMEOUT_MS / 1000} s.`)),
+        CDP_TIMEOUT_MS,
+      )
+    })
+    try {
+      const result: unknown = await Promise.race([host.debug.send(method, sent), timeout])
+      if ((JSON.stringify(result) ?? '').length > CDP_RESULT_MAX)
+        throw new BrowserCallError('invalid-argument', `page.cdp: the result of ${method} is larger than ${CDP_RESULT_MAX / 1024 / 1024} MB.`)
+      return result
+    } finally {
+      clearTimeout(timer)
     }
   }
 
@@ -346,7 +404,7 @@ export function createBrowserExecutor(options: {
             code: failure.code,
             message: failure.message,
           })
-          return { ok: false, error: { code: failure.code, message: failure.message } }
+          return { ok: false, error: { code: failure.code, message: failure.message, ...(failure.site !== undefined ? { site: failure.site } : {}) } }
         }
       })
       queues.set(call.sessionId, result)

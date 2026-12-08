@@ -230,6 +230,64 @@ it(
 )
 
 it(
+  'Electron: 默认模式下重复表单脚本——第一次访问站点时出现站点审批卡，点击允许一次后脚本继续，同一次调用的读状态、输入与点击不再询问（AC-31）',
+  { timeout: 120_000 },
+  async () => {
+    const site = await staticSite()
+    const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-approval-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const workspace = join(root, 'workspace')
+    await mkdir(workspace)
+    const code = [
+      `await tabs.open('${site.origin}/form')`,
+      'const state = await bu.state()',
+      "const id = (label) => Number(state.split('\\n').find((line) => line.endsWith(label)).match(/\\d+/)[0])",
+      "await bu.type(id('textbox \"Name\"'), 'Ada Lovelace')",
+      'return await bu.click(id(\'button "Send"\'))',
+    ].join('\n')
+    const script = join(root, 'faux.json')
+    await writeFile(
+      script,
+      JSON.stringify({
+        responses: [{ content: [{ type: 'toolCall', name: 'browser', id: 'b1', arguments: { code } }] }, { content: 'done' }],
+      }),
+    )
+    const launched = await launchApp({ COKO_FAUX_SCRIPT: script }, { dir: root })
+    onTestFinished(() => launched.dispose())
+    const page = launched.window
+    await waitConnected(page)
+    const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Site approval' })
+    const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Approval' })
+    await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'default' })
+    await page.reload()
+    await waitConnected(page)
+    await page.locator(`[data-session-id="${sessionId}"]`).first().click()
+
+    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'open the page' })
+    const card = page.getByRole('region', { name: /^(允许 Agent 在 127\.0\.0\.1 上读取和操作？|Allow the agent to read and act on 127\.0\.0\.1\?)$/ })
+    await card.waitFor({ timeout: 30_000 })
+    await expect
+      .poll(() => card.textContent())
+      .toMatch(
+        /允许后，Agent 可以读取这个站点的页面内容，并以你的登录身份点击、输入和执行脚本。|Once allowed, the agent can read pages on this site and click, type, and run scripts as you\./,
+      )
+    expect(await card.textContent()).toContain('tabs.open')
+    // 审批之前主进程没有收到请求：网页没有打开，服务端没有收到它的请求。
+    expect(site.paths).toEqual([])
+
+    await card.getByRole('button', { name: /^(允许一次|Allow once)$/ }).click()
+    const runEnds = async () =>
+      (await api<{ entries: Entry[] }>(page, 'GET', `/api/sessions/${sessionId}`)).entries.filter((entry) => entry.kind === 'run_end').length
+    await expect.poll(runEnds, { timeout: 30_000 }).toBe(1)
+    const ended = ((await toolResult(page, sessionId, 'b1')) ?? '').split('\n').find((line) => line.startsWith('[return] '))
+    expect(JSON.parse(ended!.slice('[return] '.length))).toMatch(new RegExp(`^\\[ok\\] click \\[\\d+\\] button "Send" -> navigated to ${site.origin}/submit$`))
+    expect(site.submissions).toEqual(['name=Ada+Lovelace&secret='])
+    const { entries } = await api<{ entries: Entry[] }>(page, 'GET', `/api/sessions/${sessionId}`)
+    expect(entries.filter((entry) => entry.kind === 'approval_request')).toHaveLength(1)
+  },
+)
+
+it(
   'Electron: page.evaluate 与 page.console 读真实页面；函数对象被拒、同步死循环 5 秒后抛错且网页仍可用；坐标点击触发的 confirm 进入回执；密码框拒绝 typeText；未选中的网页能截图（AC-39、AC-44、AC-36 的对话框回执、AC-16 的截图）',
   { timeout: 120_000 },
   async () => {

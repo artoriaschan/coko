@@ -102,6 +102,10 @@ export async function planRecovery(entries: readonly RecoveryEntry[], options: R
   const planned: RunEntry[] = []
   for (const call of calls) {
     if (answered.has(call.id)) continue
+    // 外层调用执行中仍在等待的嵌套调用审批（内置浏览器的函数）：随外层调用一起失效，外层调用按自己的执行记录处理。
+    for (const request of requests.values())
+      if (request.nested?.parentToolCallId === call.id && !decided.has(request.requestId))
+        planned.push({ kind: 'approval_decision', runId, payload: { requestId: request.requestId, outcome: 'expired' } })
     const tool = options.tool(call.name)
     const request = requests.get(call.id)
     if (request && !decided.has(request.requestId) && !executed.has(call.id)) {

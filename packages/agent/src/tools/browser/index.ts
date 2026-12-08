@@ -3,6 +3,7 @@ export {
   BROWSER_DEFAULT_TIMEOUT_MS,
   BROWSER_FUNCTION_TOOL,
   BROWSER_MAX_TIMEOUT_MS,
+  BrowserSiteChangedError,
   createBrowserTools,
   NO_IMAGE_INPUT_TEXT,
   NO_PAGE_TEXT,

@@ -381,7 +381,8 @@ export function buildTimeline(conversation: Conversation): TimelineItem[] {
         return
       }
       if (entry.kind === 'approval_request') {
-        const tool = tools.get(entry.payload.toolCallId)
+        // 嵌套调用（内置浏览器的函数）的请求挂在外层调用上：外层工具卡显示等待审批。
+        const tool = tools.get(entry.payload.nested?.parentToolCallId ?? entry.payload.toolCallId)
         if (tool) {
           tool.approval = { request: entry.payload, decision: null }
           if (tool.result === null) tool.status = 'awaiting'

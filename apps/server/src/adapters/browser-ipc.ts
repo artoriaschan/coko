@@ -1,4 +1,4 @@
-import type { BrowserCallAnswer, BrowserPageInfo, BrowserPort } from '@coko/agent'
+import { BrowserSiteChangedError, type BrowserCallAnswer, type BrowserPageInfo, type BrowserPort } from '@coko/agent'
 import { getLogger } from '@coko/logging'
 import { createRequestTracker } from '@coko/protocol'
 import type { ControlChannel } from '../control/channel.ts'
@@ -25,6 +25,8 @@ export function serveBrowserPort(control: ControlChannel): BrowserPort | undefin
           ...(message.images ? { images: message.images } : {}),
           ...(message.dialogs ? { dialogs: message.dialogs } : {}),
         })
+      else if (message.error.code === 'site-changed')
+        calls.reject(message.requestId, new BrowserSiteChangedError(message.error.message, message.error.site ?? null))
       else calls.reject(message.requestId, new Error(message.error.message))
     }
   })

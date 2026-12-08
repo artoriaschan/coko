@@ -2,11 +2,13 @@
 // 执行前（取得执行槽之后、执行记录之前）recheck 复核文件写入的目标：判定之后目标被替换（例如同批的命令新建了符号链接）时按新判定处理。
 // exit_plan_mode（plan-exit）：询问前提交 proposed 的计划，以 kind plan 的请求等待审阅（不随模式或规则变更重新判定）。
 // 无人回答的运行（unattended，ADR 0019）：三种请求都不等待，记一次 by headless 的拒绝。
+// 嵌套调用（ToolExecutionContext.runNested）：请求带 nested（外层调用与操作）；单次允许（用户“允许一次”、PermissionRequest Hook 或 Reviewer 的放行）后，
+// 该次的建议规则在同一外层调用的后续嵌套调用中视同允许规则（父调用作用域的单次允许），外层调用不同即不再适用，Run 结束时清空。
 import type { BeforeToolCallContext, BeforeToolCallResult } from '@earendil-works/pi-agent-core'
 import { blockedByHookText, combinePreToolUse, type CombinedDecision } from '../extensions/hooks/combine.ts'
 import type { HookCondition } from '../extensions/hooks/config.ts'
 import type { ToolBlockResult } from '../extensions/hooks/tool-hooks.ts'
-import type { ApprovalReview, PermissionMode, PermissionRule, ReviewFailureCode, SandboxMode } from '../session-entries/index.ts'
+import type { ApprovalNested, ApprovalReview, PermissionMode, PermissionRule, ReviewFailureCode, SandboxMode } from '../session-entries/index.ts'
 import {
   invalidPlanText,
   NOT_IN_PLAN_MODE_TEXT,
@@ -137,6 +139,8 @@ export interface PermissionGateOptions {
   reviewStarted?: (toolCallId: string, toolName: string) => void
   /** 当前 Run 的 runId；没有 Run 时 undefined（不送审，按普通询问）。 */
   runId?: () => string | undefined
+  /** 嵌套调用的外层调用与操作（运行时在 runNested 时登记）；模型直接发起的调用为 undefined。 */
+  nested?: (toolCallId: string) => ApprovalNested | undefined
 }
 
 export interface PermissionGate {
@@ -151,8 +155,11 @@ export interface PermissionGate {
   recordSandboxDenial(command: string): void
   /** Run 结束：清空本 Run 的复核目标与沙箱拒绝记录。 */
   reset(): void
-  /** 按当时的模式与规则判定（不运行 Hook、不询问、不经 Reviewer），供工具预判一次调用（ToolExecutionContext.judge）。 */
-  judge(name: string, subject: string | undefined): Promise<'allow' | 'deny' | 'ask'>
+  /**
+   * 按当时的模式与规则判定（不运行 Hook、不询问、不经 Reviewer），供工具预判一次调用（ToolExecutionContext.judge）；给出 parentToolCallId 时
+   * 同时算上该外层调用作用域的单次允许。
+   */
+  judge(name: string, subject: string | undefined, parentToolCallId?: string): Promise<'allow' | 'deny' | 'ask'>
 }
 
 /** 用户拒绝或规则拒绝时调用不执行；文本即模型看到的工具错误。 */
@@ -202,6 +209,19 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
   const sandboxDenied = new Set<string>()
   /** 本 Run 中经过 gate 的调用，按到达顺序（审查请求的 priorCalls）。 */
   const calls: { toolName: string; input: unknown }[] = []
+  /** 父调用作用域的单次允许：外层 toolCallId → 嵌套调用“允许一次”时的建议规则。 */
+  const onceAllowed = new Map<string, PermissionRule[]>()
+  const parentOf = (toolCallId: string) => options.nested?.(toolCallId)?.parentToolCallId
+  /** 嵌套调用的单次允许（不论由用户、Hook 还是 Reviewer 给出）记进外层调用的作用域；模型直接发起的调用不记。 */
+  const allowOnceInParent = (toolCallId: string, suggestions: readonly PermissionRule[]) => {
+    const parent = parentOf(toolCallId)
+    if (parent !== undefined) onceAllowed.set(parent, [...(onceAllowed.get(parent) ?? []), ...suggestions])
+  }
+  /** 请求带上嵌套调用的外层调用与操作。 */
+  const withNested = <T extends { toolCallId: string }>(request: T): T => {
+    const nested = options.nested?.(request.toolCallId)
+    return nested ? { ...request, nested } : request
+  }
 
   const planning = () => options.planning?.() ?? false
   const subjectOf = (name: string, args: unknown) => options.tool(name)?.permissionSubject?.(args as never)
@@ -217,6 +237,8 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
     name: string,
     subject: string | undefined,
     isolation = false,
+    /** 嵌套调用的外层 toolCallId：它作用域内的单次允许视同允许规则。 */
+    parent?: string,
   ): Promise<{ decision: PermissionDecision; step: DecisionStep; target?: PermissionTarget; matchesRule: (condition: HookCondition) => boolean }> => {
     const mode = options.mode()
     const inPlanning = planning()
@@ -234,7 +256,7 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
     const readRoots = [...workspaceRoots, ...(await Promise.all((options.readRoots?.() ?? []).map((path) => realLocation(path))))]
     const context = {
       mode,
-      rules: options.rules(),
+      rules: parent === undefined ? options.rules() : [...options.rules(), ...(onceAllowed.get(parent) ?? [])],
       workspace: root,
       writableRoots: await writableRootsFor(mode, workspaceRoots, options.writeRoots?.(), inPlanning),
       ...(readRoots.length > 0 ? { readRoots } : {}),
@@ -257,8 +279,8 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
     reevaluate?: () => Promise<ReevaluateVerdict>,
   ): Promise<ApprovalResolution> =>
     options.unattended
-      ? options.broker.recordUnattendedDenied(request).then(() => ({ outcome: 'denied', by: 'headless' }))
-      : options.broker.request(request, signal, reevaluate)
+      ? options.broker.recordUnattendedDenied(withNested(request)).then(() => ({ outcome: 'denied', by: 'headless' }))
+      : options.broker.request(withNested(request), signal, reevaluate)
 
   const failed = (error: unknown): string => {
     options.commitFailed(error instanceof Error ? error : new Error(String(error)))
@@ -298,7 +320,7 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
           },
           signal,
           async (): Promise<ReevaluateVerdict> => {
-            const evaluated = await evaluate(name, subject, isolation)
+            const evaluated = await evaluate(name, subject, isolation, parentOf(toolCallId))
             latestTarget = evaluated.target
             const next: Reasked = combine
               ? combine(evaluated)
@@ -316,9 +338,11 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
         return failed(error)
       }
       switch (resolution.outcome) {
-        case 'allowed':
+        case 'allowed': {
+          if (resolution.scope === 'once') allowOnceInParent(toolCallId, asked.suggestions)
           onAllowed(latestTarget)
           return undefined
+        }
         case 'cancelled':
           return OPERATION_ABORTED_TEXT
         case 'superseded':
@@ -442,7 +466,7 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
     if (signal?.aborted) return { block: true, reason: OPERATION_ABORTED_TEXT }
     // 结论生效前按当时的模式与规则复核（PreToolUse 不重跑）：审查途中模式或规则变了，结论作废，按新判定放行、拒绝或直接询问（不重审，
     // 不再运行 PermissionRequest）。切走又切回且判定相同时结论仍有效（不维护版本号）。
-    const again = await evaluate(name, subject, isolation)
+    const again = await evaluate(name, subject, isolation, parentOf(toolCallId))
     const recombined = combinePreToolUse(verdict, again)
     const stillValid =
       options.mode() === 'auto-review' &&
@@ -461,12 +485,13 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
     if (outcome.verdict === 'allow') {
       try {
         await options.broker.recordReviewerAllowed(
-          { toolCallId: toolCallId, toolName: name, kind: 'tool', subject: subject ?? '', suggestions: combined.decision.suggestions },
+          withNested({ toolCallId: toolCallId, toolName: name, kind: 'tool', subject: subject ?? '', suggestions: combined.decision.suggestions }),
           outcome.reason,
         )
       } catch (error) {
         return { block: true, reason: failed(error) }
       }
+      allowOnceInParent(toolCallId, combined.decision.suggestions)
       remember(undefined)
       return undefined
     }
@@ -485,7 +510,7 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
       const tool = options.tool(name)
       const subject = subjectOf(name, context.args)
       const isolation = isolationOf(name, context.args)
-      const { decision, step, target, matchesRule } = await evaluate(name, subject, isolation)
+      const { decision, step, target, matchesRule } = await evaluate(name, subject, isolation, parentOf(context.toolCall.id))
       // PreToolUse（ADR 0013）：在 decide 的结果生效之前运行；Hook 的 deny 优先于一切（含规则拒绝与提权）。
       const hookCall: HookToolCall = {
         toolCallId: context.toolCall.id,
@@ -544,16 +569,19 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
         if (answer.decision === 'deny') return hookBlock(blockedByHookText(answer.reason), answer)
         if (answer.decision === 'allow') {
           try {
-            await options.broker.recordHookAllowed({
-              toolCallId: context.toolCall.id,
-              toolName: name,
-              kind: 'tool',
-              subject: subject ?? '',
-              suggestions: combined.decision.suggestions,
-            })
+            await options.broker.recordHookAllowed(
+              withNested({
+                toolCallId: context.toolCall.id,
+                toolName: name,
+                kind: 'tool',
+                subject: subject ?? '',
+                suggestions: combined.decision.suggestions,
+              }),
+            )
           } catch (error) {
             return { block: true, reason: failed(error) }
           }
+          allowOnceInParent(context.toolCall.id, combined.decision.suggestions)
           remember(undefined)
           return undefined
         }
@@ -607,7 +635,8 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
       prepared.clear()
       sandboxDenied.clear()
       calls.length = 0
+      onceAllowed.clear()
     },
-    judge: async (name, subject) => (await evaluate(name, subject)).decision.behavior,
+    judge: async (name, subject, parentToolCallId) => (await evaluate(name, subject, false, parentToolCallId)).decision.behavior,
   }
 }

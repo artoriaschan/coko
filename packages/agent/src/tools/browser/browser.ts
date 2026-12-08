@@ -1,6 +1,7 @@
 // browser 工具：模型给出一段 JavaScript，在 pi-codemode 的 QuickJS 虚拟机（工作线程）里作为 async 函数体执行；唯一的能力是调用下面的浏览器函数。
 // 每个经主进程执行的函数是一次嵌套调用（隐藏工具 browser_function，经 ToolExecutionContext.runNested 走本 Run 的权限判定、Hook 与审批），
-// 判定通过后经 BrowserPort 交给主进程。工具自管时限（判定阶段暂停计时），结果组装见 output.ts。
+// 判定对象是目标网页当时的站点（导航类为目标网址的站点），判定通过后经 BrowserPort 交给主进程，并带上判定时看到的当前站点（expectedSite）；
+// 主进程发现网页已不在该站点时不执行，这里按新站点重新判定后再发（至多 3 次）。工具自管时限（判定阶段暂停计时），结果组装见 output.ts。
 import { CodemodeSandbox, loadQuickJSWasm, type CodemodeTool } from '@earendil-works/pi-codemode'
 import type { ImageContent } from '@earendil-works/pi-ai'
 import { Type } from 'typebox'
@@ -15,6 +16,7 @@ export type BrowserFunctionName =
   | 'bu.state'
   | 'bu.click'
   | 'bu.type'
+  | 'page.cdp'
   | 'page.evaluate'
   | 'page.waitFor'
   | 'page.snapshot'
@@ -44,9 +46,28 @@ export interface BrowserPageInfo {
 export interface BrowserPort {
   pages(sessionId: string): { pages: readonly BrowserPageInfo[]; selected?: string }
   call(
-    request: { sessionId: string; callId: string; fn: BrowserFunctionName; pageId?: string; args: Record<string, unknown>; deadlineMs: number },
+    request: {
+      sessionId: string
+      callId: string
+      fn: BrowserFunctionName
+      pageId?: string
+      /** 判定时网页所在的站点；主进程执行前复核，不同则以 BrowserSiteChangedError 拒绝。 */
+      expectedSite?: string | null
+      args: Record<string, unknown>
+      deadlineMs: number
+    },
     signal?: AbortSignal,
   ): Promise<BrowserCallAnswer>
+}
+
+/** 主进程执行前发现网页已不在判定所用的站点；site 为网页当前的站点。 */
+export class BrowserSiteChangedError extends Error {
+  override readonly name = 'BrowserSiteChangedError'
+  readonly site: string | null
+  constructor(message: string, site: string | null) {
+    super(message)
+    this.site = site
+  }
 }
 
 export interface BrowserToolsOptions {
@@ -60,6 +81,8 @@ export interface BrowserToolsOptions {
   sandbox?: { wasmPath: string; workerUrl: URL }
   /** 每次调用结束时的诊断日志（不含脚本与页面内容）。 */
   log?: (fields: { callId: string; calls: number; images: number; ended: BrowserEnding; durationMs: number; judgingMs: number }) => void
+  /** 主进程报告站点变化、按新站点重新判定时的诊断日志。 */
+  siteRejudged?: (fields: { callId: string; fn: string; from: string | null; to: string | null }) => void
 }
 
 /** 缺省与最长的单次调用时限。 */
@@ -69,6 +92,9 @@ export const BROWSER_MAX_TIMEOUT_MS = 120_000
 const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
 /** 嵌套调用的工具名：登记在注册表里供判定，不提供给模型。 */
 export const BROWSER_FUNCTION_TOOL = 'browser_function'
+
+/** 站点在判定与执行之间变化时，同一个函数至多重新判定的次数。 */
+const SITE_RETRIES = 3
 
 export const NO_PAGE_TEXT = 'No page is open in this session. Call tabs.open(url) first.'
 /** 模型不接受图片时 page.screenshot() 的报错（BR-36）。 */
@@ -90,6 +116,7 @@ const DESCRIPTION = [
   '- bu.state(max?): the current page as text: title, URL, visible text and one line per control, [id] role "name" = "value" states; * marks controls new since the last look; at most max characters (default 20000)',
   '- bu.click(id): click a control by its id from bu.state(); returns one line: navigated to <url>, page changed or no change, or why nothing was clicked',
   '- bu.type(id, text, { enter }?): replace the text of a control (or pick a select option), optionally press Enter; returns the same kind of line. Password fields are refused: ask the user to type them.',
+  "- page.cdp(method, params?): send one raw Chrome DevTools Protocol command to the current page and return its result; use it only when the functions above can't do the job. Commands that reach other sites' cookies or storage, the browser or debugger, request interception or response bodies, injected scripts, history or local files are refused.",
   '- page.evaluate(code, arg?): run JavaScript source (a string, not a function) in the page and return its JSON value; if it evaluates to a function, it is called with arg. At most 5 s.',
   '- page.waitFor(code, { timeoutMs }?): poll the JavaScript expression every 100 ms until it is truthy; throws after timeoutMs (default 10000)',
   '- page.snapshot(): the accessibility tree as [{ depth, role, name?, value?, id?, properties? }]; id works with bu.click',
@@ -112,6 +139,8 @@ const functionParameters = Type.Object({
   /** 判定对象：目标网页（导航类为目标网址）的站点；空白页等没有站点时为 null。 */
   site: Type.Union([Type.String(), Type.Null()]),
   page: Type.Optional(Type.String()),
+  /** 判定时目标网页所在的站点（导航类函数也是当前网页的站点），主进程据此复核。 */
+  expectedSite: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   args: Type.Record(Type.String(), Type.Unknown()),
   /** 外层脚本全文：PreToolUse Hook 与 Reviewer 看到触发它的脚本。 */
   script: Type.String(),
@@ -126,6 +155,9 @@ const siteOf = (url: string): string | null => {
   }
 }
 const textOf = (content: readonly { type: string; text?: string }[]) => content.map((block) => block.text ?? '').join('\n')
+
+/** 经主进程执行一次浏览器函数（嵌套调用）：page 为目标网页，target 为导航类函数目标网址的站点。 */
+type Nested = (fn: BrowserFunctionName, page: BrowserPageInfo | undefined, args: Record<string, unknown>, target?: string | null) => Promise<unknown>
 
 /** 一次外层调用进行中的状态：嵌套调用据此取剩余时限。 */
 interface ActiveCall {
@@ -151,17 +183,25 @@ export function createBrowserTools(options: BrowserToolsOptions): {
       const callId = toolCallId.slice(0, toolCallId.lastIndexOf('.'))
       const call = active.get(callId)
       if (!call) throw new Error(`${BROWSER_FUNCTION_TOOL} only runs inside a browser script`)
-      const answer = await port.call(
-        {
-          sessionId,
-          callId,
-          fn: args.function as BrowserFunctionName,
-          ...(args.page ? { pageId: args.page } : {}),
-          args: args.args,
-          deadlineMs: Math.floor(call.remainingMs()),
-        },
-        signal,
-      )
+      let answer: BrowserCallAnswer
+      try {
+        answer = await port.call(
+          {
+            sessionId,
+            callId,
+            fn: args.function as BrowserFunctionName,
+            ...(args.page ? { pageId: args.page } : {}),
+            ...(args.expectedSite !== undefined ? { expectedSite: args.expectedSite } : {}),
+            args: args.args,
+            deadlineMs: Math.floor(call.remainingMs()),
+          },
+          signal,
+        )
+      } catch (error) {
+        // 没有执行：交回新站点，由外层按它重新判定。
+        if (error instanceof BrowserSiteChangedError) return { content: [{ type: 'text', text: error.message }], details: { siteChanged: error.site } }
+        throw error
+      }
       return { content: [{ type: 'text', text: JSON.stringify(answer.value) ?? 'undefined' }], details: answer }
     },
   }
@@ -187,27 +227,41 @@ export function createBrowserTools(options: BrowserToolsOptions): {
       const notes: string[] = []
       active.set(toolCallId, { remainingMs: timer.remainingMs })
 
-      const nested = async (fn: BrowserFunctionName, pageId: string | undefined, args: Record<string, unknown>, site: string | null) => {
-        const outcome = await context.runNested!(
-          { name: BROWSER_FUNCTION_TOOL, args: { function: fn, site, ...(pageId ? { page: pageId } : {}), args, script: code } },
-          { signal: scriptSignal, onJudging: timer.judging },
-        )
-        calls.push({ fn, ...(pageId ? { pageId } : {}), ok: !outcome.isError })
-        if (outcome.isError) throw new Error(textOf(outcome.content))
-        const answer = outcome.details as BrowserCallAnswer
-        for (const dialog of answer.dialogs ?? []) notes.push(dialogLine(fn, dialog))
-        return answer
+      /** 目标网页 page 的当前站点取自镜像；target 为导航类函数目标网址的站点（省略时判定对象即当前站点）。 */
+      const call = async (...[fn, page, args, target]: Parameters<Nested>): Promise<BrowserCallAnswer> => {
+        let current = page?.site ?? null
+        for (let attempt = 0; ; attempt++) {
+          const site = target === undefined ? current : target
+          const outcome = await context.runNested!(
+            {
+              name: BROWSER_FUNCTION_TOOL,
+              args: { function: fn, site, ...(page ? { page: page.pageId, expectedSite: current } : {}), args, script: code },
+            },
+            { signal: scriptSignal, onJudging: timer.judging, label: fn },
+          )
+          const details = outcome.details as (BrowserCallAnswer & { siteChanged?: string | null }) | undefined
+          const changed = outcome.isError ? undefined : details?.siteChanged
+          if (changed !== undefined && attempt < SITE_RETRIES) {
+            options.siteRejudged?.({ callId: toolCallId, fn, from: current, to: changed })
+            current = changed
+            continue
+          }
+          calls.push({ fn, ...(page ? { pageId: page.pageId } : {}), ok: !outcome.isError && changed === undefined })
+          if (outcome.isError || changed !== undefined || !details) throw new Error(textOf(outcome.content))
+          for (const dialog of details.dialogs ?? []) notes.push(dialogLine(fn, dialog))
+          return details
+        }
       }
-      const screenshot = async (pageId: string, site: string | null) => {
+      const nested: Nested = async (...args) => (await call(...args)).value
+      const screenshot = async (page: BrowserPageInfo) => {
         if (!options.images) throw new Error(NO_IMAGE_INPUT_TEXT)
-        const answer = await nested('page.screenshot', pageId, {}, site)
-        const [shot] = answer.images ?? []
+        const [shot] = (await call('page.screenshot', page, {})).images ?? []
         if (!shot) throw new Error('page.screenshot: no image was returned')
         screenshots.push({ type: 'image', data: shot.data, mimeType: shot.mimeType })
         const index = screenshots.length
         return { image: index, width: shot.width, height: shot.height, ...(index > BROWSER_MAX_IMAGES ? { dropped: true } : {}) }
       }
-      const globals = browserGlobals({ sessionId, port, pointers, context, nested: async (...args) => (await nested(...args)).value, screenshot })
+      const globals = browserGlobals({ sessionId, port, pointers, context, nested, screenshot })
       const sandbox = new CodemodeSandbox({
         timeoutMs: Infinity,
         memoryLimitBytes: MEMORY_LIMIT_BYTES,
@@ -249,8 +303,8 @@ function browserGlobals(input: {
   port: BrowserPort
   pointers: Map<string, string>
   context: ToolExecutionContext
-  nested: (fn: BrowserFunctionName, pageId: string | undefined, args: Record<string, unknown>, site: string | null) => Promise<unknown>
-  screenshot: (pageId: string, site: string | null) => Promise<unknown>
+  nested: Nested
+  screenshot: (page: BrowserPageInfo) => Promise<unknown>
 }): CodemodeTool[] {
   const { sessionId, port, pointers, context, nested } = input
   const mirror = () => port.pages(sessionId)
@@ -269,7 +323,7 @@ function browserGlobals(input: {
   /** 作用于 page 指向的网页的函数：判定对象是该网页当前的站点，成功后 page 指向它。 */
   const onPage = async (fn: BrowserFunctionName, args: Record<string, unknown>) => {
     const page = target()
-    const result = await nested(fn, page.pageId, args, page.site)
+    const result = await nested(fn, page, args)
     pointers.set(sessionId, page.pageId)
     return result
   }
@@ -304,7 +358,7 @@ function browserGlobals(input: {
     global('page.goto', async ([value]) => {
       const address = url('page.goto', value)
       const page = target()
-      const result = await nested('page.goto', page.pageId, { url: address }, siteOf(address))
+      const result = await nested('page.goto', page, { url: address }, siteOf(address))
       pointers.set(sessionId, page.pageId)
       return result
     }),
@@ -314,6 +368,14 @@ function browserGlobals(input: {
     global('bu.type', ([id, text, options]) => {
       const enter = (options as { enter?: unknown } | undefined)?.enter
       return onPage('bu.type', { id, text, ...(enter === undefined ? {} : { enter }) })
+    }),
+    // Page.navigate 与 page.goto 一样按目标网址的站点判定；其余命令按当前网页的站点。拒绝名单与地址限制在主进程。
+    global('page.cdp', async ([method, params]) => {
+      const page = target()
+      const navigation = method === 'Page.navigate' ? siteOf(String((params as { url?: unknown } | undefined)?.url)) : undefined
+      const result = await nested('page.cdp', page, { method, ...(params === undefined ? {} : { params }) }, navigation)
+      pointers.set(sessionId, page.pageId)
+      return result
     }),
     global('page.evaluate', async ([code, arg]) => {
       if (typeof code !== 'string') throw new Error(codeOnly('page.evaluate(code, arg?)'))
@@ -331,7 +393,7 @@ function browserGlobals(input: {
     global('page.scroll', ([x, y, dy, dx]) => onPage('page.scroll', { x, y, dy, ...(dx === undefined ? {} : { dx }) })),
     global('page.screenshot', async () => {
       const page = target()
-      const result = await input.screenshot(page.pageId, page.site)
+      const result = await input.screenshot(page)
       pointers.set(sessionId, page.pageId)
       return result
     }),

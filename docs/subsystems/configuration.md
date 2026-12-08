@@ -69,7 +69,7 @@ Electron 的 userData、Cache、Cookies、IndexedDB 和 Local Storage 不随业�
 | `project-cannot-grant` | 值为 true 的开关、`permissions.allow`、`permissions.defaultMode`、`plugins` 键、`lsp` 中 `enabled` 以外的键 | 忽略该键 |
 | `read-failed` | 文件存在但无法读取 | 按空文件处理，记 warn `project settings unreadable` |
 
-规则文本按 `parsePermissionRule` 的语法校验（`Tool` 或 `Tool(content)`）；工具名在判定与显示时归一为规范名（`bash` → `Bash`），不检查是否为已注册的工具。
+规则文本按 `parsePermissionRule` 的语法校验（`Tool` 或 `Tool(content)`）；工具名在判定与显示时归一为规范名（`bash` → `Bash`），不检查是否为已注册的工具。内置浏览器的站点规则同样只能收紧：`permissions.deny` / `permissions.ask` 里的 `Browser(<主机名>)` 生效，`permissions.allow` 里的 `Browser(...)` 与其他允许规则一起被忽略并诊断 `project-cannot-grant`（[站点许可](builtin-browser.md#站点许可)）。
 
 ## 协议
 

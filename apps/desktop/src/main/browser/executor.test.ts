@@ -66,9 +66,19 @@ async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number
     },
   })
   let requestId = 0
-  const run = (sessionId: string, fn: SidecarBrowserCall['fn'], args: Record<string, unknown>, pageId?: string) =>
+  const run = (sessionId: string, fn: SidecarBrowserCall['fn'], args: Record<string, unknown>, pageId?: string, expectedSite?: string | null) =>
     executor.run(
-      { type: 'browser.call', requestId: ++requestId, sessionId, callId: 'b1', fn, args, deadlineMs: 60_000, ...(pageId ? { pageId } : {}) },
+      {
+        type: 'browser.call',
+        requestId: ++requestId,
+        sessionId,
+        callId: 'b1',
+        fn,
+        args,
+        deadlineMs: 60_000,
+        ...(pageId ? { pageId } : {}),
+        ...(expectedSite !== undefined ? { expectedSite } : {}),
+      },
       new AbortController().signal,
     )
   return { pages, loads, events, run, state }
@@ -114,6 +124,19 @@ describe('浏览器请求的执行', () => {
     expect(await h.run('s1', 'page.info', {}, '1')).toMatchObject({ ok: false, error: { code: 'page-not-found' } })
     expect(await h.run('s1', 'page.goto', { url: 'https://a.test/' }, '1')).toMatchObject({ ok: false, error: { code: 'page-not-found' } })
     expect(h.events).toEqual([])
+  })
+
+  it('网页的站点与 Sidecar 判定时的 expectedSite 不同：不执行，以 site-changed 回答并带当前站点；相同时照常执行', async () => {
+    const h = await setup()
+    await h.run('s1', 'tabs.open', { url: 'https://b.test/' })
+    expect(await h.run('s1', 'page.info', {}, '1', 'a.test')).toEqual({
+      ok: false,
+      error: { code: 'site-changed', message: 'The page is now on b.test, not a.test.', site: 'b.test' },
+    })
+    expect(await h.run('s1', 'page.goto', { url: 'https://a.test/' }, '1', 'a.test')).toMatchObject({ ok: false, error: { code: 'site-changed' } })
+    expect(h.loads).toEqual(['s1 1 https://b.test/'])
+    expect(await h.run('s1', 'page.goto', { url: 'https://c.test/' }, '1', 'b.test')).toMatchObject({ ok: true })
+    expect(await h.run('s1', 'page.info', {}, '1', 'c.test')).toMatchObject({ ok: true, value: { url: 'https://c.test/' } })
   })
 
   it('应用窗口已关闭时报错并说明原因，不新建网页（BR-10）', async () => {
@@ -177,6 +200,198 @@ describe('页面感知函数的执行', () => {
     ] as const)
       expect(await h.run('s1', fn, args, '1')).toMatchObject({ ok: false, error: { code: 'invalid-argument' } })
     expect(fake.inputs()).toEqual([])
+  })
+})
+
+describe('page.cdp 与拒绝名单（BR-48、AC-28）', () => {
+  // 名单在测试里独立写出（规格 BR-48 与设计的条目表），不从实现导入。
+  const DENIED_DOMAINS = [
+    // 调试器与浏览器级控制
+    'Target',
+    'Browser',
+    'SystemInfo',
+    'Tethering',
+    'Extensions',
+    'PWA',
+    'Cast',
+    'DeviceAccess',
+    'Security',
+    'ServiceWorker',
+    'BackgroundService',
+    'Debugger',
+    'Memory',
+    'Tracing',
+    'HeadlessExperimental',
+    'BluetoothEmulation',
+    'SmartCardEmulation',
+    // 跨站 cookie 与存储
+    'Storage',
+    'DOMStorage',
+    'IndexedDB',
+    'CacheStorage',
+    'FileSystem',
+    // 绕过站点判定或碰到本机文件
+    'Fetch',
+    'IO',
+    'WebAuthn',
+    'Autofill',
+    'FedCm',
+    'DigitalCredentials',
+  ]
+  const DENIED_METHODS = [
+    'Network.getAllCookies',
+    'Network.setCookie',
+    'Network.setCookies',
+    'Network.deleteCookies',
+    'Network.clearBrowserCookies',
+    'Network.clearBrowserCache',
+    'Network.setCookieControls',
+    'Network.deleteDeviceBoundSession',
+    'Page.deleteCookie',
+    'Network.getResponseBody',
+    'Network.searchInResponseBody',
+    'Network.streamResourceContent',
+    'Network.loadNetworkResource',
+    'Network.replayXHR',
+    'Network.takeResponseBodyForInterceptionAsStream',
+    'Network.getResponseBodyForInterception',
+    'Network.setRequestInterception',
+    'Network.continueInterceptedRequest',
+    'Audits.getEncodedResponse',
+    'Page.getResourceContent',
+    'Page.searchInResource',
+    'Page.getNavigationHistory',
+    'Page.navigateToHistoryEntry',
+    'Page.addScriptToEvaluateOnNewDocument',
+    'Page.addScriptToEvaluateOnLoad',
+    'Page.setDownloadBehavior',
+    'Page.waitForDebugger',
+    'Page.close',
+    'DOM.setFileInputFiles',
+    'DOM.getFileInfo',
+  ]
+  const DENIED_BY_PARAMS: [string, Record<string, unknown>][] = [
+    ['Network.getCookies', { urls: ['https://b.test/'] }],
+    ['Page.reload', { scriptToEvaluateOnLoad: 'steal()' }],
+    ['Input.dispatchDragEvent', { type: 'drop', x: 1, y: 1, data: { items: [], files: ['/etc/hosts'], dragOperationsMask: 1 } }],
+  ]
+
+  const open = async (debug: DebugSession) => {
+    const h = await setup({ debug })
+    await h.run('s1', 'tabs.open', { url: 'https://a.test/' })
+    return h
+  }
+
+  it('名单外的命令发到该网页的调试会话并返回结果（AC-39 的 page.cdp）', async () => {
+    const fake = createFakeDebugSession({ nodes: [axNode(1, 'RootWebArea', 'A')] })
+    const h = await open(fake.session)
+    expect(await h.run('s1', 'page.cdp', { method: 'Accessibility.getFullAXTree' }, '1', 'a.test')).toEqual({
+      ok: true,
+      value: { nodes: [axNode(1, 'RootWebArea', 'A')] },
+    })
+    expect(await h.run('s1', 'page.cdp', { method: 'Runtime.evaluate', params: { expression: 'location.href' } }, '1', 'a.test')).toMatchObject({
+      ok: true,
+      value: { result: { value: { url: 'https://a.test/' } } },
+    })
+    expect(fake.sent.map((command) => command.method)).toEqual(['Accessibility.getFullAXTree', 'Runtime.evaluate'])
+  })
+
+  it('名单里的命令不到达调试会话，函数以 cdp-denied 失败并说明不可用；Sidecar 已放行（任何模式与允许规则）也一样', async () => {
+    const fake = createFakeDebugSession({ nodes: [] })
+    const h = await open(fake.session)
+    const denied: [string, Record<string, unknown> | undefined][] = [
+      ...DENIED_DOMAINS.flatMap((domain): [string, undefined][] => [
+        [`${domain}.enable`, undefined],
+        [`${domain}.anything`, undefined],
+      ]),
+      ['Target.attachToTarget', { targetId: 'main', flatten: true }],
+      ['Target.getTargets', undefined],
+      ['Target.attachToBrowserTarget', undefined],
+      ['Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }],
+      ['Browser.getVersion', undefined],
+      ['Storage.getCookies', undefined],
+      ...DENIED_METHODS.map((method): [string, undefined] => [method, undefined]),
+      ...DENIED_BY_PARAMS,
+      // 大小写变体同样被拒
+      ['target.getTargets', undefined],
+      ['NETWORK.GETALLCOOKIES', undefined],
+    ]
+    const outcomes = []
+    for (const [method, params] of denied) outcomes.push([method, await h.run('s1', 'page.cdp', { method, ...(params ? { params } : {}) }, '1', 'a.test')])
+    expect(outcomes).toEqual(
+      denied.map(([method]) => [
+        method,
+        { ok: false, error: { code: 'cdp-denied', message: `page.cdp: ${method} is not available in the built-in browser.` } },
+      ]),
+    )
+    expect(fake.sent).toEqual([])
+  })
+
+  it('不带 urls 的 Network.getCookies 只取当前网页网址的 cookie；拖放不带本机文件时照常', async () => {
+    const fake = createFakeDebugSession({ nodes: [] })
+    const h = await open(fake.session)
+    expect((await h.run('s1', 'page.cdp', { method: 'Network.getCookies' }, '1', 'a.test')).ok).toBe(true)
+    expect((await h.run('s1', 'page.cdp', { method: 'Network.getCookies', params: {} }, '1', 'a.test')).ok).toBe(true)
+    const drag = { type: 'dragEnter', x: 1, y: 1, data: { items: [{ mimeType: 'text/plain', data: 'x' }], dragOperationsMask: 1 } }
+    expect((await h.run('s1', 'page.cdp', { method: 'Input.dispatchDragEvent', params: drag }, '1', 'a.test')).ok).toBe(true)
+    expect(fake.sent).toEqual([
+      { method: 'Network.getCookies', params: { urls: ['https://a.test/'] } },
+      { method: 'Network.getCookies', params: { urls: ['https://a.test/'] } },
+      { method: 'Input.dispatchDragEvent', params: drag },
+    ])
+  })
+
+  it('经 page.cdp 的导航受地址限制：file、应用协议与 Sidecar 端口被拒且不到达调试会话；其他网址照常发出（AC-28 的导航部分）', async () => {
+    const fake = createFakeDebugSession({ nodes: [] })
+    const h = await open(fake.session)
+    for (const url of ['file:///etc/hosts', 'coko-app://app/', `http://127.0.0.1:${SIDECAR_PORT}/api`, `http://localhost:${SIDECAR_PORT}/`])
+      expect(await h.run('s1', 'page.cdp', { method: 'Page.navigate', params: { url } }, '1', 'a.test')).toEqual({
+        ok: false,
+        error: { code: 'blocked-address', message: "The built-in browser can't open this address." },
+      })
+    expect(await h.run('s1', 'page.cdp', { method: 'Page.navigate', params: { url: 5 } }, '1', 'a.test')).toMatchObject({
+      ok: false,
+      error: { code: 'invalid-argument' },
+    })
+    expect(fake.sent).toEqual([])
+    expect((await h.run('s1', 'page.cdp', { method: 'Page.navigate', params: { url: 'https://b.test/' } }, '1', 'a.test')).ok).toBe(true)
+    expect(fake.sent).toEqual([{ method: 'Page.navigate', params: { url: 'https://b.test/' } }])
+  })
+
+  it('参数不合法或超过 256 KB 时 invalid-argument，不发出；站点复核与其他函数相同', async () => {
+    const fake = createFakeDebugSession({ nodes: [] })
+    const h = await open(fake.session)
+    for (const args of [
+      {},
+      { method: 5 },
+      { method: 'Runtime' },
+      { method: 'Runtime.evaluate', params: 'x' },
+      { method: 'Runtime.evaluate', params: [1] },
+      { method: 'Runtime.evaluate', params: { expression: 'x'.repeat(256 * 1024) } },
+    ])
+      expect(await h.run('s1', 'page.cdp', args, '1', 'a.test')).toMatchObject({ ok: false, error: { code: 'invalid-argument' } })
+    expect(await h.run('s1', 'page.cdp', { method: 'Runtime.evaluate', params: { expression: '1' } }, '1', 'b.test')).toMatchObject({
+      ok: false,
+      error: { code: 'site-changed', site: 'a.test' },
+    })
+    expect(fake.sent).toEqual([])
+  })
+
+  it('单条命令 10 秒没有应答、结果超过 1 MB 时报错，同一 Session 的后续请求不被卡住', async () => {
+    const debug: DebugSession = {
+      send: (method) => (method === 'Runtime.evaluate' ? new Promise(() => {}) : Promise.resolve({ data: 'x'.repeat(1024 * 1024) })),
+      onEvent: () => () => {},
+    }
+    const h = await open(debug)
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    const hung = h.run('s1', 'page.cdp', { method: 'Runtime.evaluate', params: { expression: 'debugger' } }, '1', 'a.test')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await hung).toEqual({ ok: false, error: { code: 'internal', message: 'page.cdp: Runtime.evaluate did not answer within 10 s.' } })
+    expect(await h.run('s1', 'page.cdp', { method: 'Page.captureScreenshot' }, '1', 'a.test')).toEqual({
+      ok: false,
+      error: { code: 'invalid-argument', message: 'page.cdp: the result of Page.captureScreenshot is larger than 1 MB.' },
+    })
   })
 })
 
