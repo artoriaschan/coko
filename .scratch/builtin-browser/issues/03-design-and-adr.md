@@ -35,3 +35,6 @@
   - `pnpm run check:docs`：0 个问题（525 个文件）。worktree 没有 node_modules，pnpm 运行前的依赖安装因内网包源不可达失败，以 `pnpm --config.verify-deps-before-run=false run check:docs` 运行同一脚本。
   - 待用户裁决（设计已按推荐写完）：D1 跨站 iframe v1 不纳入；D2 批准 ADR 0030；D3 调试会话常驻附着（规格写按需附着、空闲分离）；D4 CDP 拒绝名单增加“绕过站点判定或碰到本机文件”一类；D5 网页列表存 `COKO_HOME/data/browser/pages.json`。另请确认三处不改变产品语义的字面差异：判定阶段（含 Hook、Reviewer）整体暂停计时；Hook matcher `browser` 同时匹配嵌套调用（规则组名 `Browser`）；截图由宿主直接收进结果而不经 `image()`。
   - 对后续票的提示：11 号票同时交付 `runNested` 与 `judge`（过渡期也以嵌套调用执行函数），14 号票只换判定对象与单次允许作用域。
+- 2026-12-08：用户确认 D1–D5 全部按推荐答案定案，三处字面差异一并确认。设计改为 approved，ADR 0030 改为 accepted（implementation partial），规格同步修订 BR-48 第三类、调试会话常驻附着与跨进程 iframe 的结论。本票据此关闭。
+
+Closed: true

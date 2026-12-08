@@ -1,7 +1,8 @@
 ---
 kind: decision
 description: "内置浏览器由宿主工具驱动：网页是右栏里的 <webview>，Agent 经一个按需加载的浏览器脚本工具在 pi-codemode 虚拟机中写脚本，浏览器函数回主进程经进程内调试会话执行，站点许可在每次函数执行前判定；否决插件或 MCP 形态、browser-use 的 Python 库、官方 TypeScript 包当依赖、WebContentsView、离散工具、浏览器子代理与远程调试端口。修改浏览器的集成形态、脚本执行环境、页面容器、执行端的进程位置或调试通道时回看。"
-status: proposed
+status: accepted
+implementation: partial
 lifecycle: active
 category: architecture
 ---
@@ -61,4 +62,4 @@ category: architecture
 
 ## 来源与后继
 
-确认依据为 2026-12-07 的设计讨论与规格确认（本页已提炼）以及第一、第二张验证票的实测结论。当前行为见 [内置浏览器](../subsystems/builtin-browser.md)；相关约束见 [ADR 0017](0017-plugins-declarative-user-installed.md)、[ADR 0005](0005-permission-mode-and-sandbox.md)、[ADR 0013](0013-external-hooks-tighten-only.md)、[ADR 0019](0019-headless-runs-deny-approvals.md)。本页为 proposed，等待用户批准。
+确认依据为 2026-12-07 的设计讨论与规格确认（本页已提炼）以及第一、第二张验证票的实测结论。当前行为见 [内置浏览器](../subsystems/builtin-browser.md)；相关约束见 [ADR 0017](0017-plugins-declarative-user-installed.md)、[ADR 0005](0005-permission-mode-and-sandbox.md)、[ADR 0013](0013-external-hooks-tighten-only.md)、[ADR 0019](0019-headless-runs-deny-approvals.md)。用户于 2026-12-08 批准本页；04、05、06 号实施票已按它落地，其余部分待实施。

@@ -113,7 +113,7 @@ Agent 通过一个浏览器脚本工具操作网页：模型写一段 JavaScript
 - **BR-45** 审批的选项沿用现有审批卡：允许一次、本会话总是允许、总是允许，以及带反馈的拒绝。「允许一次」在本次 `browser` 调用结束前对该站点有效。后两项写入 `Browser(<主机名>)` 允许规则，作用域沿用现有规则。
 - **BR-46** 各 Permission Mode：full-access 全部放行；auto-review 由 Reviewer 代答，输入为站点、触发的函数和脚本全文；default、accept-edits、read-only 询问。Plan Mode 不特殊处理。拒绝规则与询问规则照常优先；Project Settings 只能收紧。
 - **BR-47** `tabs.list()` 对未被允许的站点只返回主机名，不返回标题和完整网址；`tabs.list()` 本身不触发询问。
-- **BR-48** 原始 CDP 有一份固定的拒绝名单，任何 Permission Mode 与 Permission Rule 都不能放行。名单覆盖两类：能读写其他站点的 cookie 与存储的命令；调试器与浏览器级的控制命令，至少包括 `Target` 域的附着与发现命令（如 `Target.attachToTarget`、`Target.getTargets`、`Target.attachToBrowserTarget`）和整个 `Browser` 域，`Target.setAutoAttach` 是否放行由设计决定。经原始 CDP 发起的导航同样受 BR-15 与站点判定约束。被拒时函数抛错并说明该命令不可用。
+- **BR-48** 原始 CDP 有一份固定的拒绝名单，任何 Permission Mode 与 Permission Rule 都不能放行。名单覆盖两类：能读写其他站点的 cookie 与存储的命令；调试器与浏览器级的控制命令，至少包括 `Target` 域的附着与发现命令（如 `Target.attachToTarget`、`Target.getTargets`、`Target.attachToBrowserTarget`）和整个 `Browser` 域，`Target.setAutoAttach` 是否放行由设计决定；第三类为能绕过站点判定或碰到本机文件的命令（读跨站请求的响应体、`Fetch` 域、预注入脚本、历史跳转、设置文件输入框等），条目见设计（2026-12-08 用户确认）。经原始 CDP 发起的导航同样受 BR-15 与站点判定约束。被拒时函数抛错并说明该命令不可用。
 - **BR-49** `browser` 调用按 side-effect 记录 Execution Record。Sidecar 在调用进行中退出时，重启后走现有的 Outcome Confirmation，由用户确认结果。
 
 ### 显式调用、内置 Skill 与按需加载
@@ -229,8 +229,8 @@ Agent 通过一个浏览器脚本工具操作网页：模型写一段 JavaScript
 
 - `bu.state`、`bu.click`、`bu.type`、可操作性校验与动作回执，搬自 browser-use 官方 TypeScript 版的页面感知模块，保留 MIT 许可声明，技术栈文档记录来源仓库与提交。它依赖的页面与 CDP 接口由主进程实现，接到网页容器的进程内调试会话上；不开远程调试端口，不实现浏览器级的 CDP 端点。
 - 多网页的新建、列出与切换，新窗口，下载拦截，使用 Electron 自身的接口实现，不依赖浏览器级 CDP。
-- 调试会话按需附着、空闲后分离。
-- 跨进程 iframe 里的元素 v1 读不到，作为已知限制；01 号票实测页面级会话的 `Target.setAutoAttach(flatten)` 能读到，设计阶段评估后交用户决定是否纳入 v1。
+- 调试会话在网页容器被认领后常驻附着，以便对所有网页自动接受 JS 对话框（BR-19）；2026-12-08 用户确认，取代原“按需附着、空闲后分离”。
+- 跨进程 iframe 里的元素 v1 读不到，作为已知限制；01 号票实测页面级会话的 `Target.setAutoAttach(flatten)` 能读到，设计阶段评估后，用户于 2026-12-08 确认 v1 不纳入，保留为已知限制。
 
 ### 权限
 
