@@ -32,6 +32,8 @@ export const IPC = {
   installUpdate: 'coko:install-update',
   /** main → renderer：内置浏览器拦下了某个网页容器的一次导航或下载；参数为该容器的 webContents id 与 BrowserBlockedKind。 */
   browserBlocked: 'coko:browser-blocked',
+  /** main → renderer：网页容器请求开新窗口且目标已放行；参数为该容器的 webContents id 与目标网址。 */
+  browserOpenWindow: 'coko:browser-open-window',
   /** renderer → main：清除内置浏览器分区的全部数据并重新加载网页容器（设置 → 浏览器）。 */
   clearBrowsingData: 'coko:clear-browsing-data',
 } as const
@@ -186,6 +188,8 @@ export interface CokoBridge {
   installUpdate(): Promise<void>
   /** 内置浏览器拦下网页容器的导航或下载时通知（参数为容器的 webContents id 与拦下的种类，不含网址）；返回取消订阅。 */
   onBrowserBlocked(listener: (webContentsId: number, kind: BrowserBlockedKind) => void): () => void
+  /** 网页容器请求开新窗口且目标是放行的 http(s) 网址时通知（参数为容器的 webContents id 与网址）；返回取消订阅。 */
+  onBrowserOpenWindow(listener: (webContentsId: number, url: string) => void): () => void
   /** 清除内置浏览器的 cookie、站点存储和缓存，之后重新加载所有网页容器；返回是否全部清除成功。 */
   clearBrowsingData(): Promise<boolean>
 }

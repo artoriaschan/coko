@@ -2,6 +2,7 @@
 // AC-32：地址栏加载、tab 标题、后退/前进/刷新的可用状态、非网址的提示；AC-29 的地址校验：地址栏输入与页面自身跳转到 file:、应用协议、
 // Sidecar 端口的本机写法都被拦截，本机其他端口可以访问；主进程对网页容器的收紧；AC-35：cookie 在应用重启后仍随请求发送；
 // AC-37：设置里清除浏览数据后 cookie 与站点存储不再存在，已打开的网页重新加载。
+// BR-04、BR-16：同一 Session 的多个网页 tab，页面请求的新窗口成为新 tab，切换与右栏布局变化不重新加载网页。
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -29,6 +30,9 @@ async function staticSite() {
       return html('<title>Signed in</title>')
     }
     if (url.pathname === '/account') return html('<title>Account</title>')
+    if (url.pathname === '/long') return html('<title>Long</title><input id="field"><div style="height: 4000px"></div>')
+    if (url.pathname === '/opener') return html('<title>Opener</title><a id="popup" href="/popup" target="_blank">popup</a>')
+    if (url.pathname === '/popup') return html('<title>Popup</title>')
     if (url.pathname === '/dialogs')
       return html(`<title>Dialogs</title><script>
         const results = [alert('Hello from alert'), confirm('Proceed?'), prompt('Your name?', 'Ada'), prompt('No default')]
@@ -375,4 +379,102 @@ it('Electron: 设置 → 浏览器 → 清除浏览数据并确认：cookie 与�
   await panel.getByRole('tab', { name: 'Account' }).waitFor()
   expect(await address.inputValue()).toBe(`${site.origin}/account`)
   expect(await guestUrls(launched)).toEqual([`${site.origin}/account`])
+})
+
+/** 地址以 prefix 开头的网页容器里执行脚本；userGesture 为 true，使 window.open 与链接点击按用户操作处理。 */
+const inGuest = <T>(launched: LaunchedApp, prefix: string, code: string) =>
+  launched.app.evaluate(
+    ({ webContents }, { prefix, code }) => {
+      const guest = webContents.getAllWebContents().find((contents) => contents.getType() === 'webview' && contents.getURL().startsWith(prefix))
+      if (!guest) throw new Error(`no web page at ${prefix}`)
+      return guest.executeJavaScript(code, true)
+    },
+    { prefix, code },
+  ) as Promise<T>
+
+/** 全部网页容器的 webContents id：重新挂载会换成新的容器。 */
+const guestIds = (launched: LaunchedApp) =>
+  launched.app.evaluate(({ webContents }) =>
+    webContents
+      .getAllWebContents()
+      .filter((contents) => contents.getType() === 'webview')
+      .map((contents) => contents.id)
+      .sort((a, b) => a - b),
+  )
+
+it('Electron: 同一 Session 的多个网页 tab；页面请求的新窗口成为新 tab；切换、排序、全屏、调整宽度与展开收起不重新加载网页；关闭 tab 销毁网页', async () => {
+  const site = await staticSite()
+  const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-tabs-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const workspace = join(root, 'workspace')
+  await mkdir(workspace)
+  const launched = await launchApp({}, { dir: root })
+  onTestFinished(() => launched.dispose())
+  const page = launched.window
+  await waitConnected(page)
+  await seedSession(page, workspace, 'Tabs')
+  const { panel, address } = await openBrowserPage(page, 'Tabs')
+  const tab = (name: string) => panel.getByRole('tab', { name, exact: true })
+  const titles = () => panel.getByRole('tab').allTextContents()
+  const loads = (path: string) => site.requests.filter((r) => r.path === path).length
+
+  // 第一个网页：填表单、滚动。
+  await address.fill(`${site.origin}/long`)
+  await address.press('Enter')
+  await tab('Long').waitFor()
+  await inGuest(launched, `${site.origin}/long`, `document.getElementById('field').value = 'kept'; scrollTo(0, 1500); true`)
+
+  // 「新标签页」→ 开始页的浏览器入口：新的空白网页 tab，焦点在地址栏。
+  await panel.getByRole('button', { name: /^(新标签页|New tab)$/ }).click()
+  await panel.getByRole('button', { name: /^(浏览器|Browser)$/ }).click()
+  await expect.poll(() => address.evaluate((element) => element === document.activeElement)).toBe(true)
+  expect(await address.inputValue()).toBe('')
+  await address.fill(`${site.origin}/opener`)
+  await address.press('Enter')
+  await tab('Opener').waitFor()
+
+  // 页面的 target=_blank 链接：同一 Session 新开 tab 并加载目标，选中项不变。
+  await inGuest(launched, `${site.origin}/opener`, `document.getElementById('popup').click(); true`)
+  await expect.poll(titles).toEqual(['Long', 'Opener', 'Popup'])
+  expect(await tab('Opener').getAttribute('aria-selected')).toBe('true')
+  expect(loads('/popup')).toBe(1)
+  // 目标不是 http(s)，或指向 Sidecar 端口：不打开，提示被拦截。
+  const boot = await page.evaluate(() => (window as unknown as { coko: { boot(): Promise<{ info: { wsBaseUrl: string } }> } }).coko.boot())
+  const sidecarPort = Number(new URL(boot.info.wsBaseUrl).port)
+  for (const target of ['file:///etc/hosts', 'mailto:someone@example.test', `http://localhost:${sidecarPort}/api/sessions`]) {
+    await address.press('Escape')
+    await expect.poll(() => panel.getByRole('alert').count()).toBe(0)
+    await inGuest(launched, `${site.origin}/opener`, `window.open(${JSON.stringify(target)}); true`)
+    await expect.poll(() => panel.getByRole('alert').textContent()).toMatch(BLOCKED)
+  }
+  expect(await titles()).toEqual(['Long', 'Opener', 'Popup'])
+  expect(await guestUrls(launched)).toHaveLength(3)
+
+  // 切换、排序、全屏、调整宽度与展开收起：网页容器不变，没有重新请求，表单与滚动位置还在。
+  const ids = await guestIds(launched)
+  await tab('Long').click()
+  await expect.poll(() => address.inputValue()).toBe(`${site.origin}/long`)
+  await tab('Popup').click()
+  await tab('Popup').press('ControlOrMeta+Shift+ArrowLeft')
+  await expect.poll(titles).toEqual(['Long', 'Popup', 'Opener'])
+  await panel.getByRole('button', { name: /^(全屏|Fullscreen)$/ }).click()
+  await panel.getByRole('button', { name: /^(退出全屏|Exit fullscreen)$/ }).click()
+  const resize = page.getByRole('separator', { name: /^(调整侧边栏宽度|Resize sidebar panel)$/ })
+  const width = (await panel.boundingBox())!.width
+  await resize.focus()
+  await resize.press('ArrowLeft')
+  await resize.press('ArrowLeft')
+  await expect.poll(async () => (await panel.boundingBox())!.width).not.toBe(width)
+  await panel.getByRole('button', { name: /^(收起侧边栏|Collapse sidebar)$/ }).click()
+  await page.getByRole('button', { name: /^(打开侧边栏|Open sidebar)$/ }).click()
+  await tab('Long').click()
+  expect(await guestIds(launched)).toEqual(ids)
+  expect([loads('/long'), loads('/opener'), loads('/popup')]).toEqual([1, 1, 1])
+  expect(await inGuest(launched, `${site.origin}/long`, `[document.getElementById('field').value, scrollY]`)).toEqual(['kept', 1500])
+
+  // 关闭 tab 即销毁它的网页。
+  await panel.getByRole('button', { name: /^(关闭Popup|Close Popup)$/ }).click()
+  await expect.poll(titles).toEqual(['Long', 'Opener'])
+  await expect.poll(() => guestUrls(launched)).toEqual(expect.not.arrayContaining([`${site.origin}/popup`]))
+  expect(await guestUrls(launched)).toHaveLength(2)
 })

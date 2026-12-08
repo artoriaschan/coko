@@ -9,6 +9,7 @@ import { createPreferences } from '../../app/preferences.ts'
 import { createSettingsPageStore } from '../../app/settings-page-store.ts'
 import { createFixtureChat } from '../../testing/fixture-chat.ts'
 import { settingsRegion } from '../../testing/settings-page.ts'
+import { RIGHT_PANEL_MULTI_INSTANCE_KINDS } from './layout-persistence.ts'
 import { openPage, rightPanelLayoutStore, setMultiInstanceRightPanelPages } from './layout-store.ts'
 
 async function renderApp() {
@@ -83,7 +84,8 @@ it('saves page changes and manual fullscreen in this Session key while keeping o
   openPage('s-1', 'jobs')
   await panel.getByRole('button', { name: 'Fullscreen', exact: true }).click()
   expect(JSON.parse(localStorage.getItem('coko.right-panel.v1.s-1')!)).toEqual({
-    tabs: ['browser', 'jobs'],
+    // 浏览器页是多实例页面，每个网页 tab 的标识为 browser:<实例>。
+    tabs: [expect.stringMatching(/^browser:.+/), 'jobs'],
     active: 'jobs',
     expanded: true,
     mode: 'fullscreen',
@@ -130,9 +132,9 @@ it('keeps automatic narrow fullscreen out of the saved manual mode and saves fit
 
 it('keeps separate instances of a multi-instance page through select, reorder, close and restart', async () => {
   await page.viewport(1280, 800)
-  // 产品中尚无多实例页面；只在本用例把计划页声明为多实例，结束时恢复。
+  // 用计划页验证通用的多实例布局（浏览器页的多实例见 browser-tabs.browser.test.tsx）；只在本用例声明，结束时恢复。
   setMultiInstanceRightPanelPages(['plan'])
-  onTestFinished(() => setMultiInstanceRightPanelPages([]))
+  onTestFinished(() => setMultiInstanceRightPanelPages(RIGHT_PANEL_MULTI_INSTANCE_KINDS))
   const saved = () => JSON.parse(localStorage.getItem('coko.right-panel.v1.s-1')!) as { tabs: string[]; active: string }
   const first = await renderApp()
   openPage('s-1', 'jobs')
