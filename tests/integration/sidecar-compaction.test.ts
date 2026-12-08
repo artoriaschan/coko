@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { API_ROUTES, apiPaths, checkpointPaths, contextPaths, type ContextUsageResponse, type ServerMessage } from '@coko/protocol'
+import { BROWSER_CATALOG_BLOCK, DATE_TEST_BLOCK } from './date-state-fixture.ts'
 import { client, connect, exchange, fauxScript, sidecarDirs, startSidecar, tempDir, writeCokoHome, type Stream } from './sidecar-harness.ts'
 
 type Api = ReturnType<typeof client>
@@ -66,7 +67,8 @@ const progressOf = (stream: Stream, sessionId: string, type: string) =>
     { type: 'progress' }
   >['event'][]
 const big = (n: number, c: string) => c.repeat(n)
-const dateBlock = '<state_update name="date">\n{\n  "date": "2026-11-05",\n  "weekday": "Thursday"\n}\n</state_update>'
+/** 第一条消息与压缩后补发的 State Update：日期与按需目录（只有内置浏览器的 browser）。 */
+const stateBlocks = DATE_TEST_BLOCK + BROWSER_CATALOG_BLOCK
 
 describe('压缩后的 State Update', () => {
   it('同一 Run 自动压缩后立即补发待办，摘要缩写宿主块，失败后的 retry 原样重放补发消息', { timeout: 90_000 }, async () => {
@@ -91,10 +93,11 @@ describe('压缩后的 State Update', () => {
     const compactAt = run.findIndex((entry) => entry.kind === 'compaction')
     expect(compactAt).toBeGreaterThan(0)
     expect((run[compactAt]!.payload as { trigger: string }).trigger).toBe('auto')
-    expect(kinds(run.slice(compactAt, compactAt + 4))).toEqual(['compaction', 'state_update', 'state_update', 'message:user'])
+    expect(kinds(run.slice(compactAt, compactAt + 5))).toEqual(['compaction', 'state_update', 'state_update', 'state_update', 'message:user'])
     expect(run[compactAt + 1]!.payload).toMatchObject({ name: 'date' })
     expect(run[compactAt + 2]!.payload).toMatchObject({ name: 'todo_list', value: { items } })
-    const delivered = textOf(run[compactAt + 3]!.payload as Message)
+    expect(run[compactAt + 3]!.payload).toMatchObject({ name: 'on_demand_tools', value: ['browser'] })
+    const delivered = textOf(run[compactAt + 4]!.payload as Message)
     expect(delivered).toMatch(/^<state_update name="date">/)
     expect(delivered).toContain('<state_update name="todo_list">')
     expect(delivered).toContain('CURRENT-TODO')
@@ -133,12 +136,15 @@ describe('压缩后的 State Update', () => {
     const compactAt = run.findIndex((entry) => entry.kind === 'compaction')
     expect(compactAt).toBeGreaterThan(0)
     expect(run[compactAt]!.payload).toMatchObject({ trigger })
-    expect(run.filter((entry) => entry.kind === 'state_update')).toHaveLength(trigger === 'manual' ? 0 : 2)
-    expect(kinds(run.slice(compactAt + 1, compactAt + 4))).toEqual(trigger === 'manual' ? ['run_end'] : ['state_update', 'state_update', 'message:user'])
+    expect(run.filter((entry) => entry.kind === 'state_update')).toHaveLength(trigger === 'manual' ? 0 : 3)
+    expect(kinds(run.slice(compactAt + 1, compactAt + 5))).toEqual(
+      trigger === 'manual' ? ['run_end'] : ['state_update', 'state_update', 'state_update', 'message:user'],
+    )
     const deliveredRun = trigger === 'manual' ? await send(api, stream, sessionId, 'after manual') : run
     expect(deliveredRun.filter((entry) => entry.kind === 'state_update').map((entry) => (entry.payload as { name: string }).name)).toEqual([
       'date',
       'todo_list',
+      'on_demand_tools',
     ])
     expect(deliveredRun.find((entry) => entry.kind === 'state_update' && (entry.payload as { name: string }).name === 'todo_list')!.payload).toMatchObject({
       name: 'todo_list',
@@ -185,7 +191,7 @@ describe('自动压缩、回退与分叉', () => {
     }
     const log = await requests()
     expect(conversation(log[5]!)).toEqual([
-      ['user', dateBlock + big(40_000, 'a')],
+      ['user', stateBlocks + big(40_000, 'a')],
       ['assistant', 'ok1'],
       ['user', 'next early'],
     ])
@@ -194,7 +200,7 @@ describe('自动压缩、回退与分叉', () => {
       ['user', big(40_000, 'c')],
       ['assistant', 'ok3'],
       ['user', big(60_000, 'd')],
-      ['user', dateBlock],
+      ['user', stateBlocks],
       ['assistant', 'ok4'],
       ['user', 'next late'],
     ])
@@ -228,12 +234,13 @@ describe('自动压缩、回退与分叉', () => {
       'model_request',
       'compaction',
       'state_update',
+      'state_update',
       'message:user',
       'model_request',
       'message:assistant',
       'run_end',
     ])
-    expect([fourth[2]!.payload, fourth[6]!.payload]).toMatchObject([{ purpose: 'compaction' }, { purpose: 'turn' }])
+    expect([fourth[2]!.payload, fourth[7]!.payload]).toMatchObject([{ purpose: 'compaction' }, { purpose: 'turn' }])
     const compaction = fourth[3]!.payload as { trigger: string; firstKeptSeq: number; summary: string; tokensBefore: number; tokensAfter: number }
     const users = stream.entries(sessionId).filter((e) => e.kind === 'message' && (e.payload as Message).role === 'user')
     expect(compaction).toMatchObject({ trigger: 'auto', firstKeptSeq: users[2]!.seq, summary: '## Goal\nSUMMARY-AUTO' })
@@ -257,7 +264,7 @@ describe('自动压缩、回退与分叉', () => {
       ['user', big(40_000, 'c')],
       ['assistant', 'ok3'],
       ['user', big(60_000, 'd')],
-      ['user', dateBlock],
+      ['user', stateBlocks],
     ])
 
     // 压缩之后的一轮：不再压缩。之后从这条消息分叉，新 Session 的请求与原 Session 的这次请求一致。
@@ -281,9 +288,10 @@ describe('自动压缩、回退与分叉', () => {
     await send(api, stream, sessionId, 'again')
     log = await requests()
     expect(conversation(log[7]!)).toEqual([
-      ['user', dateBlock + big(40_000, 'a')],
+      ['user', stateBlocks + big(40_000, 'a')],
       ['assistant', 'ok1'],
-      ['user', 'again'],
+      // 回退后的下一次送达重发完整的按需目录；日期没有变化，不重发。
+      ['user', BROWSER_CATALOG_BLOCK + 'again'],
     ])
 
     // 分叉中回退到第一条复制的消息：compaction 排在复制的消息之前，不在被回退的区间内，摘要仍是模型上下文的开头。
@@ -297,7 +305,7 @@ describe('自动压缩、回退与分叉', () => {
     log = await requests()
     expect(conversation(log[8]!)).toEqual([
       ['user', expect.stringContaining('<summary>\n## Goal\nSUMMARY-AUTO\n</summary>')],
-      ['user', dateBlock + 'fork again'],
+      ['user', stateBlocks + 'fork again'],
     ])
     expect(stream.invalidEntries).toEqual([])
     expect(await sidecar.stop()).toEqual({ code: 0, signal: null })
@@ -332,7 +340,7 @@ describe('/compact 与停止', () => {
     const log = await requests()
     expect(isSummaryRequest(log[3]!)).toBe(true)
     expect(textOf(log[3]![1])).toContain('Additional requirements from the user: 只保留接口设计')
-    expect(textOf(log[3]![1])).toContain('[User]: [state update: date]\n' + big(4_000, 'g'))
+    expect(textOf(log[3]![1])).toContain('[User]: [state update: date]\n[state update: on_demand_tools]\n' + big(4_000, 'g'))
 
     // 只有最近内容的 Session：/compact 被拒绝，不开始 Run。
     const fresh = await openSession(api, stream, workspace.id)
@@ -409,6 +417,7 @@ describe('熔断与溢出', () => {
       'model_request',
       'compaction',
       'state_update',
+      'state_update',
       'message:user',
       'model_request',
       'message:assistant',
@@ -426,7 +435,7 @@ describe('熔断与溢出', () => {
       ['user', big(40_000, 'w')],
       ['assistant', 'ok3'],
       ['user', 'z'],
-      ['user', dateBlock],
+      ['user', stateBlocks],
     ])
     expect(await sidecar.stop()).toEqual({ code: 0, signal: null })
   })

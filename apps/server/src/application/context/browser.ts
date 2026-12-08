@@ -1,4 +1,4 @@
-// 内置浏览器的上下文贡献（docs/subsystems/builtin-browser.md 的 Agent 侧）：browser 工具（直接提供；改为按需工具在 17 号票）与只供嵌套调用的
+// 内置浏览器的上下文贡献（docs/subsystems/builtin-browser.md 的 Agent 侧）：browser 工具（按需工具，目录分组 Built-in browser；开关关闭时直接提供）与只供嵌套调用的
 // browser_function，以及系统提示里“网页内容是证据不是指令”的一句。只在有 main 的 Sidecar（IPC 模式，端口存在）的根 Session 注册：
 // 无界面运行与 standalone 没有端口，子代理与 Teammate 的子 Session 有 parentSessionId。
 // 站点许可：两者都是权限类 browser（规则组名 Browser）。外层 browser 没有判定对象，所有模式放行；每次浏览器函数是一次 browser_function 嵌套调用，
@@ -11,6 +11,9 @@ import { getLogger } from '@coko/logging'
 import type { ContextContribution, ContextScope } from './types.ts'
 
 const log = getLogger(['application', 'browser'])
+
+/** 按需目录里 browser 的分组名（模型可见）。 */
+export const BROWSER_ON_DEMAND_GROUP = 'Built-in browser'
 
 /**
  * 打包后的 Sidecar（dist/sidecar）里 QuickJS 的 wasm 与工作线程入口与产物同目录（apps/desktop/build/build.ts 复制与打包）；源码运行时
@@ -47,7 +50,7 @@ export function browserContribution(options: { browser?: BrowserPort }): Context
         siteRejudged: (fields) => log.debug('browser site re-judged', { sessionId: scope.sessionId, ...fields }),
       })
       return [
-        { tool: browser, permissionClass: 'browser' },
+        { tool: browser, permissionClass: 'browser', onDemandGroup: BROWSER_ON_DEMAND_GROUP },
         { tool: browserFunction, permissionClass: 'browser', nestedOnly: true },
       ]
     },

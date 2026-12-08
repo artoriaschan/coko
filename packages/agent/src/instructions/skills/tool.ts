@@ -46,6 +46,8 @@ export interface SkillToolDetails {
   baseDir: string
   files: string[]
   filesTruncated: boolean
+  /** 内置 Skill 声明随它加载的工具（coko-load-tools）；宿主据此在结果之后提交 tool_load（source skill）。 */
+  loadTools?: string[]
 }
 
 export interface SkillTool {
@@ -77,7 +79,14 @@ export function createSkillTool(options: { skills: readonly Skill[]; loader: Pic
       const extra = args?.trim() ? `\n\nARGUMENTS: ${args.trim()}` : ''
       return {
         content: [{ type: 'text', text: formatSkillBlock(skill, content) + extra }],
-        details: { name: skill.name, path: skill.path, baseDir: skill.baseDir, files: content.files, filesTruncated: content.filesTruncated },
+        details: {
+          name: skill.name,
+          path: skill.path,
+          baseDir: skill.baseDir,
+          files: content.files,
+          filesTruncated: content.filesTruncated,
+          ...(skill.loadTools ? { loadTools: skill.loadTools } : {}),
+        },
       }
     },
   }

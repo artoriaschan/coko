@@ -41,7 +41,7 @@ describe('/ 命令菜单', () => {
     const menu = page.getByRole('listbox', { name: /^(Commands|命令)$/ })
     await menu.waitFor()
     const groups = menu.getByRole('group')
-    expect(await groups.evaluateAll((items) => items.map((g) => g.getAttribute('data-group')))).toEqual(['builtin', 'project', 'user'])
+    expect(await groups.evaluateAll((items) => items.map((g) => g.getAttribute('data-group')))).toEqual(['builtin', 'project', 'user', 'skill'])
     expect(
       await menu
         .getByRole('group', { name: /^(Project|项目)$/ })
@@ -54,6 +54,13 @@ describe('/ 命令菜单', () => {
         .getByRole('option')
         .allTextContents(),
     ).toEqual([expect.stringMatching(/^\/hello<name>Greet someone$/)])
+    // 内置 Skill 的命令在 Skill 组。
+    expect(
+      await menu
+        .getByRole('group', { name: /^Skill$/ })
+        .getByRole('option')
+        .allTextContents(),
+    ).toEqual([expect.stringMatching(/^\/browser<task>/)])
     // 焦点留在编辑区，选中项经 aria-activedescendant 指出。
     expect(await composer.evaluate((el) => el === document.activeElement)).toBe(true)
     // 菜单不越出窗口，在输入区上方。

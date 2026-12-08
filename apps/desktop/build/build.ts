@@ -104,6 +104,7 @@ export async function buildSidecar(): Promise<void> {
   await tsdown({ ...sidecarConfig, define: testBuildDefine() })
   await copyNodePty()
   await copyQuickJsWasm()
+  await copyBuiltinSkills()
 }
 
 /** 开发时的 watch 构建：首次构建成功后 ready 完成；之后每次成功重建调用 onRebuild。 */
@@ -183,6 +184,8 @@ export function watchSidecar(onRebuild: () => void): DevWatcher {
     async () => {
       await copyNodePty()
       await copyQuickJsWasm()
+      // ponytail: 只在首次构建后复制，开发时改了内置 Skill 需重启 dev；需要热更新时再监听 apps/server/builtin-skills。
+      await copyBuiltinSkills()
     },
     onRebuild,
   )
@@ -214,6 +217,16 @@ export async function writeSidecarReloadStamp(): Promise<void> {
 export async function copyQuickJsWasm(): Promise<string> {
   const target = join(desktopRoot, 'dist', 'sidecar', 'quickjs.wasm')
   await copyFile(createRequire(join(desktopRoot, '..', '..', 'packages', 'agent', 'package.json')).resolve('quickjs-wasi/quickjs.wasm'), target)
+  return target
+}
+
+/**
+ * 内置 Skill（apps/server/builtin-skills）：复制到 dist/sidecar/builtin-skills，随 dist/sidecar 进入 Resources/sidecar（asar 之外）；
+ * Sidecar 在产物目录里找到它时作为 Skill 的内置位置（apps/server/src/application/context/skills.ts）。
+ */
+export async function copyBuiltinSkills(): Promise<string> {
+  const target = join(desktopRoot, 'dist', 'sidecar', 'builtin-skills')
+  await cp(join(desktopRoot, '..', 'server', 'builtin-skills'), target, { recursive: true })
   return target
 }
 

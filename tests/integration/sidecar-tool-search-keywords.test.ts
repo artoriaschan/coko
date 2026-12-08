@@ -93,9 +93,10 @@ describe('tool search keywords and visibility through Sidecar', () => {
     expect(payload(entries, 'substring').matches.map((match: { name: string }) => match.name)).toEqual(['mcp__demo__query_cn'])
     expect(payload(entries, 'no-match')).toEqual({
       query: '数据库',
-      totalOnDemand: 6,
+      totalOnDemand: 7,
       matches: [],
       availableGroups: [
+        { name: 'Built-in browser', toolCount: 1 },
         { name: 'demo', toolCount: 5 },
         { name: 'english', toolCount: 1 },
       ],
@@ -126,7 +127,8 @@ describe('tool search keywords and visibility through Sidecar', () => {
     ])
     expect((await h.api.post(permissionPaths.sessionPermissionRules(h.sessionId), { rule: { behavior: 'deny', tool: 'mcp__demo__echo' } })).status).toBe(200)
     const entries = await h.run()
-    expect(entries.find((entry) => entry.kind === 'tool_load')?.payload).toMatchObject({ names: ['mcp__demo__echo'] })
+    // 查询 text 同时命中内置浏览器的 browser（工具说明里有 text(...)），两者一起加载。
+    expect(entries.find((entry) => entry.kind === 'tool_load')?.payload).toMatchObject({ names: ['mcp__demo__echo', 'browser'] })
     expect(result(entries, 'denied').isError).toBe(true)
     expect(result(entries, 'denied').content[0]!.text).toContain('denied')
     expect((await readFile(h.log, 'utf8')).includes('"event":"call"')).toBe(false)

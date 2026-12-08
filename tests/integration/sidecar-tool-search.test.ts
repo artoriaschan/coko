@@ -243,13 +243,27 @@ describe('on-demand MCP tools', () => {
   })
 
   it('an empty catalog registers no search tool or announcement', async () => {
-    const h = await setup([{ content: 'no MCP' }], null)
-    await h.api.put(mcpPaths.servers, { servers: {}, workspaceId: h.workspaceId, expectedRevision: 1 })
-    await h.api.post(apiPaths.sessionMessages(h.sessionId), { text: 'no MCP' })
-    await h.stream.waitFor(isRunEnd(h.sessionId))
-    const requests = await jsonl(h.requestLog)
+    // 没有 main 的 standalone Sidecar：没有内置浏览器的 browser（有 main 时它总在目录里），也没有 MCP Server，目录为空。
+    const root = await tempDir()
+    const requestLog = join(root, 'requests.jsonl')
+    await writeFile(requestLog, '')
+    const sidecar = await startSidecar({
+      dirs: await sidecarDirs(),
+      ipc: false,
+      env: { COKO_FAUX_SCRIPT: await fauxScript(root, { requestLog, responses: [{ content: 'no MCP' }] }) },
+    })
+    const cookie = await exchange(sidecar)
+    const api = client(sidecar, cookie)
+    const stream = await connect(sidecar, cookie)
+    const workspaceId = (await api.post(API_ROUTES.workspaces, { path: root })).body.id as string
+    const sessionId = (await api.post(API_ROUTES.sessions, { workspaceId })).body.id as string
+    stream.send({ type: 'subscribe', sessionId, afterSeq: 0 })
+    await stream.waitFor((m) => m.type === 'subscribed' && m.sessionId === sessionId)
+    await api.post(apiPaths.sessionMessages(sessionId), { text: 'no MCP' })
+    await stream.waitFor(isRunEnd(sessionId))
+    const requests = await jsonl(requestLog)
     expect(requests[0][0].toolsAdded.some((tool: any) => tool.name === 'tool_search')).toBe(false)
-    expect(h.stream.entries(h.sessionId).some((e) => e.kind === 'state_update' && (e.payload as any).name === 'on_demand_tools')).toBe(false)
-    expect(await h.sidecar.stop()).toEqual({ code: 0, signal: null })
+    expect(stream.entries(sessionId).some((e) => e.kind === 'state_update' && (e.payload as any).name === 'on_demand_tools')).toBe(false)
+    // standalone 没有 IPC 关闭通道，进程由 harness 在用例结束时结束。
   })
 })

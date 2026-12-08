@@ -4,7 +4,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
+import { BROWSER_CATALOG_BLOCK, DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
 import { API_ROUTES, apiPaths, goalPaths, permissionPaths, planPaths, schedulePaths } from '@coko/protocol'
 import {
   advanceClock,
@@ -119,7 +119,7 @@ describe('定时任务：到期投递', { timeout: 120_000 }, () => {
     expect(fires(stream, sessionId)).toEqual(steps.map(([s, occurrence]) => ({ scheduleId: s.id, occurrence, status: 'started' })))
     const logged = await requests()
     expect(logged.map(lastUserTexts)).toEqual([
-      [dateBlock, tag(after.id, 'after', t0 + 30_000, 'prompt-after')],
+      [dateBlock, BROWSER_CATALOG_BLOCK, tag(after.id, 'after', t0 + 30_000, 'prompt-after')],
       [tag(at.id, 'at', t0 + 90_000, 'prompt-at')],
       [tag(cron.id, 'cron', cronTime, 'prompt-cron')],
       [tag(every.id, 'every', t0 + 600_000, 'prompt-every')],

@@ -45,6 +45,8 @@ describe('上下文装配 seam', () => {
         environment: expect.stringContaining('<environment>'),
         memory: expect.stringMatching(/^<memory>\n/),
         browser: BROWSER_SYSTEM_SENTENCE,
+        // 随应用分发的内置 Skill browser（IPC 模式的根 Session）。
+        skills: expect.stringContaining('<name>browser</name>'),
       })
       expect(messages.filter((m) => m.role === 'system')).toHaveLength(1)
     }

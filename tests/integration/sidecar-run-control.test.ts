@@ -3,7 +3,10 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
+import { BROWSER_CATALOG_BLOCK, DATE_TEST_BLOCK, DATE_TEST_ENV } from './date-state-fixture.ts'
+
+/** 第一条 user message 开头的 State Update：日期与按需目录（只有内置浏览器的 browser）。 */
+const dateBlock = DATE_TEST_BLOCK + BROWSER_CATALOG_BLOCK
 import { API_ROUTES, apiPaths, permissionPaths, runPaths, type SessionEntryRecord } from '@coko/protocol'
 import { client, connect, exchange, fauxScript, isRunEnd, sidecarDirs, startSidecar, tempDir, waitApproval } from './sidecar-harness.ts'
 
@@ -56,6 +59,7 @@ describe('运行控制', () => {
       'permission_mode',
       'run_start',
       'state_update',
+      'state_update',
       'user',
       'model_request',
       'assistant',
@@ -100,7 +104,17 @@ describe('运行控制', () => {
     await stream.waitFor(isRunEnd(sessionId))
 
     const entries = stream.entries(sessionId)
-    expect(entries.map(kindOf).slice(2)).toEqual(['run_start', 'state_update', 'user', 'model_request', 'assistant', 'tool_exec', 'toolResult', 'run_end'])
+    expect(entries.map(kindOf).slice(2)).toEqual([
+      'run_start',
+      'state_update',
+      'state_update',
+      'user',
+      'model_request',
+      'assistant',
+      'tool_exec',
+      'toolResult',
+      'run_end',
+    ])
     const result = entries.find((e) => kindOf(e) === 'toolResult')!.payload as { isError: boolean; content: { text?: string }[] }
     expect(result.isError).toBe(false)
     expect(result.content.map((b) => b.text ?? '').join('')).toContain('slept')

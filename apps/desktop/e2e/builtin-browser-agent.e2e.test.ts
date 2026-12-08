@@ -103,6 +103,8 @@ it('Electron: 脚本的 page 指向右栏选中的网页；脚本新开的网页
   const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent browser' })
   const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Agent' })
   await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
+  // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
+  await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
   await page.reload()
   await waitConnected(page)
 
@@ -181,6 +183,8 @@ it(
     const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent form' })
     const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Form' })
     await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
+    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
+    await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
     await page.reload()
     await waitConnected(page)
     await page.locator(`[data-session-id="${sessionId}"]`).first().click()
@@ -259,6 +263,8 @@ it(
     const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Site approval' })
     const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Approval' })
     await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'default' })
+    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
+    await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
     await page.reload()
     await waitConnected(page)
     await page.locator(`[data-session-id="${sessionId}"]`).first().click()
@@ -344,6 +350,8 @@ it(
     const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent play' })
     const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Play' })
     await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
+    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
+    await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
     await page.reload()
     await waitConnected(page)
     await page.locator(`[data-session-id="${sessionId}"]`).first().click()
@@ -447,6 +455,8 @@ it(
     const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent reveal' })
     const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Reveal' })
     await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
+    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
+    await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
     await page.reload()
     await waitConnected(page)
     await page.locator(`[data-session-id="${sessionId}"]`).first().click()

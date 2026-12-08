@@ -159,7 +159,11 @@ describe('追踪、审计与导出', { timeout: 90_000 }, () => {
     expect(header).toEqual({ type: 'header', format: SESSION_EXPORT_FORMAT, version: 1, sessionId, exportedAt: expect.any(Number) })
     expect(rest).toEqual(parentEntries)
     const exportedUpdates = parentEntries.filter((entry) => entry.kind === 'state_update')
-    expect(exportedUpdates).toEqual([expect.objectContaining({ payload: { name: 'date', value: expect.any(Object) } })])
+    // 日期与按需目录（browser 是按需工具）。
+    expect(exportedUpdates).toEqual([
+      expect.objectContaining({ payload: { name: 'date', value: expect.any(Object) } }),
+      expect.objectContaining({ payload: { name: 'on_demand_tools', value: ['browser'] } }),
+    ])
 
     const withChildren = lines((await api.get(tracePaths.export(sessionId, true))).body).slice(1) as SessionEntryRecord[]
     expect(withChildren.filter((e) => e.sessionId === sessionId)).toEqual(parentEntries)

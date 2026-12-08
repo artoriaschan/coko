@@ -83,6 +83,8 @@ it(
     const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'CDP' })
     // full-access 放行全部站点：拒绝名单不受模式影响。
     await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
+    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
+    await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
     await page.reload()
     await waitConnected(page)
     await page.locator(`[data-session-id="${sessionId}"]`).first().click()

@@ -254,7 +254,7 @@ _Avoid_: domain permission、page approval
 _Avoid_: rules file、memory file、system prompt
 
 **Skill**：
-一个含 SKILL.md 的目录，按 Agent Skills 规范提供某类任务的做法与资源，按需加载。
+一个含 SKILL.md 的目录，按 Agent Skills 规范提供某类任务的做法与资源，按需加载；来源为项目、用户或随应用分发的内置（优先级最低，可停用不可编辑，例如 `browser`）。
 _Avoid_: plugin、tool
 
 **Command**：

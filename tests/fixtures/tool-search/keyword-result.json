@@ -1,6 +1,6 @@
 {
   "query": "+应用 日志",
-  "totalOnDemand": 6,
+  "totalOnDemand": 7,
   "matches": [
     {
       "name": "mcp__demo__query_cn",

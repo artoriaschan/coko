@@ -51,63 +51,68 @@ it('脚本新开网页并读取标题与网址：请求经控制通道，结果�
   expect(Object.keys((definition!.parameters as { properties: object }).properties)).toEqual(['code', 'timeout_ms'])
 })
 
-it('只在有 main 的根 Session 提供：子代理的 Run、standalone Sidecar 与无界面运行的请求与目录里都没有 browser（AC-04）', { timeout: 120_000 }, async () => {
-  const mentions = (request: unknown) => /"browser"|"browser_function"|Built-in browser/.test(JSON.stringify(request))
-  // 根 Session：browser 在请求里，browser_function 不提供给模型；子代理的请求里两者都没有。
-  const h = await setup([
-    {
-      match: 'PARENT',
-      content: [{ type: 'toolCall', name: 'agent', id: 'a1', arguments: { description: 'look', prompt: 'CHILD look', subagent_type: 'explore' } }],
-    },
-    { match: 'CHILD', content: 'child done' },
-    { match: 'PARENT', content: 'parent done' },
-  ])
-  await h.send(await h.open(), 'PARENT go')
-  const requests = await h.requests()
-  const lastUser = (request: { role: string; content?: unknown }[]) => JSON.stringify(request.filter((m) => m.role === 'user').at(-1))
-  const parent = requests.filter((request) => lastUser(request).includes('PARENT'))
-  const child = requests.filter((request) => lastUser(request).includes('CHILD') && !lastUser(request).includes('PARENT'))
-  expect(parent.length).toBeGreaterThan(0)
-  expect(child.length).toBeGreaterThan(0)
-  expect(JSON.stringify(parent[0])).toContain('"name":"browser"')
-  expect(JSON.stringify(parent[0])).not.toContain('browser_function')
-  for (const request of child) expect(mentions(request)).toBe(false)
+it(
+  '只在有 main 的根 Session 提供：子代理的 Run、standalone Sidecar 与无界面运行的请求、目录与 Skill 索引里都没有 browser（AC-04）',
+  { timeout: 120_000 },
+  async () => {
+    // 内置 Skill browser 随 browser 的注册条件提供：这些请求的 <available_skills> 里同样没有它。
+    const mentions = (request: unknown) => /"browser"|"browser_function"|Built-in browser|<name>browser<\/name>/.test(JSON.stringify(request))
+    // 根 Session：browser 在请求里，browser_function 不提供给模型；子代理的请求里两者都没有。
+    const h = await setup([
+      {
+        match: 'PARENT',
+        content: [{ type: 'toolCall', name: 'agent', id: 'a1', arguments: { description: 'look', prompt: 'CHILD look', subagent_type: 'explore' } }],
+      },
+      { match: 'CHILD', content: 'child done' },
+      { match: 'PARENT', content: 'parent done' },
+    ])
+    await h.send(await h.open(), 'PARENT go')
+    const requests = await h.requests()
+    const lastUser = (request: { role: string; content?: unknown }[]) => JSON.stringify(request.filter((m) => m.role === 'user').at(-1))
+    const parent = requests.filter((request) => lastUser(request).includes('PARENT'))
+    const child = requests.filter((request) => lastUser(request).includes('CHILD') && !lastUser(request).includes('PARENT'))
+    expect(parent.length).toBeGreaterThan(0)
+    expect(child.length).toBeGreaterThan(0)
+    expect(JSON.stringify(parent[0])).toContain('"name":"browser"')
+    expect(JSON.stringify(parent[0])).not.toContain('browser_function')
+    for (const request of child) expect(mentions(request)).toBe(false)
 
-  // standalone（没有 main 的 Sidecar）：按需加载打开（缺省）时目录里同样没有。
-  const root = await tempDir()
-  const requestLog = join(root, 'requests.jsonl')
-  await writeFile(requestLog, '')
-  const standalone = await startSidecar({
-    dirs: await sidecarDirs(),
-    ipc: false,
-    env: { COKO_FAUX_SCRIPT: await fauxScript(root, { requestLog, responses: [reply('ok')] }) },
-  })
-  const cookie = await exchange(standalone)
-  const api = client(standalone, cookie)
-  const stream = await connect(standalone, cookie)
-  const workspaceId = (await api.post(API_ROUTES.workspaces, { path: root })).body.id as string
-  const sessionId = (await api.post(API_ROUTES.sessions, { workspaceId })).body.id as string
-  stream.send({ type: 'subscribe', sessionId, afterSeq: 0 })
-  await stream.waitFor((m) => m.type === 'subscribed' && m.sessionId === sessionId)
-  expect((await api.post(apiPaths.sessionMessages(sessionId), { text: 'hello' })).status).toBe(202)
-  await stream.waitFor(() => stream.entries(sessionId).some((entry) => entry.kind === 'run_end'), 60_000)
-  const sent = (await readFile(requestLog, 'utf8')).split('\n').filter(Boolean)
-  expect(sent.length).toBe(1)
-  expect(mentions(JSON.parse(sent[0]!))).toBe(false)
+    // standalone（没有 main 的 Sidecar）：按需加载打开（缺省）时目录里同样没有。
+    const root = await tempDir()
+    const requestLog = join(root, 'requests.jsonl')
+    await writeFile(requestLog, '')
+    const standalone = await startSidecar({
+      dirs: await sidecarDirs(),
+      ipc: false,
+      env: { COKO_FAUX_SCRIPT: await fauxScript(root, { requestLog, responses: [reply('ok')] }) },
+    })
+    const cookie = await exchange(standalone)
+    const api = client(standalone, cookie)
+    const stream = await connect(standalone, cookie)
+    const workspaceId = (await api.post(API_ROUTES.workspaces, { path: root })).body.id as string
+    const sessionId = (await api.post(API_ROUTES.sessions, { workspaceId })).body.id as string
+    stream.send({ type: 'subscribe', sessionId, afterSeq: 0 })
+    await stream.waitFor((m) => m.type === 'subscribed' && m.sessionId === sessionId)
+    expect((await api.post(apiPaths.sessionMessages(sessionId), { text: 'hello' })).status).toBe(202)
+    await stream.waitFor(() => stream.entries(sessionId).some((entry) => entry.kind === 'run_end'), 60_000)
+    const sent = (await readFile(requestLog, 'utf8')).split('\n').filter(Boolean)
+    expect(sent.length).toBe(1)
+    expect(mentions(JSON.parse(sent[0]!))).toBe(false)
 
-  // 无界面运行。
-  const headlessRoot = await tempDir()
-  const headlessLog = join(headlessRoot, 'requests.jsonl')
-  await writeFile(headlessLog, '')
-  const dirs = await sidecarDirs()
-  const out = await runHeadless(dirs, baseArgs(dirs, '--workspace', headlessRoot, '--prompt', 'hello'), {
-    COKO_FAUX_SCRIPT: await fauxScript(headlessRoot, { requestLog: headlessLog, responses: [reply('ok')] }),
-  })
-  expect(out.code).toBe(0)
-  const headlessSent = (await readFile(headlessLog, 'utf8')).split('\n').filter(Boolean)
-  expect(headlessSent.length).toBe(1)
-  expect(mentions(JSON.parse(headlessSent[0]!))).toBe(false)
-})
+    // 无界面运行。
+    const headlessRoot = await tempDir()
+    const headlessLog = join(headlessRoot, 'requests.jsonl')
+    await writeFile(headlessLog, '')
+    const dirs = await sidecarDirs()
+    const out = await runHeadless(dirs, baseArgs(dirs, '--workspace', headlessRoot, '--prompt', 'hello'), {
+      COKO_FAUX_SCRIPT: await fauxScript(headlessRoot, { requestLog: headlessLog, responses: [reply('ok')] }),
+    })
+    expect(out.code).toBe(0)
+    const headlessSent = (await readFile(headlessLog, 'utf8')).split('\n').filter(Boolean)
+    expect(headlessSent.length).toBe(1)
+    expect(mentions(JSON.parse(headlessSent[0]!))).toBe(false)
+  },
+)
 
 it('脚本没有 require、fetch、process，报错带脚本行号；两次调用之间变量不保留（AC-12、AC-13）', { timeout: 120_000 }, async () => {
   const h = await setup([

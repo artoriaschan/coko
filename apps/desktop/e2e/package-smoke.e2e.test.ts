@@ -7,6 +7,7 @@
 // 插件的语言服务器出现在 GET /api/plugins 的 executables 中；另一用例中批准后的插件语言服务器在产物中被 lsp 调用启动并登记为 kind lsp。
 // 无界面运行：以产物中的可执行文件（ELECTRON_RUN_AS_NODE=1）运行 Resources/sidecar/headless.mjs --output stream-json，最后一行 result 为
 // completed、退出 0，grep 使用随包 ripgrep（headless.jsonl）。不开窗口。
+// 内置浏览器：随包的内置 Skill browser（Resources/sidecar/builtin-skills）出现在 faux 对话的 <available_skills> 中。
 // 打包产物关闭了 Node 调试参数（Fuses），Playwright 的 _electron.launch 不可用：直接启动可执行文件并经 CDP 连接窗口。
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
@@ -394,6 +395,8 @@ describe('打包产物 smoke', { timeout: 180_000 }, () => {
       .map((line) => JSON.parse(line) as { role: string; sections?: Record<string, string> }[])
     const runSystem = requests.flat().find((message) => message.role === 'system' && message.sections?.instructions !== undefined)
     expect(runSystem?.sections?.instructions).toContain('SMOKE-USER-RULE: answer briefly.')
+    // 内置 Skill 随包分发：Resources/sidecar/builtin-skills 中的 browser 出现在 <available_skills>（打包产物同样发现内置位置）。
+    expect(runSystem?.sections?.skills).toContain(`<location>${join(resources, 'sidecar', 'builtin-skills', 'browser', 'SKILL.md')}</location>`)
     for (const file of ['desktop.jsonl', 'sidecar.jsonl']) {
       const text = await readFile(join(logs, file), 'utf8')
       expect(text).not.toContain('plain-secret')

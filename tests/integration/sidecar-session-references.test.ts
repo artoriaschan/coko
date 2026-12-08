@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { API_ROUTES, apiPaths, checkpointPaths, handoffPaths, permissionPaths, runPaths, type SessionEntryRecord } from '@coko/protocol'
 import { createGitWorkspace } from '../fixtures/git/index.ts'
-import { DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
+import { BROWSER_CATALOG_BLOCK, DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
 import { fileGateCommand as gate, tempDir } from './sidecar-harness.ts'
 import { bootAgents, call, runEnds, starts } from './sidecar-subagents-harness.ts'
 
@@ -74,6 +74,7 @@ describe('Session Reference 展开', () => {
       'permission_mode',
       'run_start',
       'state_update',
+      'state_update',
       'user',
       'model_request',
       'assistant',
@@ -81,6 +82,7 @@ describe('Session Reference 展开', () => {
     ])
     const expected = [
       { type: 'text', text: dateBlock },
+      { type: 'text', text: BROWSER_CATALOG_BLOCK },
       { type: 'text', text },
       {
         type: 'text',
@@ -91,12 +93,12 @@ describe('Session Reference 展开', () => {
         ),
       },
     ]
-    expect((entries[3]!.payload as { content: Block[] }).content).toEqual(expected)
+    expect((entries[4]!.payload as { content: Block[] }).content).toEqual(expected)
     // 实际发给模型的最后一条 user message 相同；重新读回的条目相同。
     const sent = (await requests()).at(-1)!
     expect(sent.filter((m) => m.role === 'user').at(-1)!.content).toEqual(expected)
     const detail = (await api.get(apiPaths.session(b))).body.entries as SessionEntryRecord[]
-    expect((detail[3]!.payload as { content: Block[] }).content).toEqual(expected)
+    expect((detail[4]!.payload as { content: Block[] }).content).toEqual(expected)
     expect(stream.invalidEntries).toEqual([])
 
     // 引用日志只有数量与状态。

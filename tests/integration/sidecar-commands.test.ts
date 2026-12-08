@@ -4,11 +4,14 @@ import { cp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
+import { BROWSER_CATALOG_BLOCK, DATE_TEST_BLOCK, DATE_TEST_ENV } from './date-state-fixture.ts'
 import { API_ROUTES, apiPaths, commandPaths, configPaths, permissionPaths, runPaths, type SessionEntryRecord } from '@coko/protocol'
 import { client, connect, exchange, fauxScript, isRunEnd, sidecarDirs, startSidecar, tempDir } from './sidecar-harness.ts'
 
 const fixtures = fileURLToPath(new URL('../fixtures/commands/', import.meta.url))
+/** 第一条 user message 开头的 State Update：日期与按需目录（只有内置浏览器的 browser）。 */
+const dateBlock = DATE_TEST_BLOCK + BROWSER_CATALOG_BLOCK
+const BROWSER_SKILL = fileURLToPath(new URL('../../apps/server/builtin-skills/browser/SKILL.md', import.meta.url))
 
 async function boot(responses: unknown[]) {
   const root = await realpath(await tempDir())
@@ -52,9 +55,19 @@ describe('命令展开', () => {
     await stream.waitFor(isRunEnd(sessionId))
 
     const entries = stream.entries(sessionId)
-    expect(entries.map(kindOf)).toEqual(['permission_mode', 'run_start', 'state_update', 'command', 'user', 'model_request', 'assistant', 'run_end'])
+    expect(entries.map(kindOf)).toEqual([
+      'permission_mode',
+      'run_start',
+      'state_update',
+      'state_update',
+      'command',
+      'user',
+      'model_request',
+      'assistant',
+      'run_end',
+    ])
     const runId = entries[1]!.runId
-    expect(entries[3]).toMatchObject({ runId, payload: { name: 'review', args: 'src', source: 'project' } })
+    expect(entries[4]).toMatchObject({ runId, payload: { name: 'review', args: 'src', source: 'project' } })
     const expanded = 'Review the code under src and report bugs. Focus: correctness.'
     expect(userTexts(entries)).toEqual([dateBlock + expanded])
     const sent = await requests()
@@ -104,6 +117,7 @@ describe('命令展开', () => {
     expect(entries.map(kindOf).slice(2)).toEqual([
       'run_start',
       'state_update',
+      'state_update',
       'user',
       'model_request',
       'assistant',
@@ -149,6 +163,8 @@ describe('命令展开', () => {
       ['git:commit', false],
       ['review', false],
       ['hello', false],
+      // 内置 Skill 的命令由 skills.* 控制。
+      ['browser', true],
     ])
   })
 })
@@ -198,6 +214,16 @@ describe('GET /api/commands', () => {
         enabled: true,
       },
       { name: 'hello', description: 'Greet someone', argumentHint: '<name>', source: 'user', path: join(dirs.cokoHome, 'commands/hello.md'), enabled: true },
+      // 随应用分发的内置 Skill（来源 skill）。
+      {
+        name: 'browser',
+        description:
+          "Use the built-in browser in the app's right panel, with the user's sign-ins, to open web pages, read them, click, type and check the result. Use it when the task needs a real web page or a site the user is signed in to.",
+        argumentHint: '<task>',
+        source: 'skill',
+        path: BROWSER_SKILL,
+        enabled: true,
+      },
     ])
     expect(byWorkspace.body.diagnostics).toEqual([
       expect.objectContaining({ source: 'commands', code: 'invalid-frontmatter', path: join(workspaceDir, '.coko/commands/broken.md') }),

@@ -64,7 +64,7 @@ it('assistant/user forks preserve only paired updates and clear inherited Goal/T
   const early = await api.post(checkpointPaths.sessionFork(sessionId), { targetSeq: snapshotInput.seq })
   expect(early.status).toBe(201)
   const earlyUpdates = (await entries(early.body.sessionId)).filter((entry) => entry.kind === 'state_update')
-  expect(earlyUpdates.map((entry) => (entry.payload as { name: string }).name)).toEqual(['date', 'goal', 'todo_list'])
+  expect(earlyUpdates.map((entry) => (entry.payload as { name: string }).name)).toEqual(['date', 'on_demand_tools', 'goal', 'todo_list'])
   expect(earlyUpdates.find((entry) => (entry.payload as { name: string }).name === 'goal')!.payload).toMatchObject({ value: { phase: 'running' } })
 
   for (const [boundary, targetSeq] of [
@@ -76,7 +76,7 @@ it('assistant/user forks preserve only paired updates and clear inherited Goal/T
     const id = fork.body.sessionId as string
     const copied = await entries(id)
     const updates = copied.filter((entry) => entry.kind === 'state_update')
-    expect(updates.map((entry) => (entry.payload as { name: string }).name)).toEqual(['date', 'goal', 'todo_list', 'goal'])
+    expect(updates.map((entry) => (entry.payload as { name: string }).name)).toEqual(['date', 'on_demand_tools', 'goal', 'todo_list', 'goal'])
     expect([...pairedStateUpdates(copied).values()].flatMap((pairs) => pairs.map((pair) => pair.entry))).toEqual(updates)
     expect(copied.filter((entry) => ['goal', 'todo_list'].includes(entry.kind))).toEqual([])
     expect((await api.get(goalPaths.sessionGoal(id))).body).toEqual({ goal: null, usage: { rounds: 0 } })

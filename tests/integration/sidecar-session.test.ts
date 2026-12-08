@@ -79,6 +79,7 @@ describe('Session 协议', () => {
       'permission_mode',
       'run_start',
       'state_update',
+      'state_update',
       'user',
       'model_request',
       'assistant',
@@ -299,6 +300,7 @@ describe('Session 协议', () => {
     expect(entries.map((e) => (e.kind === 'message' ? role(e) : e.kind))).toEqual([
       'permission_mode',
       'run_start',
+      'state_update',
       'state_update',
       'user',
       'model_request',
