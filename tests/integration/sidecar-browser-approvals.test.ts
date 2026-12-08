@@ -140,3 +140,30 @@ it('判定与执行之间网页的站点变了：主进程不执行，Sidecar �
   ])
   expect(textOf(resultOf(entries, 's1'))).toContain('[return] {"title":"A","url":"https://b.test/"}')
 })
+
+it(
+  'page.cdp 按当前网页的站点判定，经它的 Page.navigate 按目标网址的站点判定；参数原样交给主进程（BR-42、AC-28 的导航部分）',
+  { timeout: 120_000 },
+  async () => {
+    const code = [
+      "await page.cdp('Runtime.evaluate', { expression: 'document.title' })",
+      "return await page.cdp('Page.navigate', { url: 'https://b.test/next' })",
+    ].join('\n')
+    const h = await setupBrowserSidecar([browser('c1', code), reply('done')], { mode: 'default' })
+    const sessionId = await h.open()
+    h.main.setPages(sessionId, [{ pageId: '1', url: 'https://a.test/', title: 'A' }], '1')
+    const runId = await h.start(sessionId, 'cdp')
+    const first = await waitApproval(h.stream, sessionId, 1)
+    expect(first).toMatchObject({ toolCallId: 'c1.1', subject: 'a.test', nested: { parentToolCallId: 'c1', label: 'page.cdp' } })
+    expect((await h.api.post(apiPaths.sessionApproval(sessionId, first.requestId), { decision: 'allow', scope: 'once' })).status).toBe(204)
+    const second = await waitApproval(h.stream, sessionId, 2)
+    expect(second).toMatchObject({ toolCallId: 'c1.2', subject: 'b.test', nested: { parentToolCallId: 'c1', label: 'page.cdp' } })
+    expect(h.main.calls).toHaveLength(1)
+    expect((await h.api.post(apiPaths.sessionApproval(sessionId, second.requestId), { decision: 'allow', scope: 'once' })).status).toBe(204)
+    await h.finished(sessionId, runId)
+    expect(h.main.calls.map((call) => [call.fn, call.pageId, call.expectedSite, call.args])).toEqual([
+      ['page.cdp', '1', 'a.test', { method: 'Runtime.evaluate', params: { expression: 'document.title' } }],
+      ['page.cdp', '1', 'a.test', { method: 'Page.navigate', params: { url: 'https://b.test/next' } }],
+    ])
+  },
+)
