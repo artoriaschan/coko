@@ -209,6 +209,8 @@ export class SidecarProcess {
           case 'secret.decrypt':
           case 'secret.store.result':
           case 'notify':
+          case 'browser.sessions-deleted':
+          case 'browser.sessions-exist.result':
             if (this.#ready) for (const listener of this.#controlListeners) listener(message)
             return
           default: {

@@ -5,6 +5,7 @@ import {
   type BrowserImportDomains,
   type BrowserImportResult,
   type BrowserImportSource,
+  type BrowserPageView,
   type CokoBridge,
   type FetchProviderModelsResult,
   type SaveProviderResult,
@@ -70,12 +71,17 @@ if (location.protocol === 'coko-app:' && location.host === 'app') {
       ipcRenderer.on(IPC.browserBlocked, handler)
       return () => void ipcRenderer.removeListener(IPC.browserBlocked, handler)
     },
-    onBrowserOpenWindow: (listener) => {
-      const handler = (_event: IpcRendererEvent, webContentsId: unknown, url: unknown) => {
-        if (typeof webContentsId === 'number' && typeof url === 'string') listener(webContentsId, url)
+    listBrowserPages: () => ipcRenderer.invoke(IPC.listBrowserPages) as Promise<Record<string, BrowserPageView[]>>,
+    createBrowserPage: (sessionId) => ipcRenderer.invoke(IPC.createBrowserPage, sessionId) as Promise<BrowserPageView>,
+    closeBrowserPage: (sessionId, pageId) => ipcRenderer.invoke(IPC.closeBrowserPage, sessionId, pageId) as Promise<void>,
+    activateBrowserPage: (sessionId, pageId) => ipcRenderer.invoke(IPC.activateBrowserPage, sessionId, pageId) as Promise<void>,
+    claimBrowserPage: (sessionId, pageId, webContentsId) => ipcRenderer.invoke(IPC.claimBrowserPage, sessionId, pageId, webContentsId) as Promise<boolean>,
+    onBrowserPages: (listener) => {
+      const handler = (_event: IpcRendererEvent, sessionId: unknown, pages: unknown) => {
+        if (typeof sessionId === 'string' && Array.isArray(pages)) listener(sessionId, pages as BrowserPageView[])
       }
-      ipcRenderer.on(IPC.browserOpenWindow, handler)
-      return () => void ipcRenderer.removeListener(IPC.browserOpenWindow, handler)
+      ipcRenderer.on(IPC.browserPages, handler)
+      return () => void ipcRenderer.removeListener(IPC.browserPages, handler)
     },
     clearBrowsingData: () => ipcRenderer.invoke(IPC.clearBrowsingData) as Promise<boolean>,
     listImportSources: () => ipcRenderer.invoke(IPC.listImportSources) as Promise<BrowserImportSource[]>,

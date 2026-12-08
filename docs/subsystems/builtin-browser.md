@@ -1,21 +1,26 @@
 ---
 kind: reference
-description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施。修改浏览器页、网页容器的收紧或地址规则前查阅。"
+description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施。修改浏览器页、网页容器的收紧或地址规则前查阅。"
 lifecycle: active
 ---
 
 # 内置浏览器
 
-本文说明右栏浏览器页当前的用户侧行为与地址限制。浏览器页是一个真实的网页容器（Electron `<webview>`），用户可以输入网址浏览、登录；一个 Session 可以同时打开多个网页，每个网页是右栏的一个 tab。Agent 目前不能读取或操作它，也没有浏览器脚本工具。
+本文说明右栏浏览器页当前的用户侧行为与地址限制。浏览器页是一个真实的网页容器（Electron `<webview>`），用户可以输入网址浏览、登录；一个 Session 可以同时打开多个网页，每个网页是右栏的一个 tab；网页属于它所在的 Session，切到别的 Session 后保持加载，应用重启后列表恢复。Agent 目前不能读取或操作它，也没有浏览器脚本工具。
 
 ## 结构入口
 
 | 位置 | 职责 |
 | --- | --- |
 | `apps/desktop/src/shared/browser-address.ts` | 地址规则：内置浏览器分区名、地址栏输入的补全与校验（`parseAddress`）、网页容器不能去的地址（`isBlockedUrl`）；main 与 renderer 共用 |
-| `apps/desktop/src/main/browser-guest.ts` | 主进程收紧：附着校验与配置覆盖、网页容器的导航拦截、分区请求拦截、拦截通知；清除浏览数据 |
+| `apps/desktop/src/main/browser-guest.ts` | 主进程收紧：附着校验与配置覆盖、网页容器的导航拦截、分区请求拦截、拦截通知、JS 对话框的接管；清除浏览数据 |
+| `apps/desktop/src/main/browser/pages.ts` | 网页列表的权威数据（每个 Session 的网页、网址、标题、是否已加载）与 `COKO_HOME/data/browser/pages.json` 的持久化 |
+| `apps/desktop/src/main/browser/surface.ts` | 网页列表与渲染层之间的 IPC（读取、新建、关闭、加载、认领）与推送，网页容器的认领校验与网址回写，页面请求的新窗口，Session 删除通知与启动对账 |
+| `apps/server/src/adapters/browser-ipc.ts`、`packages/protocol/src/control-browser.ts` | Sidecar 一侧：永久删除 Session 时通知主进程（`browser.sessions-deleted`），回答主进程的启动对账（`browser.sessions-exist`） |
+| `apps/desktop/src/renderer/features/browser/browser-pages.ts` | 渲染层的网页列表镜像、对右栏布局的对齐、新建 / 关闭 / 加载 / 认领请求，已认领的网页容器与可见网页的定位锚点 |
+| `apps/desktop/src/renderer/features/browser/browser-surface.tsx` | 应用级的网页容器层 `BrowserSurface`：所有 Session 已加载网页的 `<webview>`，常驻挂载、覆盖定位与隐藏 |
 | `apps/desktop/src/main/window.ts` | 主窗口开启 `<webview>`，并对主窗口附着容器做校验；主窗口自身只停留在 `coko-app://app` |
-| `apps/desktop/src/renderer/features/right-panel/browser-tab.tsx` | 浏览器页（一个网页 tab）：工具栏、地址栏、加载与失败状态、提示、tab 标题、把页面请求的新窗口开成新 tab |
+| `apps/desktop/src/renderer/features/right-panel/browser-tab.tsx` | 浏览器页（一个网页 tab）：工具栏、地址栏、加载与失败状态、提示、tab 标题、网页容器的占位区域；选中时请主进程加载未加载的网页 |
 | `apps/desktop/src/renderer/features/settings/browser-section.tsx` | 设置的浏览器分区：导入登录状态的入口，清除浏览数据与确认 |
 | `apps/desktop/src/renderer/features/right-panel/import-sign-ins-dialog.tsx` | 导入登录状态对话框：来源与用户配置选择、域名搜索与勾选、结果与失败提示 |
 | `apps/desktop/src/main/cookie-import.ts` | 导入流程：来源解析（含测试构建钩子）、读口令、写入内置浏览器分区、日志 |
@@ -28,7 +33,7 @@ lifecycle: active
 工具栏依次是后退、前进、刷新、地址栏、「在系统浏览器中打开」和「更多」菜单（目前只有「从浏览器导入登录状态…」），几何见 [设计系统规格](../tech-stack/ui-design-system.md)。不提供 DevTools、书签、历史记录、页内查找、缩放、地址栏搜索与补全。
 
 - **地址栏。** 回车提交。没有协议时补 `https://`（`localhost:5173` 这类“主机:端口”也按没有协议处理）；含空白或补完仍不是合法的 http(s) 网址时不导航，地址栏下提示“请输入以 http 或 https 开头的网址。”。其他协议不导航，提示“内置浏览器不能打开这个地址。”。继续输入清除提示，Escape 放弃未提交的输入并恢复当前网址。
-- **按钮。** 后退、前进的可用状态跟随网页历史；还没有网页时只有地址栏可用。加载中刷新变为停止，地址栏左侧显示加载指示。「在系统浏览器中打开」把当前网址交给系统默认浏览器。
+- **按钮。** 后退、前进的可用状态跟随网页历史；新开的网页还没有网址时只有地址栏可用。加载中刷新变为停止，地址栏左侧显示加载指示。「在系统浏览器中打开」把当前网址交给系统默认浏览器。
 - **加载失败。** 主框架加载失败（含证书错误）时，网页区域显示“无法加载这个网页”、Chromium 给出的错误名（例如 `ERR_NAME_NOT_RESOLVED`）和「重试」；重试重新加载失败的网址。停止加载或被新导航取代不算失败。
 - **tab 标题。** 每个网页 tab 显示自己网页的标题，随页面标题变化；页面没有标题（Chromium 以网址代替）时显示主机名；还没有网页时显示“浏览器”。溢出时的截断与全文 Tooltip 同其他右栏 tab。
 
@@ -36,13 +41,25 @@ lifecycle: active
 
 浏览器页是右栏的多实例页面（[工作台](workbench.md)的 tab 标识为 `browser:<实例>`），一个 Session 可以同时有多个网页 tab，各自独立导航。从开始页的浏览器入口（含「新标签页」打开的开始页）每次新开一个空白网页 tab 并选中，焦点在地址栏。排序、关闭、右键菜单（关闭其他、关闭右侧）和键盘操作与其他右栏 tab 一致；关闭网页 tab 即销毁它的网页。
 
-当前 Session 的网页 tab 一直挂载在右栏正文里：未选中的网页铺在正文下层，不可见、不可交互（`inert`、`aria-hidden`），保持正文的尺寸，不用 `display: none`。切换 tab、排序、全屏、调整宽度与展开收起都只改样式，不移动网页容器在 DOM 中的位置（移动会让 `<webview>` 重新加载），所以网页不重新加载，滚动位置与表单内容保留。右栏收起时整栏按工作台的规则隐藏，网页仍保持加载。
+切换 tab、排序、全屏、调整宽度与展开收起都不移动网页容器在 DOM 中的位置（移动会让 `<webview>` 重新加载），所以网页不重新加载，滚动位置与表单内容保留；网页容器的挂载与定位见下节。
 
-尚未提供：切换 Session 时网页卸载，切回后是空白的网页 tab；网页列表与网址不持久化，应用重启后网页 tab 按右栏布局恢复为空白页。
+## 网页归属与保持加载
+
+**归属。** 每个网页属于一个 Session：用户在某个 Session 的右栏里打开的网页、该网页请求开出的新窗口都属于这个 Session。一个 Session 的右栏只显示自己的网页。网页列表的权威数据在主进程（`main/browser/pages.ts`）：每个网页有 Session 内从 1 递增的 id（关闭后不复用），右栏 tab 标识为 `browser:<id>`；主进程记录网址与标题（来自网页容器的 `did-navigate`、`did-navigate-in-page` 与 `page-title-updated`，认领前的空白页不记），以及内存中的“是否已加载”。渲染层的右栏布局只保存 tab 的顺序与选中项，收到列表后对齐（[工作台](workbench.md)）。网页数量不设上限，不做后台休眠。
+
+**保持加载。** 网页容器不在右栏里，而在应用根布局里的一层（`BrowserSurface`）：所有 Session 中已加载的网页各有一个 `<webview>`，以 Session 与网页 id 为键，挂载后不在 DOM 中移动、不卸载，直到网页被关闭或 Session 被删除。所以切到别的 Session 后，原 Session 的网页照常运行（计时器、网络连接、页面脚本），切回来时还是原来的状态，不重新加载。可见的网页（主区显示的 Session、右栏展开且选中该网页、设置等内容页没有打开）按右栏浏览器页占位区域的矩形以 `position: fixed` 覆盖定位，用 `ResizeObserver`、窗口尺寸变化与右栏过渡期间的逐帧同步跟随，过渡中按外层的裁剪只显示露出的部分。其余网页保持最后一次可见时的尺寸（从未显示过的为 1280×800），放在视口左上角、透明、不接收指针、`inert`，叠在应用内容之下；不用 `display: none`、`visibility: hidden`、零尺寸或移出视口。网页容器关闭后台节流（`backgroundThrottling: false`），不可见的网页计时器与动画帧照常。地址栏提示显示在网页上方的一行，加载失败时网页不覆盖，占位区域显示失败页。
+
+**创建与认领。** 渲染层为每个已加载的网页渲染 `<webview src="about:blank">`；主进程附着时把初始地址强制为空白页，网页容器只有经认领才会加载网页的网址。空白页的 `dom-ready` 之后，渲染层经 IPC `coko:claim-browser-page`（Session、网页 id、容器的 webContents id）交给主进程认领，全部满足才绑定：请求来自主窗口主框架；容器是主窗口附着、使用内置浏览器分区、尚未认领的 `<webview>`；网页存在、已加载、还没有容器。认领后主进程附着调试会话（见下文 JS 对话框）、加载网页记录的网址，并把空白页从后退历史里去掉；日志 `webview claimed`，拒绝时 `webview claim rejected`（带原因）。附着后 10 秒内没有被认领的容器由主进程关闭，日志 `webview unclaimed`。渲染层在认领完成前收到的地址栏输入，认领后再加载。
+
+**持久化与恢复。** 列表写在主数据根的 `COKO_HOME/data/browser/pages.json`（权限 0600，形状 `{ version: 1, sessions: { <sessionId>: { nextId, pages: [{ id, url, title }] } } }`），变化后 500 ms 去抖，写临时文件再改名；写入失败记 `browser pages persist failed` 并保留内存状态，下一次变化重试；文件不合法或版本未知时改名为 `pages.json.corrupt-<时间戳>`（日志 `browser pages corrupt`），从空列表开始。cookie 等浏览数据仍在 Electron userData 的分区里。应用重启后各 Session 的网页 tab 按网址与标题恢复，全部未加载，不发出任何请求；用户选中某个网页（浏览器页选中且显示在屏幕上）时渲染层发 IPC `coko:activate-browser-page`，主进程标为已加载，渲染层随后挂载容器并认领、加载。渲染层重新加载或主窗口关闭后重新打开时，网页容器随之销毁；新的渲染层从主进程读回列表，已加载的网页重新挂载并重新加载。
+
+**归档、删除、回退、分叉与交接。** 归档与恢复不改网页列表。永久删除 Session 时，Sidecar 在删除整棵 Session 树后经控制通道发 `browser.sessions-deleted`（含子 Session），主进程删除这些 Session 的网页记录、关闭它们的容器并推送，渲染层同时按删除结果清除右栏布局键。Sidecar 每次就绪后，主进程以 `browser.sessions-exist` 询问列表里的 Session 是否仍存在，删掉不存在的，补上删除通知丢失的情况（日志 `browser sessions forgotten`）。分叉与交接产生的新 Session 没有网页；回退不改变已打开的网页与页面状态。
+
+IPC 一览（都只接受主窗口主框架）：`coko:list-browser-pages`（全部 Session 的网页）、`coko:create-browser-page`（新开空白网页）、`coko:close-browser-page`、`coko:activate-browser-page`、`coko:claim-browser-page`；主进程推送 `coko:browser-pages`（某个 Session 的全部网页，删除的 Session 为空列表）。
 
 ## 新窗口
 
-页面请求开新窗口（`window.open`、`target="_blank"` 的链接等）时不创建窗口。目标是 http(s) 且不指向 Sidecar 端口时，在同一 Session 的 tab 末尾新开一个网页 tab 加载目标，选中项不变；否则不打开，打开它的网页提示“内置浏览器不能打开这个地址。”。网页容器带 `allowpopups` 属性，否则 Chromium 在网页进程内直接让新窗口请求失败、到不了主进程；主进程的 `setWindowOpenHandler` 对所有请求返回拒绝，放行的目标经 IPC `coko:browser-open-window`（参数为发起容器的 webContents id 与网址）交给浏览器页新开 tab。
+页面请求开新窗口（`window.open`、`target="_blank"` 的链接等）时不创建窗口。目标是 http(s) 且不指向 Sidecar 端口时，在同一 Session 的 tab 末尾新开一个网页 tab 加载目标，选中项不变；否则不打开，打开它的网页提示“内置浏览器不能打开这个地址。”。网页容器带 `allowpopups` 属性，否则 Chromium 在网页进程内直接让新窗口请求失败、到不了主进程；主进程的 `setWindowOpenHandler` 对所有请求返回拒绝，放行的目标由主进程在发起容器所属的 Session 新建网页（日志 `browser page created`，`by: window-open`）并推送，渲染层追加 tab、挂载容器，认领后加载目标网址。未认领的容器发起的新窗口被忽略。
 
 ## 登录态与数据
 
@@ -73,7 +90,7 @@ IPC 为 `coko:list-import-sources`、`coko:list-import-domains`、`coko:import-c
 
 主进程分三层实施，不依赖 renderer 的校验：
 
-1. **附着。** 主窗口附着 `<webview>` 时，只放行使用内置浏览器分区的容器（即浏览器页创建的容器），其余拒绝并记日志 `webview attach rejected`；放行时强制覆盖配置：去掉预加载脚本，关闭 Node 集成（含子框架与 Worker），开启上下文隔离、沙箱与 webSecurity，禁止不安全内容与嵌套 `<webview>`。
+1. **附着。** 主窗口附着 `<webview>` 时，只放行使用内置浏览器分区的容器（即浏览器页创建的容器），其余拒绝并记日志 `webview attach rejected`；放行的容器初始地址一律改为空白页，经认领（见上文）才加载网页；放行时强制覆盖配置：关闭后台节流，去掉预加载脚本，关闭 Node 集成（含子框架与 Worker），开启上下文隔离、沙箱与 webSecurity，禁止不安全内容与嵌套 `<webview>`。
 2. **页面导航。** 网页容器的 `will-navigate`（页面发起的主框架跳转）按地址规则拦截。`file:` 由 Chromium 在网页进程内直接拒绝、不产生导航事件；浏览器页按 Chromium 的控制台错误 `Not allowed to load local resource:` 识别并提示，页面引用 `file:` 子资源时同样会出现这条提示。
 3. **请求。** 分区内全部 http(s) 与 WebSocket 请求中指向 Sidecar 端口的被取消，覆盖地址栏导航、重定向、子框架与脚本请求。
 
@@ -87,19 +104,22 @@ IPC 为 `coko:list-import-sources`、`coko:list-import-domains`、`coko:import-c
 | --- | --- | --- |
 | 站点权限请求（摄像头、麦克风、定位、通知、全屏等） | 一律拒绝，不出现授权框；`navigator.permissions.query` 也报告拒绝 | 分区的权限请求与权限检查处理器都返回拒绝，日志 `page permission denied` |
 | HTTP 认证 | 不弹认证框，请求以未认证结束，页面显示服务器返回的内容（通常是 401 页面） | 网页容器的 `login` 事件不应答（Electron 默认取消），日志 `page http auth refused` |
-| 下载（链接、`download` 属性、服务器的附件响应） | 不产生文件；网页区域顶部提示“内置浏览器不支持下载，可以在系统浏览器中打开这个网页。”，提示可以关闭，不遮挡工具栏 | 分区的 `will-download` 取消下载，日志 `page download blocked`，经 IPC `coko:browser-blocked`（种类 `download`）通知浏览器页 |
+| 下载（链接、`download` 属性、服务器的附件响应） | 不产生文件；网页上方提示“内置浏览器不支持下载，可以在系统浏览器中打开这个网页。”，提示可以关闭，不遮挡工具栏 | 分区的 `will-download` 取消下载，日志 `page download blocked`，经 IPC `coko:browser-blocked`（种类 `download`）通知浏览器页 |
 | JS 对话框（alert、confirm、prompt） | 不出现原生对话框，全部自动接受：confirm 返回 true，prompt 返回默认值（没有默认值时为空串），页面脚本继续执行 | 见下 |
 | 离开页面时的确认（beforeunload） | 不拦住导航 | 网页容器的 `will-prevent-unload` 一律放行 |
 
-JS 对话框经网页容器的调试会话接管：附着时主进程为容器开启 `disableDialogs`，Electron 自己不再弹原生消息框；容器创建后主进程附着 `webContents.debugger`，对 `Page.javascriptDialogOpening` 一律以 `accept` 应答，prompt 的应答文字取默认值。Electron 在网页的主世界里让 `prompt()` 直接抛错，所以调试会话还在每个新文档里注入一个替身，取默认值返回，并经调试会话的绑定报告内容（`runImmediately`，容器的首个网页同样生效）。调试会话在容器创建时即附着，首个网页加载期间弹出的对话框也由它接受。
+JS 对话框经网页容器的调试会话接管：附着时主进程为容器开启 `disableDialogs`，Electron 自己不再弹原生消息框；容器被认领时主进程附着 `webContents.debugger`（之后常驻到网页销毁），对 `Page.javascriptDialogOpening` 一律以 `accept` 应答，prompt 的应答文字取默认值。Electron 在网页的主世界里让 `prompt()` 直接抛错，所以调试会话还在每个新文档里注入一个替身，取默认值返回，并经调试会话的绑定报告内容（`runImmediately`，容器的首个网页同样生效）。认领发生在容器的空白页加载之后，主进程等 `Page.enable`、`Runtime.enable`、`Runtime.addBinding` 与替身注入都有应答（上限 2 秒）再加载网页，首个网页加载期间弹出的对话框也由它接受；已有网页进程时附着不开 `Runtime` 域就收不到绑定的调用（实测）。
 
 对话框的类型与内容记在主进程里，按网页容器保留最近 50 条，供 Agent 的函数回执取用（`takePageDialogs`），同时写入日志 `page dialog accepted`（内容截到 200 字）。已知局限：网页容器的调试会话由主进程独占；接管失败（日志 `page dialog handling unavailable`）时对话框按 `disableDialogs` 立即返回，confirm 为 false，prompt 抛错。
 
 ## 验证
 
 - `apps/desktop/src/shared/browser-address.test.ts`：地址栏补全与校验、各协议与 Sidecar 端口的本机写法。
-- `apps/desktop/src/renderer/features/right-panel/browser-tab.browser.test.tsx`：Browser Mode，网页容器用替身（`testing/fake-web-page.tsx`）；工具栏状态、提示、加载中与加载失败、中英文、明暗主题与 390px 宽度、键盘。
-- `apps/desktop/src/renderer/features/right-panel/browser-tabs.browser.test.tsx`：真实 App 的 Browser Mode，网页容器用替身；多个网页 tab 的打开与地址栏焦点、各自导航与标题、选中、排序、全屏与展开收起不重新挂载、关闭即销毁、新窗口成为新 tab。
+- `apps/desktop/src/main/browser/pages.test.ts`：网页列表按 Session 分配 id、重启后恢复为未加载、id 不复用、永久删除、变化通知、文件权限、损坏改名与写入失败重试。
+- `tests/integration/sidecar-browser-sessions.test.ts`：真实 Sidecar；永久删除含子 Session 的树时发一条 `browser.sessions-deleted`、归档与恢复不发、`browser.sessions-exist` 回答不存在的 id。
+- `apps/desktop/src/renderer/features/right-panel/browser-tab.browser.test.tsx`：Browser Mode，网页容器与主进程的网页列表用替身（`testing/fake-web-page.tsx`，Browser Mode 的共用 setup 为每个用例接上一个新的列表替身）；工具栏状态、提示、加载中与加载失败、中英文、明暗主题与 390px 宽度、键盘。
+- `apps/desktop/src/renderer/features/right-panel/browser-tabs.browser.test.tsx`：真实 App 的 Browser Mode，网页容器用替身；多个网页 tab 的打开与地址栏焦点、各自导航与标题、选中、排序、全屏与展开收起不重新挂载、关闭即销毁、新窗口成为新 tab；恢复的网页 tab 标题取自主进程记录、只加载选中的网页、其他 Session 的网页不出现。
+- `apps/desktop/e2e/builtin-browser-sessions.e2e.test.ts`：真实 Electron 与本机静态页服务，以服务端收到的请求为判据；切到别的 Session 后心跳不中断、网页不可见（透明）、切回时同一容器且没有重新加载，右栏只显示本 Session 的网页；分叉、交接产生的新 Session 没有网页，回退不改变网页；渲染层重新加载后网页恢复并重新加载；伪造的容器不加载网址、认领被拒、10 秒后关闭；重启后 tab 顺序与选中项恢复、只有选中的网页发出请求、选中另一个后加载且带之前的 cookie；归档后列表仍在；永久删除后容器销毁、`pages.json` 与右栏布局键清除。
 - `apps/desktop/src/renderer/features/settings/browser-section.browser.test.tsx`：Browser Mode，设置浏览器分区的文案、确认与取消、失败提示、中英文、明暗主题、390px 宽度与键盘。
 - `apps/desktop/src/main/chrome-cookies.test.ts`、`cookie-import.test.ts`：测试数据目录与口令；用户配置与域名列出、子域名匹配、v10 解密与 v11 / 分区 cookie 跳过、口令错误、读不出、钥匙串状态的归类、失败时不写入、发布构建忽略钩子。
 - `apps/desktop/src/renderer/features/right-panel/import-sign-ins-dialog.browser.test.tsx`：Browser Mode，导入对话框的选择、搜索、勾选、确认才导入、结果与失败提示、无来源、中英文、明暗主题、390px 宽度与键盘；更多菜单与设置入口见 `browser-tab` 与 `browser-section` 的 Browser Mode 测试。

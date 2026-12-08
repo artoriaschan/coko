@@ -127,14 +127,17 @@ function update(sessionId: string, layout: RightPanelLayout) {
   }
 }
 
-/** 单实例种类打开或聚焦已有 tab；多实例种类每次新建一个实例。返回选中的 tab 标识，种类不可用时为 null。 */
-export function openPage(sessionId: string | null, kind: RightPanelPageKind): RightPanelTabKey | null {
+/**
+ * 单实例种类打开或聚焦已有 tab；多实例种类每次新建一个实例，instance 给出时用它（浏览器页的网页 id 由主进程分配），
+ * 该 tab 已因网页列表的推送追加在末尾时移到开始页的位置。返回选中的 tab 标识，种类不可用时为 null。
+ */
+export function openPage(sessionId: string | null, kind: RightPanelPageKind, instance?: string): RightPanelTabKey | null {
   if (sessionId === null || !availablePages.includes(kind)) return null
-  const key: RightPanelTabKey = multiInstancePages.includes(kind) ? `${kind}:${crypto.randomUUID()}` : kind
+  const key: RightPanelTabKey = instance !== undefined ? `${kind}:${instance}` : multiInstancePages.includes(kind) ? `${kind}:${crypto.randomUUID()}` : kind
   const layout = getRightPanelLayout(sessionId)
   const attention = rightPanelLayoutStore.getState().attention
   rightPanelLayoutStore.setState({ attention: layout.expanded && layout.active === key ? { sessionId, revision: (attention?.revision ?? 0) + 1 } : null })
-  let tabs = layout.tabs
+  let tabs = instance !== undefined ? layout.tabs.filter((tab) => tab !== key) : layout.tabs
   if (!tabs.includes(key)) {
     const start = tabs.indexOf('start')
     tabs = start < 0 ? [...tabs, key] : tabs.map((tab, index) => (index === start ? key : tab))
@@ -143,13 +146,22 @@ export function openPage(sessionId: string | null, kind: RightPanelPageKind): Ri
   return key
 }
 
-/** 在末尾追加一个多实例页面的新实例，不改变选中项与展开状态（页面请求的新窗口，BR-16）。实例由调用方给出。 */
-export function appendPage(sessionId: string, key: `${RightPanelPageKind}:${string}`) {
-  const [kind, instance] = [key.slice(0, key.indexOf(':')) as RightPanelPageKind, key.slice(key.indexOf(':') + 1)]
+/**
+ * 按主进程的网页列表对齐该 Session 的浏览器 tab（右栏布局只保存顺序与选中项）：列表里没有的网页 tab 移除，
+ * 列表里有、布局里没有的追加在末尾，不改变选中项与展开状态（页面请求的新窗口、Agent 新开的网页，BR-16）。没有变化时不写入。
+ */
+export function syncBrowserTabs(sessionId: string, pageIds: readonly string[]) {
+  if (!availablePages.includes('browser')) return
   const layout = getRightPanelLayout(sessionId)
-  if (instance === '' || !availablePages.includes(kind) || !multiInstancePages.includes(kind) || layout.tabs.includes(key)) return false
-  update(sessionId, { ...layout, tabs: [...layout.tabs, key], active: layout.active ?? key })
-  return true
+  const isBrowser = (key: RightPanelTabKey) => key.startsWith('browser:')
+  const kept = layout.tabs.filter((key) => !isBrowser(key) || pageIds.includes(key.slice('browser:'.length)))
+  const added = pageIds.map((id) => `browser:${id}` as const).filter((key) => !layout.tabs.includes(key))
+  if (kept.length === layout.tabs.length && added.length === 0) return
+  const tabs = [...kept, ...added]
+  const removedActive = layout.active !== null && !tabs.includes(layout.active)
+  const index = layout.active === null ? -1 : layout.tabs.indexOf(layout.active)
+  const active = removedActive ? (kept[Math.min(index, kept.length - 1)] ?? tabs[0] ?? null) : (layout.active ?? tabs[0] ?? null)
+  update(sessionId, { ...layout, tabs, active, expanded: tabs.length > 0 && layout.expanded })
 }
 
 export function setRightPanelExpanded(sessionId: string | null, expanded: boolean) {
@@ -169,6 +181,18 @@ export function setRightPanelMode(sessionId: string | null, mode: RightPanelLayo
   if (sessionId !== null) update(sessionId, { ...getRightPanelLayout(sessionId), mode })
 }
 
+const closedListeners = new Set<(sessionId: string, keys: readonly RightPanelTabKey[]) => void>()
+/** 订阅用户关闭页面（关闭、关闭其他、关闭右侧）：浏览器页据此关闭网页。syncBrowserTabs 的对齐不算关闭。返回取消订阅。 */
+export function onRightPanelPagesClosed(listener: (sessionId: string, keys: readonly RightPanelTabKey[]) => void) {
+  closedListeners.add(listener)
+  return () => void closedListeners.delete(listener)
+}
+function closeTabs(sessionId: string, layout: RightPanelLayout, next: RightPanelLayout) {
+  update(sessionId, next)
+  const closed = layout.tabs.filter((tab) => !next.tabs.includes(tab))
+  if (closed.length > 0) for (const listener of closedListeners) listener(sessionId, closed)
+}
+
 export function closePage(sessionId: string, key: RightPanelTabKey) {
   const layout = getRightPanelLayout(sessionId)
   if (layout.tabs.length === 1 && key === 'start') return
@@ -176,7 +200,7 @@ export function closePage(sessionId: string, key: RightPanelTabKey) {
   if (index < 0) return
   const tabs = layout.tabs.filter((tab) => tab !== key)
   const active = layout.active === key ? (tabs[Math.min(index, tabs.length - 1)] ?? null) : layout.active
-  update(sessionId, { ...layout, tabs, active, expanded: tabs.length > 0 && layout.expanded })
+  closeTabs(sessionId, layout, { ...layout, tabs, active, expanded: tabs.length > 0 && layout.expanded })
 }
 
 /** 只移动本 Session 的页面，活动项保持不变。 */
@@ -194,7 +218,7 @@ export function movePage(sessionId: string, key: RightPanelTabKey, index: number
 export function closeOtherPages(sessionId: string, key: RightPanelTabKey) {
   const layout = getRightPanelLayout(sessionId)
   if (!layout.tabs.includes(key)) return
-  update(sessionId, { ...layout, tabs: [key], active: key })
+  closeTabs(sessionId, layout, { ...layout, tabs: [key], active: key })
 }
 
 export function closePagesToRight(sessionId: string, key: RightPanelTabKey) {
@@ -202,5 +226,5 @@ export function closePagesToRight(sessionId: string, key: RightPanelTabKey) {
   const index = layout.tabs.indexOf(key)
   if (index < 0) return
   const tabs = layout.tabs.slice(0, index + 1)
-  update(sessionId, { ...layout, tabs, active: layout.active && tabs.includes(layout.active) ? layout.active : key })
+  closeTabs(sessionId, layout, { ...layout, tabs, active: layout.active && tabs.includes(layout.active) ? layout.active : key })
 }

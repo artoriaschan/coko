@@ -63,7 +63,13 @@ it('Electron: restores per-Session tabs and fullscreen after restart and isolate
   await panel.getByRole('tab', { name: /^(浏览器|Browser)$/ }).waitFor()
   await page.getByRole('button', { name: 'Saved layout', exact: true }).click()
   await page.getByRole('button', { name: /^(打开侧边栏|Open sidebar)$/ }).waitFor()
-  expect(await page.evaluate((id) => localStorage.getItem(`coko.right-panel.v1.${id}`), ids[0])).toBeNull()
+  // 损坏的记录被清除；该会话的网页仍在主进程的网页列表里，按列表补回一个收起的网页 tab（右栏布局只保存顺序与选中项）。
+  expect(await page.evaluate((id) => JSON.parse(localStorage.getItem(`coko.right-panel.v1.${id}`)!), ids[0])).toEqual({
+    tabs: ['browser:1'],
+    active: 'browser:1',
+    expanded: false,
+    mode: 'normal',
+  })
   const other = await page.evaluate((id) => JSON.parse(localStorage.getItem(`coko.right-panel.v1.${id}`)!), ids[1])
   expect(other).toEqual({ tabs: [expect.stringMatching(/^browser:.+/)], active: other.tabs[0], expanded: true, mode: 'normal' })
 })

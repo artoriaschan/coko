@@ -20,6 +20,10 @@ export function guardWebviewAttach(contents: WebContents): void {
       return
     }
     delete webPreferences.preload
+    // 容器只加载经认领（main/browser/surface.ts）之后由主进程给出的网址；未认领的容器停在空白页，10 秒后关闭。
+    params.src = 'about:blank'
+    // 后台 Session 的网页照常运行（BR-10、BR-12）：计时器、动画帧不因不可见而节流。
+    webPreferences.backgroundThrottling = false
     // Electron 自己的对话框（原生消息框）一律不弹；对话框由 handleDialogs 经调试会话接受。
     webPreferences.disableDialogs = true
     webPreferences.partition = BROWSER_PARTITION
@@ -69,17 +73,18 @@ const PROMPT_BINDING = '__cokoPrompt'
 const PROMPT_OVERRIDE = `window.prompt = function prompt(message = '', defaultValue = '') { globalThis.${PROMPT_BINDING}?.(JSON.stringify([String(message), String(defaultValue)])); return String(defaultValue) }`
 
 /**
- * 经网页容器的调试会话接管 JS 对话框：alert、confirm、离开确认一律接受，prompt 取默认值，内容记入 dialogs。
+ * 经网页容器的调试会话接管 JS 对话框（容器被认领时调用，之后常驻附着到网页销毁）：alert、confirm、离开确认一律接受，prompt 取默认值，内容记入 dialogs。
  * 同源子框架共用主框架的替身；跨站子框架的 prompt 不受 Electron 的限制，以默认值接受。
- * 命令不等应答：容器还没有网页进程时 Page.enable 要到首次导航才返回；实测首个网页的对话框与替身（runImmediately）都已生效。
+ * 认领发生在容器的初始空白页加载之后（已有网页进程），返回的 Promise 在三条命令都有应答后完成；调用方等它再加载网页，
+ * 否则首个网页可能早于 Runtime.addBinding 生效，prompt 的内容报告不出来。
  */
-function handleDialogs(guest: WebContents): void {
+export function handleDialogs(guest: WebContents): Promise<void> {
   const cdp = guest.debugger
   try {
     cdp.attach('1.3')
   } catch (error) {
     log.warn('page dialog handling unavailable', { webContentsId: guest.id, message: (error as Error).message })
-    return
+    return Promise.resolve()
   }
   cdp.on('message', (_event, method, params) => {
     if (method === 'Page.javascriptDialogOpening') {
@@ -101,28 +106,33 @@ function handleDialogs(guest: WebContents): void {
   })
   const commands = [
     ['Page.enable', {}],
+    // 已有网页进程时附着（认领之后），不开 Runtime 域就收不到 Runtime.bindingCalled（实测）。
+    ['Runtime.enable', {}],
     ['Runtime.addBinding', { name: PROMPT_BINDING }],
     ['Page.addScriptToEvaluateOnNewDocument', { source: PROMPT_OVERRIDE, runImmediately: true }],
   ] as const
-  for (const [method, params] of commands)
-    cdp.sendCommand(method, params).catch((error: Error) => {
-      log.warn('page dialog handling unavailable', { webContentsId: guest.id, method, message: error.message })
-    })
+  return Promise.all(
+    commands.map(([method, params]) =>
+      cdp.sendCommand(method, params).catch((error: Error) => {
+        log.warn('page dialog handling unavailable', { webContentsId: guest.id, method, message: error.message })
+      }),
+    ),
+  ).then(() => undefined)
 }
 
 /**
- * 网页容器自身：页面发起的主框架跳转在 will-navigate 按地址规则拦下；新窗口不创建，放行的目标交给浏览器页在同一 Session 新开网页 tab；
- * HTTP 认证不应答（Electron 默认取消，页面显示服务器的 401 内容）；离开确认不拦住导航；JS 对话框由 handleDialogs 接受。
+ * 网页容器自身：页面发起的主框架跳转在 will-navigate 按地址规则拦下；新窗口不创建，放行的目标交给 openWindow 在同一 Session 新开网页；
+ * HTTP 认证不应答（Electron 默认取消，页面显示服务器的 401 内容）；离开确认不拦住导航；JS 对话框由认领时附着的 handleDialogs 接受。
  * 地址栏的导航与重定向、子框架、脚本请求不经过 will-navigate，由 guardBrowserRequests 在请求层拦截。
  * file: 由 Chromium 在网页进程里直接拒绝，不到达这里。
  */
-export function hardenBrowserGuest(contents: WebContents, sidecarPort: () => number | undefined): void {
-  // BR-16：新窗口一律不创建；目标是 http(s) 且不指向 Sidecar 端口时，通知浏览器页新开 tab，否则提示被拦截。
+export function hardenBrowserGuest(contents: WebContents, sidecarPort: () => number | undefined, openWindow: (opener: WebContents, url: string) => void): void {
+  // BR-16：新窗口一律不创建；目标是 http(s) 且不指向 Sidecar 端口时，在同一 Session 新开网页，否则提示被拦截。
   contents.setWindowOpenHandler(({ url, disposition }) => {
     if (isBlockedUrl(url, sidecarPort())) reportBlocked(contents, url)
     else {
       log.info('page window opened as tab', { webContentsId: contents.id, disposition, url: withoutQuery(url) })
-      contents.hostWebContents?.send(IPC.browserOpenWindow, contents.id, url)
+      openWindow(contents, url)
     }
     return { action: 'deny' }
   })
@@ -134,7 +144,6 @@ export function hardenBrowserGuest(contents: WebContents, sidecarPort: () => num
   contents.on('login', (_event, details) => log.info('page http auth refused', { webContentsId: contents.id, url: withoutQuery(details.url) }))
   contents.on('will-prevent-unload', (event) => event.preventDefault())
   contents.once('destroyed', () => dialogs.delete(contents.id))
-  handleDialogs(contents)
 }
 
 /** 内置浏览器分区：站点权限请求与权限查询一律拒绝；下载一律取消，并通知发起下载的网页所在的浏览器页提示。 */

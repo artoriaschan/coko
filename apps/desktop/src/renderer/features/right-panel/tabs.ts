@@ -27,6 +27,8 @@ export interface RightPanelTabProps {
   sessionId: string | null
   /** 本页的 tab 标识；只有保持挂载的页面才会收到。 */
   tabKey?: RightPanelTabKey
+  /** 本页是选中的 tab 且右栏显示在屏幕上；只有保持挂载的页面才会收到。 */
+  active?: boolean
 }
 
 export interface RightPanelTabDefinition {

@@ -13,6 +13,7 @@ import type { ComposerHandle } from '../features/conversation/composer.tsx'
 import { ConversationPane } from '../features/conversation/conversation-pane.tsx'
 import { DiagnosticProgressProvider } from '../features/session-diagnostics/progress-capture.tsx'
 import { RightPanel } from '../features/right-panel/right-panel.tsx'
+import { BrowserSurface } from '../features/browser/browser-surface.tsx'
 import { SettingsPage } from '../features/settings/settings-page.tsx'
 import { ConversationSearch } from '../features/sidebar/conversation-search.tsx'
 import { Sidebar } from '../features/sidebar/sidebar.tsx'
@@ -162,6 +163,8 @@ export function App({ store, connection, chat, settings, preferences, settingsPa
                         {contentPage && <WorkbenchPage section={contentPage} theme={theme} />}
                       </Frame>
                     </div>
+                    {/* 内置浏览器的网页容器层：所有 Session 已加载的网页常驻，可见的那个覆盖在右栏浏览器页上（features/browser/browser-surface.tsx）。 */}
+                    <BrowserSurface />
                     <ConversationSearch open={search !== null} onOpenChange={(open) => setSearch(open ? '' : null)} />
                     <SettingsPage theme={theme} />
                   </div>
@@ -185,7 +188,7 @@ function ProjectSidebar(props: Omit<React.ComponentProps<typeof Sidebar>, 'onAdd
 function FrameRightPanel({ onClose, chat, enabled }: { onClose: () => void; chat: ChatStore; enabled: boolean }) {
   const { rightFullscreen, toggleRightFullscreen } = useAppFrame()
   useRightPanelCommands({ chat, enabled, toggleFullscreen: toggleRightFullscreen })
-  return <RightPanel onClose={onClose} fullscreen={rightFullscreen} onToggleFullscreen={toggleRightFullscreen} />
+  return <RightPanel onClose={onClose} fullscreen={rightFullscreen} onToggleFullscreen={toggleRightFullscreen} visible={enabled} />
 }
 
 /** 注入已本地化的框架无障碍名称。 */
