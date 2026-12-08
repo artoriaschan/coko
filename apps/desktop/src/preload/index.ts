@@ -67,6 +67,7 @@ if (location.protocol === 'coko-app:' && location.host === 'app') {
       ipcRenderer.on(IPC.browserBlocked, handler)
       return () => void ipcRenderer.removeListener(IPC.browserBlocked, handler)
     },
+    clearBrowsingData: () => ipcRenderer.invoke(IPC.clearBrowsingData) as Promise<boolean>,
   }
   contextBridge.exposeInMainWorld('coko', bridge)
 }

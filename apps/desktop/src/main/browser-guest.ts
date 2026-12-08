@@ -53,6 +53,24 @@ export function hardenBrowserGuest(contents: WebContents, sidecarPort: () => num
   })
 }
 
+/**
+ * 设置 → 浏览器 → 清除浏览数据（BR-22）：清除内置浏览器分区的 cookie、站点存储与缓存，之后重新加载该分区的全部网页容器。
+ * 任一步失败返回 false（可能已部分清除，用户可以重试）；无论成败都重新加载，让网页反映清除后的实际状态。
+ */
+export async function clearBrowsingData(): Promise<boolean> {
+  const partition = session.fromPartition(BROWSER_PARTITION)
+  const results = await Promise.allSettled([partition.clearStorageData(), partition.clearCache()])
+  const failed = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+  const guests = webContents.getAllWebContents().filter((contents) => contents.getType() === 'webview' && contents.session === partition)
+  for (const guest of guests) guest.reload()
+  if (failed.length > 0) {
+    log.error('browsing data clear failed', { errors: failed.map((result) => String(result.reason)), reloaded: guests.length })
+    return false
+  }
+  log.info('browsing data cleared', { reloaded: guests.length })
+  return true
+}
+
 /** 内置浏览器分区的全部 http(s) 与 WebSocket 请求：指向 Sidecar 监听端口的本机地址一律取消（页面看到 ERR_BLOCKED_BY_CLIENT）。 */
 export function guardBrowserRequests(sidecarPort: () => number | undefined): void {
   session.fromPartition(BROWSER_PARTITION).webRequest.onBeforeRequest((details, callback) => {

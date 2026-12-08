@@ -14,12 +14,14 @@ import {
   IconShield,
   IconAdjustmentsHorizontal,
   IconWebhook,
+  IconWorld,
 } from '@tabler/icons-react'
 import type * as React from 'react'
 import type { Theme } from '../../app/appearance-store.ts'
 import { ArchivedSection } from './archived-section.tsx'
 import { AboutSection } from './about-section.tsx'
 import { AgentsSection } from './agents-section.tsx'
+import { BrowserSection } from './browser-section.tsx'
 import { GeneralSection } from './general-section.tsx'
 import { HooksSection } from './hooks-section.tsx'
 import { LspSection } from './lsp-section.tsx'
@@ -41,6 +43,7 @@ export type SettingsSectionId =
   | 'notifications'
   | 'permissions'
   | 'schedules'
+  | 'browser'
   | 'plugins'
   | 'skills'
   | 'mcp'
@@ -86,6 +89,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = [
   { id: 'notifications', label: 'notifications.settings', icon: IconBell, Component: NotificationsSection, group: 'personal', available: true },
   { id: 'permissions', label: 'settings.nav.permissions', icon: IconShield, Component: PermissionsSection, group: 'environment', available: true },
   { id: 'schedules', label: 'schedules.settings', icon: IconClock, Component: SchedulesSection, group: 'environment', available: true },
+  { id: 'browser', label: 'browser.settings', icon: IconWorld, Component: BrowserSection, group: 'environment', available: true },
   { id: 'plugins', label: 'settings.nav.plugins', icon: IconPuzzle, Component: PluginsSection, group: 'plugins', available: true },
   { id: 'skills', label: 'settings.nav.skills', icon: IconBlocks, Component: SkillsSection, group: 'plugins', available: true },
   { id: 'mcp', label: 'settings.nav.mcp', icon: IconPlug, Component: McpSection, group: 'plugins', available: true },

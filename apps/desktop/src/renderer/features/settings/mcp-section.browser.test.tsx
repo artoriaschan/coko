@@ -332,6 +332,29 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+it.each([
+  ['en', 'Add browser', 'Browser (Playwright)', "A separate browser that doesn't share sign-ins with the built-in browser. Available in headless runs."],
+  ['zh', '添加浏览器', '浏览器（Playwright）', '这是一个独立的浏览器，不使用内置浏览器的登录状态；无界面运行时可用。'],
+] as const)('%s：浏览器预设旁说明它与内置浏览器的区别（BR-03），作为菜单项的描述而不并入名称', async (locale, add, label, note) => {
+  await page.viewport(390, 844)
+  const { dialog } = await mountMcp({ enabled: true, servers: [], global: {}, globalRevision: 1, diagnostics: [] }, 'light', locale)
+  const trigger = dialog.getByRole('button', { name: add })
+  await expect.element(trigger).toBeEnabled()
+  trigger.element().focus()
+  await userEvent.keyboard('{Enter}')
+  const item = page.getByRole('menuitem', { name: label, exact: true })
+  await expect.element(item).toBeVisible()
+  await expect.element(item).toHaveAccessibleDescription(note)
+  await expect.element(page.getByText(note)).toBeVisible()
+  // 说明完整显示在菜单项内（不被菜单项的固定高度裁掉或叠到下一行）。
+  expect(page.getByText(note).element().getBoundingClientRect().bottom).toBeLessThanOrEqual(item.element().getBoundingClientRect().bottom)
+  const menu = document.querySelector('[role=menu]')!.getBoundingClientRect()
+  expect(menu.left).toBeGreaterThanOrEqual(0)
+  expect(menu.right).toBeLessThanOrEqual(390)
+  await userEvent.keyboard('{Escape}')
+  await page.viewport(1280, 800)
+})
+
 it('添加浏览器（键盘）：菜单列出预设 → 确认对话框显示完整命令 → 写入全局配置；名字冲突时提示改名，改名后保存', async () => {
   const existing = { enabled: true, servers: [], global: { Playwright: { command: 'node', args: ['other.js'] } }, globalRevision: 1, diagnostics: [] }
   const { dialog, puts } = await mountMcp(existing)

@@ -1,4 +1,4 @@
-// 右栏浏览器页：开始页入口、工具栏、地址栏提示与加载失败页（内置浏览器规格的界面文案表）。
+// 内置浏览器：右栏浏览器页（开始页入口、工具栏、地址栏提示与加载失败页）与设置的浏览器分区（内置浏览器规格的界面文案表）。
 import { defineDomain } from './define.ts'
 
 export const browser = defineDomain(
@@ -16,6 +16,14 @@ export const browser = defineDomain(
     blockedAddress: '内置浏览器不能打开这个地址。',
     loadFailed: '无法加载这个网页',
     retry: '重试',
+    settings: '浏览器',
+    clearData: '清除浏览数据',
+    clearDataHint: '清除内置浏览器的 cookie、站点数据和缓存，所有会话都会退出已登录的站点。',
+    clearDataConfirmTitle: '清除浏览数据？',
+    clearDataConfirm: '清除',
+    clearDataCancel: '取消',
+    clearDataDone: '已清除浏览数据',
+    clearDataFailed: '未能清除浏览数据，部分数据可能仍在，请重试。',
   },
   {
     tab: 'Browser',
@@ -31,5 +39,13 @@ export const browser = defineDomain(
     blockedAddress: "The built-in browser can't open this address.",
     loadFailed: "This page couldn't be loaded",
     retry: 'Retry',
+    settings: 'Browser',
+    clearData: 'Clear browsing data',
+    clearDataHint: "Removes cookies, site data, and cache from the built-in browser. You'll be signed out everywhere.",
+    clearDataConfirmTitle: 'Clear browsing data?',
+    clearDataConfirm: 'Clear',
+    clearDataCancel: 'Cancel',
+    clearDataDone: 'Browsing data cleared',
+    clearDataFailed: "Couldn't clear all browsing data. Some may remain; try again.",
   },
 )
