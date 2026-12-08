@@ -377,7 +377,12 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         try {
           const delivered = run.steering.findIndex((s) => s.message === event.message)
           // 追加指令的 before 条目（例如 command）紧接在其 user message 之前提交。
-          if (delivered >= 0) for (const entry of run.steering[delivered]!.before) await commit({ ...entry, runId: run.runId } as RunEntry)
+          if (delivered >= 0)
+            for (const entry of run.steering[delivered]!.before) {
+              await commit({ ...entry, runId: run.runId } as RunEntry)
+              // 追加指令里 /<内置 Skill> 附带的加载：工具组成在下一轮生效。
+              if (entry.kind === 'tool_load') toolsDirty = true
+            }
           const message = event.message
           const unavailableTool = message.role === 'toolResult' && message.isError && !agent.state.tools.some((tool) => tool.name === message.toolName)
           const load = message.role === 'toolResult' ? context?.takeToolLoad?.(message.toolCallId, unavailableTool ? message.toolName : undefined) : undefined
@@ -584,10 +589,6 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       }
       try {
         if (!run.commitError) {
-          if (context?.toolNames) {
-            selectedNames = new Set(await context.toolNames())
-            agent.state.tools = effectiveTools()
-          }
           if (context?.systemSections) systemMessage.apply(await context.systemSections())
           const updates = input && context?.stateUpdates ? await context.stateUpdates() : undefined
           if (updates && input) input.content = [...updates.blocks, ...(input.content ?? [{ type: 'text' as const, text: input.text }])]
@@ -598,6 +599,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
               run.commitError = error instanceof Error ? error : new Error(String(error))
               break
             }
+          }
+          // 工具组成在 before 条目之后取值：/<内置 Skill> 附带的 tool_load 让该工具在这个 Run 的第一次请求就提供。
+          if (!run.commitError && context?.toolNames) {
+            selectedNames = new Set(await context.toolNames())
+            agent.state.tools = effectiveTools()
           }
         }
         if (!run.commitError) await drive()

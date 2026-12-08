@@ -99,6 +99,8 @@ export type ExpandResult = { kind: 'input'; input: RunInput } | { kind: 'action'
 export interface SourcedCommand extends CommandDefinition {
   source: 'skill' | 'mcp'
   expand(args: string, scope: ContextScope): Promise<string>
+  /** 内置 Skill 声明随它加载的工具：展开时在 command 之后附一条 tool_load（source skill），开始 Run 时只保留本 Run 尚未加载的按需工具。 */
+  loadTools?: readonly string[]
 }
 
 /** 命令目录的一个来源（Skill 与 MCP 提示模板向命令目录登记）。 */

@@ -4,7 +4,10 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, realpath, rename, stat, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
+import { BROWSER_CATALOG_BLOCK, DATE_TEST_BLOCK, DATE_TEST_ENV } from './date-state-fixture.ts'
+
+/** 第一条 user message 开头的 State Update：日期与按需目录（只有内置浏览器的 browser）。 */
+const dateBlock = DATE_TEST_BLOCK + BROWSER_CATALOG_BLOCK
 import { API_ROUTES, apiPaths, checkpointPaths, permissionPaths, planPaths, type SessionEntryRecord } from '@coko/protocol'
 import { client, connect, exchange, fauxScript, sidecarDirs, startSidecar, tempDir, waitApproval, type SidecarDirs, type Stream } from './sidecar-harness.ts'
 
@@ -310,7 +313,8 @@ describe('回退与分叉', () => {
       'assistant:',
       'toolResult:Successfully wrote to a.txt',
       'assistant:alpha done',
-      'user:gamma',
+      // 对话回退后的下一次送达重发完整的按需目录。
+      'user:' + BROWSER_CATALOG_BLOCK + 'gamma',
     ])
 
     // both：回到 alpha 之前——a.txt 原先不存在，被删除；下一次请求只有新消息。
@@ -416,7 +420,18 @@ describe('回退与分叉', () => {
     const api = client(sidecar, await exchange(sidecar))
     const entries = await entriesOf(api, first.sessionId)
     const kinds = entries.map((e) => (e.kind === 'message' ? role(e) : e.kind))
-    expect(kinds.slice(2)).toEqual(['run_start', 'state_update', 'user', 'model_request', 'assistant', 'file_backup', 'tool_exec', 'toolResult', 'run_end'])
+    expect(kinds.slice(2)).toEqual([
+      'run_start',
+      'state_update',
+      'state_update',
+      'user',
+      'model_request',
+      'assistant',
+      'file_backup',
+      'tool_exec',
+      'toolResult',
+      'run_end',
+    ])
     expect(textOf(entries.find((e) => role(e) === 'toolResult')!.payload)).toMatch(/^Applied: /)
     const [target] = userSeqs(entries)
 

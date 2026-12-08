@@ -203,6 +203,23 @@ describe('Session Entry payload 定义', () => {
       expect([review, check('approval_request', { ...v1, review })]).toEqual([review, expect.any(String)])
   })
 
+  it('tool_load v1 → v2（原样）：v2 另接受 source skill（必带 Skill 名，toolCallId 可省），v1 不接受', () => {
+    const versions = definition('tool_load').versions
+    expect(versions).toHaveLength(2)
+    const v1 = { names: ['mcp__demo__echo'], source: 'search', toolCallId: 's' }
+    const command = { names: ['browser'], source: 'skill', skill: 'browser' }
+    const tool = { ...command, toolCallId: 'k1' }
+    expect(versions[0]!.check(command)).toEqual(expect.any(String))
+    expect(versions[1]!.migrate!(v1)).toEqual(v1)
+    for (const payload of [v1, { ...v1, source: 'optimistic' }, command, tool]) expect(check('tool_load', payload)).toBeUndefined()
+    for (const payload of [
+      { names: ['browser'], source: 'skill' },
+      { ...v1, skill: 'browser' },
+      { names: ['browser'], source: 'search' },
+    ])
+      expect([payload, check('tool_load', payload)]).toEqual([payload, expect.any(String)])
+  })
+
   it('approval_request v2 → v3（原样）：v3 另接受嵌套调用的外层调用与操作，v2 不接受', () => {
     const versions = definition('approval_request').versions
     const v2 = { requestId: 'q', toolCallId: 'b1.1', toolName: 'browser_function', kind: 'tool', subject: 'a.test', suggestions: [] }

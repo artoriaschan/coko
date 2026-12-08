@@ -8,6 +8,7 @@ import { BROWSER_SYSTEM_SENTENCE, charsToTokens, DEFAULT_SYSTEM_PROMPT } from '@
 import { API_ROUTES, apiPaths, contextPaths, worktreePaths } from '@coko/protocol'
 import { createGitWorkspace } from '../fixtures/git/index.ts'
 import { answerDecrypts, client, connect, customProvider, exchange, fauxScript, saveProvider, sidecarDirs, startSidecar, tempDir } from './sidecar-harness.ts'
+import { BROWSER_CATALOG_BLOCK } from './date-state-fixture.ts'
 
 it('环境在基础提示后，含当前目录、附加文件夹与宿主环境；跨 Run 稳定，普通仓库、worktree 与非 git 目录正确', async () => {
   const fixture = await createGitWorkspace()
@@ -83,7 +84,7 @@ it('环境在基础提示后，含当前目录、附加文件夹与宿主环境�
   expect(sections[1]!.environment).toBe(env)
   // Draft scopes have no Session yet, but report the same default-model environment in system usage.
   expect(draftUsage.body.breakdown.system).toBe(
-    charsToTokens(DEFAULT_SYSTEM_PROMPT.length + env.length + sections[0]!.memory!.length + BROWSER_SYSTEM_SENTENCE.length),
+    charsToTokens(DEFAULT_SYSTEM_PROMPT.length + env.length + sections[0]!.memory!.length + BROWSER_SYSTEM_SENTENCE.length + sections[0]!.skills!.length),
   )
   expect(sections[2]!.environment).toContain(`Workspace: ${tree.path}`)
   expect(sections[2]!.environment).toContain('Worktree: true')
@@ -143,18 +144,34 @@ it('更换模型后下一次请求的环境只改变 Model；草稿按缺省模�
   expect(environments).toHaveLength(2)
   // 记忆开启时 Memory 段（没有条目也有固定文本）同属 system。
   const memory = contentText(bodies[0]!.messages.find((message) => message.role === 'system')!.content).match(/<memory>[\s\S]*?<\/memory>/)![0]
+  // 内置 Skill browser 的索引（IPC 模式的根 Session）同属 system。
+  const skills = contentText(bodies[0]!.messages.find((message) => message.role === 'system')!.content).match(
+    /<available_skills>[\s\S]*?<\/available_skills>/,
+  )![0]
+  expect(skills).toContain('<name>browser</name>')
   expect(environments[0]).toContain('Model: environment-models/first-model')
   expect(environments[1]).toBe(environments[0]!.replace('first-model', 'second-model-long'))
   const draft = (await api.get(contextPaths.workspace(workspace.id))).body
-  expect(draft.breakdown.system).toBe(charsToTokens(DEFAULT_SYSTEM_PROMPT.length + environments[0]!.length + memory.length + BROWSER_SYSTEM_SENTENCE.length))
+  expect(draft.breakdown.system).toBe(
+    charsToTokens(DEFAULT_SYSTEM_PROMPT.length + environments[0]!.length + memory.length + BROWSER_SYSTEM_SENTENCE.length + skills.length),
+  )
   const usage = (await api.get(contextPaths.session(session.id))).body
   // 已送达的宿主状态块也属于 system；直接从实际模型请求观察它们。
   const stateBlocks = bodies[1]!.messages.flatMap((message) =>
     message.role === 'user' ? [...contentText(message.content).matchAll(/<state_update name="[^"]+">[\s\S]*?<\/state_update>/g)].map((match) => match[0]) : [],
   )
-  expect(stateBlocks).toHaveLength(1)
+  // 日期与按需目录（只有 browser）两个状态块。
+  expect(stateBlocks).toEqual([expect.stringMatching(/^<state_update name="date">/), BROWSER_CATALOG_BLOCK])
   expect(usage.breakdown.system).toBe(
-    charsToTokens(DEFAULT_SYSTEM_PROMPT.length + environments[1]!.length + memory.length + BROWSER_SYSTEM_SENTENCE.length + stateBlocks[0]!.length),
+    charsToTokens(
+      DEFAULT_SYSTEM_PROMPT.length +
+        environments[1]!.length +
+        memory.length +
+        BROWSER_SYSTEM_SENTENCE.length +
+        skills.length +
+        stateBlocks[0]!.length +
+        stateBlocks[1]!.length,
+    ),
   )
   expect(await sidecar.stop()).toEqual({ code: 0, signal: null })
 })

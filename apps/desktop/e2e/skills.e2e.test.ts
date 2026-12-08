@@ -72,6 +72,8 @@ describe('Skills & Commands 分区', () => {
       ['pdf', 'project', 'true'],
       ['notes', 'user', 'true'],
       ['lint', 'user', 'true'],
+      // 随应用分发的内置 Skill，排在最后。
+      ['browser', 'builtin', 'true'],
     ])
     const pdf = dialog.locator('[data-skill="pdf"]')
     await expect.poll(() => pdf.locator('[data-path]').textContent()).toMatch(/workspace\/\.coko\/skills\/pdf\/SKILL\.md$/)

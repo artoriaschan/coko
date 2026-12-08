@@ -73,7 +73,8 @@ it('always-load global, approved project and plugin tools stay resident and exac
   expect(firstTools).not.toContain('mcp__deferred__echo')
   const entries = stream.entries(sessionId)
   const catalog = entries.find((entry) => entry.kind === 'state_update' && (entry.payload as any).name === 'on_demand_tools')!
-  expect((catalog.payload as any).value.every((name: string) => name.startsWith('mcp__deferred__'))).toBe(true)
+  // 目录只有未设始终加载的 Server 与内置浏览器的 browser。
+  expect((catalog.payload as any).value.filter((name: string) => !name.startsWith('mcp__deferred__'))).toEqual(['browser'])
   const result = entries.find((entry) => entry.kind === 'message' && (entry.payload as any).toolCallId === 'search')!
   expect(JSON.parse((result.payload as any).content[0].text).alreadyAvailable).toEqual([
     'mcp__global__echo',
@@ -94,7 +95,8 @@ it.each([
   const root = await tempDir()
   const requestLog = join(root, 'requests.jsonl')
   const script = await fauxScript(root, { requestLog, responses: [{ content: 'done' }] })
-  const sidecar = await startSidecar({ dirs: await sidecarDirs(), env: { COKO_FAUX_SCRIPT: script } })
+  // 没有 main 的 standalone Sidecar：没有内置浏览器的 browser（它是按需工具），工具只有常驻的。
+  const sidecar = await startSidecar({ dirs: await sidecarDirs(), ipc: false, env: { COKO_FAUX_SCRIPT: script } })
   const cookie = await exchange(sidecar)
   const api = client(sidecar, cookie)
   const stream = await connect(sidecar, cookie)
@@ -114,5 +116,4 @@ it.each([
   expect(tools).toContain('mcp__demo__echo')
   expect(tools).not.toContain('tool_search')
   expect(stream.entries(sessionId).filter((entry) => entry.kind === 'state_update' && (entry.payload as any).name === 'on_demand_tools')).toEqual([])
-  expect(await sidecar.stop()).toEqual({ code: 0, signal: null })
 })

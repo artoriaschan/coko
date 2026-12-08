@@ -133,10 +133,14 @@ export const runPaths = {
 } as const
 
 /** 本领域的 kind → payload schema；entries.ts 据此组成 SessionEntry。 */
-export const ToolLoadPayload = Type.Object(
-  { names: Type.Array(Id, { minItems: 1, uniqueItems: true }), source: Type.Union([Type.Literal('search'), Type.Literal('optimistic')]), toolCallId: Id },
-  strict,
-)
+/** tool_load v2：source skill 为内置 Skill 被调用时加载它声明的工具（skill 为 Skill 名；经 /<name> 命令时没有 toolCallId）。 */
+export const ToolLoadPayload = Type.Union([
+  Type.Object(
+    { names: Type.Array(Id, { minItems: 1, uniqueItems: true }), source: Type.Union([Type.Literal('search'), Type.Literal('optimistic')]), toolCallId: Id },
+    strict,
+  ),
+  Type.Object({ names: Type.Array(Id, { minItems: 1, uniqueItems: true }), source: Type.Literal('skill'), skill: Id, toolCallId: Type.Optional(Id) }, strict),
+])
 export type ToolLoadPayload = Static<typeof ToolLoadPayload>
 
 export const runEntryPayloadSchemas = {

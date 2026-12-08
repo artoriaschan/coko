@@ -4,7 +4,8 @@ import { ResourceDiagnostic } from './config.ts'
 
 const strict = { additionalProperties: false } as const
 
-export const SkillScope = Type.Union([Type.Literal('project'), Type.Literal('user')])
+/** builtin：随应用分发的内置 Skill（只读，优先级最低）。 */
+export const SkillScope = Type.Union([Type.Literal('project'), Type.Literal('user'), Type.Literal('builtin')])
 export type SkillScope = Static<typeof SkillScope>
 
 /** 一个已发现且合规的 Skill（同名只列优先的一个，被遮蔽的只出现在诊断中）。 */
@@ -26,7 +27,7 @@ export const SkillInfo = Type.Object(
 )
 export type SkillInfo = Static<typeof SkillInfo>
 
-/** GET /api/skills?workspaceId=…：按优先级（项目 .coko > 项目 .agents > 用户 COKO_HOME/skills > 用户 .agents/skills）与名字排列。 */
+/** GET /api/skills?workspaceId=…：按优先级（项目 .coko > 项目 .agents > 用户 COKO_HOME/skills > 用户 .agents/skills > 插件 > 内置）与名字排列。 */
 export const SkillListResponse = Type.Object({ skills: Type.Array(SkillInfo), diagnostics: Type.Array(ResourceDiagnostic) }, strict)
 export type SkillListResponse = Static<typeof SkillListResponse>
 

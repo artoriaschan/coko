@@ -2,8 +2,11 @@
 import { dirname, join } from 'node:path'
 import type { PluginRoot } from '../../extensions/plugins/types.ts'
 
-/** project：<Workspace>/.coko/skills、<Workspace>/.agents/skills；user：COKO_HOME/skills 与其同级的 .agents/skills。 */
-export type SkillScope = 'project' | 'user'
+/**
+ * project：<Workspace>/.coko/skills、<Workspace>/.agents/skills；user：COKO_HOME/skills 与其同级的 .agents/skills；builtin：随应用分发的只读位置
+ * （Sidecar 资源目录下的 builtin-skills/），优先级最低。
+ */
+export type SkillScope = 'project' | 'user' | 'builtin'
 
 /** 一个发现位置；同名时排在前面的位置优先。 */
 export interface SkillLocation {
@@ -36,6 +39,11 @@ export interface Skill {
   argumentHint?: string | undefined
   /** 来自插件时为插件名（scope 为 user：插件是用户级资源）。 */
   plugin?: string
+  /**
+   * 只有内置 Skill 有：frontmatter metadata 的 coko-load-tools（空格分隔的工具名）。该 Skill 被调用（/<name> 或 skill 工具）时，这些工具若是本 Run
+   * 尚未加载的按需工具，同时计为已加载。项目、用户与插件的 Skill 写了同样的键被忽略。
+   */
+  loadTools?: string[]
 }
 
 /** skill 工具与 /<name> 展开需要的内容：去掉 frontmatter 的正文与 Skill 目录下的文件清单。 */
@@ -47,19 +55,22 @@ export interface SkillContent {
 }
 
 /** 用户级 .agents/skills 是 COKO_HOME 的同级目录：缺省 COKO_HOME=~/.coko 时即 ~/.agents/skills；测试的临时 COKO_HOME 不读真实家目录。 */
-export function skillLocations(input: { cwd: string; cokoHome: string; plugins?: readonly PluginRoot[] }): SkillLocation[] {
+/** builtin 为内置位置（省略时没有），排在全部位置之后。 */
+export function skillLocations(input: { cwd: string; cokoHome: string; plugins?: readonly PluginRoot[]; builtin?: string }): SkillLocation[] {
   const project: SkillLocation[] = [
     { dir: join(input.cwd, '.coko', 'skills'), scope: 'project', boundary: input.cwd },
     { dir: join(input.cwd, '.agents', 'skills'), scope: 'project', boundary: input.cwd },
   ]
   // 插件的 Skill 排在最后：名字带插件前缀，不覆盖用户与项目的同名 Skill。
   const plugins: SkillLocation[] = (input.plugins ?? []).map((root) => ({ dir: root.path, scope: 'user', boundary: root.path, plugin: root.plugin }))
+  const builtin: SkillLocation[] = input.builtin === undefined ? [] : [{ dir: input.builtin, scope: 'builtin' }]
   // COKO_HOME 为空时不读用户级（避免把相对路径解析到进程目录）。
-  if (input.cokoHome === '') return [...project, ...plugins]
+  if (input.cokoHome === '') return [...project, ...plugins, ...builtin]
   return [
     ...project,
     { dir: join(input.cokoHome, 'skills'), scope: 'user' },
     { dir: join(dirname(input.cokoHome), '.agents', 'skills'), scope: 'user' },
     ...plugins,
+    ...builtin,
   ]
 }

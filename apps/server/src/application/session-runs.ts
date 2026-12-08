@@ -14,6 +14,8 @@ import {
   withIncrementalTools,
   usesIncrementalTools,
   type OnDemandTool,
+  SKILL_TOOL_NAME,
+  type SkillToolDetails,
   type ToolLoadPayload,
   createBuiltinToolRegistry,
   createLocalExecPort,
@@ -104,6 +106,24 @@ function launch(runtime: AgentRuntime, request: RunRequest, pending: PendingInpu
     case 'compact':
       return runtime.compact(request.instructions)
   }
+}
+
+/** 随内置 Skill 加载的工具（BR-56）里本 Run 目录中尚未加载的；开关关闭、工具未注册（子 Session、无界面）或已加载时为空。 */
+function skillLoadNames(runContext: Pick<RunContext, 'catalog' | 'loadedNames'>, names: readonly string[]): string[] {
+  return names.filter((name) => runContext.catalog.some((tool) => tool.name === name) && !runContext.loadedNames.has(name))
+}
+
+/** /<内置 Skill> 展开时附在 command 之后的 tool_load（source skill）：只留本 Run 尚未加载的按需工具，都不剩时去掉该条目。 */
+function admitSkillLoads(input: RunInput, runContext: Pick<RunContext, 'catalog' | 'loadedNames'>): RunInput {
+  if (!input.before?.some((entry) => entry.kind === 'tool_load')) return input
+  const before = input.before.flatMap((entry) => {
+    if (entry.kind !== 'tool_load' || entry.payload.source !== 'skill') return [entry]
+    const names = skillLoadNames(runContext, entry.payload.names)
+    if (names.length === 0) return []
+    log.info('skill tools loaded', { skill: entry.payload.skill, names })
+    return [{ ...entry, payload: { ...entry.payload, names } }]
+  })
+  return { ...input, before }
 }
 
 /** 带 pendingInput 的 trigger（用户与无人值守的输入）。 */
@@ -353,7 +373,28 @@ export class SessionRuns {
           onLoad: (toolCallId, names) => runContext.pendingLoads.set(toolCallId, { toolCallId, names, source: 'search' }),
         })
       : undefined
-    runContext.contributed = [...contributed, ...(search ? [{ tool: search, permissionClass: 'context-read' as const }] : [])]
+    // skill 工具加载了声明随它加载工具的内置 Skill 时，结果之后提交 tool_load（source skill，带该调用的 id；BR-56）。
+    const withSkillLoads = (item: ContributedTool): ContributedTool => {
+      if (item.tool.name !== SKILL_TOOL_NAME) return item
+      const tool = item.tool
+      return {
+        ...item,
+        tool: {
+          ...tool,
+          async execute(toolCallId, ...rest) {
+            const result = await tool.execute(toolCallId, ...rest)
+            const details = result.details as SkillToolDetails
+            const names = skillLoadNames(runContext, details.loadTools ?? [])
+            if (names.length > 0) {
+              runContext.pendingLoads.set(toolCallId, { names, source: 'skill', skill: details.name, toolCallId })
+              log.info('skill tools loaded', { skill: details.name, names, toolCallId })
+            }
+            return result
+          },
+        },
+      }
+    }
+    runContext.contributed = [...contributed.map(withSkillLoads), ...(search ? [{ tool: search, permissionClass: 'context-read' as const }] : [])]
     runContext.tools.set(runContext.contributed)
     runContext.tools.allow(new Set([...available.map((tool) => tool.name), ...(search ? ['tool_search'] : [])]))
   }
@@ -573,7 +614,11 @@ export class SessionRuns {
       if (event.kind === 'progress' && event.event.type === 'run_start') runId ??= event.event.runId
       if (event.kind === 'entry' && event.entry.kind === 'message' && event.entry.payload.role === 'user') acceptInput?.()
     })
-    const run = launch(runtime, request, pending)
+    const run = launch(
+      runtime,
+      runContext && request.trigger === 'submit' ? { ...request, input: admitSkillLoads(request.input, runContext) } : request,
+      pending,
+    )
     if (!waitForInput) off()
     if (runId === undefined) {
       off()
@@ -741,7 +786,8 @@ export class SessionRuns {
       if (!runtime?.isRunning) throw new NoActiveRunError()
       const expanded = await this.#options.context.expandInput(text, this.runScope(runtime) ?? (await this.scope(session)))
       if (expanded.kind === 'action') throw new AppError('bad-request', `${expanded.name} cannot be sent while a Run is in progress`)
-      runtime.steer(expanded.input)
+      const runContext = this.#runContexts.get(runtime)
+      runtime.steer(runContext ? admitSkillLoads(expanded.input, runContext) : expanded.input)
     } catch (error) {
       if (error instanceof NoActiveRunError) throw new AppError('no-active-run', error.message)
       throw error

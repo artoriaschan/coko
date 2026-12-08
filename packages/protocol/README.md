@@ -205,7 +205,7 @@ Artifact：`GET artifactPaths.list(id)` 返回 `{ artifacts: [{path,name,kind,si
 - `state_update` v2 `{ name, value }` 记录送达模型的状态快照，name 为 date、goal、todo_list、team、on_demand_tools 或 plan（执行中的计划，v2 新增；v1 原样迁移），null 表示清空。每条与同一 Run 中之后第一条 user message 的开头块按名称和顺序配对；时间线只隐藏已配对块，原始条目、导出与 headless stream-json 均保留；分叉仅随保留的配对消息复制该条目，快照不代替新 Session 的领域状态。旧应用读取时跳过未登记 kind 并报告 invalid entry，消息仍保留，降级后可能显示包装块。
 - `approval_request` v3 在 v2 之上增加可选的 `nested { parentToolCallId, label }`：嵌套调用（内置浏览器的函数）的请求，`toolCallId` 为 `<外层 id>.<序号>`，不对应模型消息里的工具调用，界面按 `parentToolCallId` 找到外层调用（[权限判定与审批](../../docs/subsystems/permissions.md#嵌套调用)）；v1、v2 原样迁移。
 - `plan` v2 在 v1（proposed、approved、rejected）之上增加 `completed`（带完成报告 `report`）与 `abandoned`，v1 原样迁移；`plan_phase` v1 记录 Session 计划阶段的一次转换：`{ phase: 'none' }`、`{ phase: 'planning' }` 或 `{ phase: 'executing', planId }`，当前阶段是有效条目中最后一条，没有时为 none。旧应用读取时跳过它们（未登记的 kind 或高于已知的版本）并报告 invalid entry。
-- `tool_load` v1 `{ names, source, toolCallId }` 记录对应工具结果提交后由宿主提交的加载事实；source 为 search 或 optimistic，乐观加载的工具结果本身仍为错误。加载集合从只应用回退的有效条目派生，压缩不删除加载事实；搜索输出的文字或 details 不作为来源。`on_demand_tools` State Update 的 value 是排序后的已公告工具名列表，与加载集合分开。
+- `tool_load` v2 `{ names, source, toolCallId }` 或 `{ names, source: 'skill', skill, toolCallId? }` 记录由宿主提交的加载事实；source 为 search 或 optimistic 时在对应工具结果提交后提交，乐观加载的工具结果本身仍为错误；source 为 skill 时是内置 Skill 被调用时加载它声明的工具（经 skill 工具时带其 toolCallId、在结果之后提交，经 `/<name>` 时没有 toolCallId、紧接 command 条目提交）。v1 原样迁移。加载集合从只应用回退的有效条目派生，压缩不删除加载事实；搜索输出的文字或 details 不作为来源。`on_demand_tools` State Update 的 value 是排序后的已公告工具名列表，与加载集合分开。
 - 新增进度类型必须在 `DETACHED_PROGRESS` 中登记（编译期穷尽）；客户端应忽略不认识的进度类型与条目 kind。
 - 本文的路由键、进度类型与错误码由 `src/readme.test.ts` 机械检查：新增而文档没有跟上时测试失败。
 

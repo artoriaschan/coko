@@ -72,6 +72,7 @@ describe('启动恢复与结果确认', () => {
     expect(entries.map(kindOf).slice(2)).toEqual([
       'run_start',
       'state_update',
+      'state_update',
       'user',
       'model_request',
       'assistant',
@@ -140,6 +141,7 @@ describe('启动恢复与结果确认', () => {
     expect(entries.map(kindOf).slice(1)).toEqual([
       'run_start',
       'state_update',
+      'state_update',
       'user',
       'model_request',
       'assistant',
@@ -176,6 +178,7 @@ describe('启动恢复与结果确认', () => {
     const entries = (await api.get(apiPaths.session(first.sessionId))).body.entries as SessionEntryRecord[]
     expect(entries.map(kindOf).slice(2)).toEqual([
       'run_start',
+      'state_update',
       'state_update',
       'user',
       'model_request',
