@@ -1,6 +1,6 @@
 import type { MessageKey } from '@coko/i18n'
 import { ToolCard, ToolOutput } from '@coko/ui'
-import { IconBrain, IconCode, IconListTree, IconListCheck, IconPlaylistAdd, IconChecklist, IconSend } from '@tabler/icons-react'
+import { IconBrain, IconCode, IconListTree, IconListCheck, IconPlaylistAdd, IconChecklist, IconSend, IconWorld } from '@tabler/icons-react'
 import * as React from 'react'
 import { hookBlock, ToolStateMeta, ToolStateDetail } from './tool-states.tsx'
 import { useI18n } from '../../app/i18n.tsx'
@@ -9,6 +9,7 @@ import { SearchToolBody, StructuredToolBody } from './structured-tool-details.ts
 import { OriginalIO, OriginalToolIO, ToolInspect } from './original-tool-io.tsx'
 import { AgentCard } from './agent-card.tsx'
 import { ToolImages } from './tool-image-details.tsx'
+import { BrowserToolBody, BrowserToolMeta, browserToolSummary } from './browser-tool-details.tsx'
 import { TerminalDetails } from './terminal-details.tsx'
 import { resultText, type TimelineItem } from './timeline.ts'
 import { useProcessDisclosure } from './process-disclosure.tsx'
@@ -25,6 +26,12 @@ interface ToolView {
   /** 摘要使用的参数字段，保持原文。 */
   summary: (args: Record<string, unknown>) => string | undefined
   body: (item: ToolItem, args: Record<string, unknown>) => React.ReactNode
+  /** 按调用整体给出的摘要；给出时失败也不改用输出首行。 */
+  itemSummary?: (item: ToolItem) => string | undefined
+  /** 标题行的附加信息。 */
+  meta?: (item: ToolItem) => React.ReactNode
+  /** 明细自己呈现结果里的图片，不再附通用图片画廊。 */
+  ownsImages?: true
 }
 
 const str = (value: unknown) => (typeof value === 'string' ? value : undefined)
@@ -170,6 +177,16 @@ const VIEWS: Record<string, ToolView> = {
     },
     body: (item) => <OriginalToolIO item={item} />,
   },
+  // 内置浏览器的脚本工具：站点、操作、截图与跳到网页（browser-tool-details.tsx）。
+  browser: {
+    icon: <IconWorld aria-hidden />,
+    title: 'browser.toolCard.title',
+    summary: () => undefined,
+    itemSummary: browserToolSummary,
+    meta: (item) => <BrowserToolMeta item={item} />,
+    body: (item) => <BrowserToolBody item={item} />,
+    ownsImages: true,
+  },
   task_list: { icon: <IconListCheck aria-hidden />, title: 'teams.tool.taskList', summary: () => undefined, body: (item) => <OriginalToolIO item={item} /> },
 }
 
@@ -294,6 +311,7 @@ function ToolCallCard({
   const totals = fileDiffTotals(item)
   const hasBody =
     item.call.name === 'bash' ||
+    item.call.name === 'browser' ||
     item.result !== null ||
     item.live?.partialResult !== undefined ||
     item.call.name === 'write' ||
@@ -307,7 +325,9 @@ function ToolCallCard({
       data-tool={item.call.name}
       icon={view.icon}
       title={t(typeof view.title === 'function' ? view.title(item) : view.title)}
-      summary={item.status === 'error' && output(item).trim() !== '' ? output(item).split('\n')[0] : view.summary(args)}
+      summary={
+        view.itemSummary ? view.itemSummary(item) : item.status === 'error' && output(item).trim() !== '' ? output(item).split('\n')[0] : view.summary(args)
+      }
       status={item.status}
       statusLabel={statusLabel}
       meta={
@@ -318,6 +338,7 @@ function ToolCallCard({
               <span className="text-destructive">{t('tool.fileDeleted', { count: totals.deleted })}</span>
             </span>
           )}
+          {view.meta?.(item)}
           <ToolStateMeta item={item} />
         </>
       }
@@ -333,7 +354,7 @@ function ToolCallCard({
       ) : (
         <GenericBody item={item} />
       )}
-      <ToolImages item={item} />
+      {!view.ownsImages && <ToolImages item={item} />}
       <ToolInspect onInspect={onInspect} />
     </ToolCard>
   )

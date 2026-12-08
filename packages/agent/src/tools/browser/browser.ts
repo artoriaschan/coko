@@ -58,6 +58,8 @@ export interface BrowserPort {
     },
     signal?: AbortSignal,
   ): Promise<BrowserCallAnswer>
+  /** 一次外层调用开始与结束（主进程据此显示与清除 Agent 操作提示，BR-13）。 */
+  activity(request: { sessionId: string; callId: string; active: boolean }): void
 }
 
 /** 主进程执行前发现网页已不在判定所用的站点；site 为网页当前的站点。 */
@@ -221,7 +223,8 @@ export function createBrowserTools(options: BrowserToolsOptions): {
       const stop = new AbortController()
       const timer = pausableTimer(limitMs, () => stop.abort(new Error('timeout')))
       const scriptSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
-      const calls: { fn: string; pageId?: string; ok: boolean }[] = []
+      /** 工具卡用的操作记录：函数、作用的网页与判定时的站点。 */
+      const calls: { fn: string; pageId?: string; site: string | null; ok: boolean }[] = []
       /** 截图与对话框不经脚本：按到达顺序收在宿主一侧，结果组装时放进结果（BR-38、BR-19）。 */
       const screenshots: ImageContent[] = []
       const notes: string[] = []
@@ -246,8 +249,11 @@ export function createBrowserTools(options: BrowserToolsOptions): {
             current = changed
             continue
           }
-          calls.push({ fn, ...(page ? { pageId: page.pageId } : {}), ok: !outcome.isError && changed === undefined })
-          if (outcome.isError || changed !== undefined || !details) throw new Error(textOf(outcome.content))
+          const ok = !outcome.isError && changed === undefined && details !== undefined
+          // tabs.open 作用于它新建的网页：工具卡据此跳到那个 tab；site 为最后一次判定的站点。
+          const pageId = page?.pageId ?? (ok ? (details?.value as { id?: unknown } | undefined)?.id : undefined)
+          calls.push({ fn, ...(typeof pageId === 'string' ? { pageId } : {}), site, ok })
+          if (!ok || !details) throw new Error(textOf(outcome.content))
           for (const dialog of details.dialogs ?? []) notes.push(dialogLine(fn, dialog))
           return details
         }
@@ -268,6 +274,7 @@ export function createBrowserTools(options: BrowserToolsOptions): {
         globals,
         ...(options.sandbox ? { wasm: loadQuickJSWasm(options.sandbox.wasmPath), workerUrl: options.sandbox.workerUrl } : {}),
       })
+      port.activity({ sessionId, callId: toolCallId, active: true })
       try {
         const result = await sandbox.execute(code, { signal: scriptSignal })
         const ended: BrowserEnding = result.ok
@@ -290,6 +297,7 @@ export function createBrowserTools(options: BrowserToolsOptions): {
       } finally {
         timer.clear()
         active.delete(toolCallId)
+        port.activity({ sessionId, callId: toolCallId, active: false })
         await sandbox.close()
       }
     },

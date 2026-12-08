@@ -28,6 +28,21 @@ it('脚本新开网页并读取标题与网址：请求经控制通道，结果�
   const result = resultOf(entries, 'b1')
   expect(result?.isError).toBe(false)
   expect(textOf(result)).toBe(await snapshot('open-and-info.txt'))
+  // 工具卡用的 details：每个函数作用的网页与站点（tabs.open 取新网页的 id）。
+  expect((result as { details?: unknown } | undefined)?.details).toEqual({
+    calls: [
+      { fn: 'tabs.open', pageId: '1', site: 'a.test', ok: true },
+      { fn: 'page.info', pageId: '1', site: 'a.test', ok: true },
+    ],
+    images: 0,
+    dropped: 0,
+    ended: 'ok',
+  })
+  // 主进程据 browser.activity 显示与清除操作提示（BR-13）：开始在第一个请求之前，结束在最后一个请求之后。
+  expect(h.main.activity).toEqual([
+    { sessionId, callId: 'b1', active: true, calls: 0 },
+    { sessionId, callId: 'b1', active: false, calls: 2 },
+  ])
   const [first] = await h.requests()
   expect(Object.values(first![0]!.sections ?? {}).join('\n')).toContain(SYSTEM_SENTENCE)
   // 工具定义（模型可见）：说明文字与参数。
@@ -325,6 +340,11 @@ it('用户中断 Run 时脚本立即终止，不再发出新的浏览器请求�
   )
   await expect.poll(() => h.main.cancels).toEqual([h.main.calls[0]!.requestId])
   expect(h.main.calls).toHaveLength(1)
+  // 中断后操作提示随外层调用结束而清除。
+  expect(h.main.activity.map(({ callId, active }) => ({ callId, active }))).toEqual([
+    { callId: 'i1', active: true },
+    { callId: 'i1', active: false },
+  ])
 })
 
 it('文本输出超过上限时保留开头并截断，全文落盘且路径在结果末尾；返回值仍在块内末尾（AC-16 的文本部分）', { timeout: 120_000 }, async () => {

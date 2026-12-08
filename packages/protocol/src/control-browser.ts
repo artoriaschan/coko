@@ -96,6 +96,15 @@ export const SidecarBrowserCall = Type.Object(
   strict,
 )
 export type SidecarBrowserCall = Static<typeof SidecarBrowserCall>
+/**
+ * 一次外层 browser 调用开始（active: true）与结束（active: false，含超时、出错与 Run 中断）：main 在其间给本次调用收到过请求的网页的工具栏
+ * 显示 Agent 操作提示（BR-13）。
+ */
+export const SidecarBrowserActivity = Type.Object(
+  { type: Type.Literal('browser.activity'), sessionId: Type.String({ minLength: 1 }), callId: Type.String({ minLength: 1 }), active: Type.Boolean() },
+  strict,
+)
+export type SidecarBrowserActivity = Static<typeof SidecarBrowserActivity>
 /** 脚本超时、Run 中断或放弃等待：主进程不再开始该请求剩余的步骤，也不回答。 */
 export const SidecarBrowserCallCancel = Type.Object({ type: Type.Literal('browser.call.cancel'), requestId: RequestId }, strict)
 export type SidecarBrowserCallCancel = Static<typeof SidecarBrowserCallCancel>

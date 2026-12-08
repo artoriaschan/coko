@@ -5,6 +5,7 @@ import {
   type BrowserImportDomains,
   type BrowserImportResult,
   type BrowserImportSource,
+  type BrowserPageRef,
   type BrowserPageView,
   type CokoBridge,
   type FetchProviderModelsResult,
@@ -83,6 +84,20 @@ if (location.protocol === 'coko-app:' && location.host === 'app') {
       }
       ipcRenderer.on(IPC.browserPages, handler)
       return () => void ipcRenderer.removeListener(IPC.browserPages, handler)
+    },
+    onBrowserReveal: (listener) => {
+      const handler = (_event: IpcRendererEvent, sessionId: unknown, pageId: unknown) => {
+        if (typeof sessionId === 'string' && typeof pageId === 'string') listener(sessionId, pageId)
+      }
+      ipcRenderer.on(IPC.browserReveal, handler)
+      return () => void ipcRenderer.removeListener(IPC.browserReveal, handler)
+    },
+    onBrowserAgentActive: (listener) => {
+      const handler = (_event: IpcRendererEvent, pages: unknown) => {
+        if (Array.isArray(pages)) listener(pages as BrowserPageRef[])
+      }
+      ipcRenderer.on(IPC.browserAgentActive, handler)
+      return () => void ipcRenderer.removeListener(IPC.browserAgentActive, handler)
     },
     clearBrowsingData: () => ipcRenderer.invoke(IPC.clearBrowsingData) as Promise<boolean>,
     listImportSources: () => ipcRenderer.invoke(IPC.listImportSources) as Promise<BrowserImportSource[]>,

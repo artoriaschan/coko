@@ -271,7 +271,8 @@ it('Electron: 重启后网页 tab 恢复且未选中的网页没有请求，选�
       ['/login', 'coko_e2e=signed-in'],
       ['/a', 'coko_e2e=signed-in'],
     ])
-  expect((await guests(launched)).map((guest) => guest.url)).toEqual([`${site.origin}/login`, `${site.origin}/a`])
+  // 服务端收到请求时导航尚未提交，容器的网址要等应答到达后才变。
+  await expect.poll(async () => (await guests(launched)).map((guest) => guest.url)).toEqual([`${site.origin}/login`, `${site.origin}/a`])
 
   // 归档再恢复：网页与 tab 都还在。
   await api(page, 'POST', `/api/sessions/${ids.Kept}/archive`, {})

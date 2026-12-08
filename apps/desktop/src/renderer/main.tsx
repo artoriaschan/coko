@@ -60,7 +60,7 @@ trackCompaction(contextStore, stream, (failure) =>
 )
 const bridge = window.coko
 // 内置浏览器的网页列表：主进程是权威数据（main/browser/pages.ts），这里保持镜像并对齐右栏布局。
-connectBrowserPages(bridge)
+connectBrowserPages(bridge, { displayedSessionId: () => chat.getState().activeSessionId })
 const settings = createSettingsStore({
   api,
   ...(bridge

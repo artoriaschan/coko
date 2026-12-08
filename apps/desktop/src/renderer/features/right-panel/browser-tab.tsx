@@ -1,5 +1,5 @@
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Input, Tooltip, TooltipContent, TooltipTrigger } from '@coko/ui'
-import { IconArrowUpRight, IconChevronLeft, IconChevronRight, IconDots, IconLoader2, IconRefresh, IconX } from '@tabler/icons-react'
+import { IconArrowUpRight, IconChevronLeft, IconChevronRight, IconDots, IconLoader2, IconRefresh, IconRobot, IconX } from '@tabler/icons-react'
 import * as React from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
@@ -9,6 +9,7 @@ import { IconButton } from '../../app/icon-button.tsx'
 import { createRendererLog } from '../../app/renderer-log.ts'
 import {
   activateBrowserPage,
+  agentActivePagesStore,
   browserPageKey,
   browserPagesStore,
   createBrowserPage,
@@ -106,6 +107,7 @@ function BrowserPage({ sessionId, tabKey, active }: { sessionId: string | null; 
   const key = sessionId === null ? null : browserPageKey(sessionId, pageId)
   const record = useStore(browserPagesStore, (state) => (sessionId === null ? undefined : state.sessions[sessionId]?.find((page) => page.id === pageId)))
   const mounted = useStore(mountedPagesStore, (state) => (key === null ? null : (state[key]?.page ?? null)))
+  const agentActive = useStore(agentActivePagesStore, (state) => key !== null && state.has(key))
   const webPage = React.useRef<WebPage | null>(null)
   const titleKey = sessionId === null ? null : browserTitleKey(sessionId, tabKey)
   const [nav, setNav] = React.useState<Navigation>({ url: record?.url ?? '', title: record?.title ?? '', back: false, forward: false })
@@ -269,7 +271,7 @@ function BrowserPage({ sessionId, tabKey, active }: { sessionId: string | null; 
             <IconRefresh aria-hidden className="size-4" />
           </IconButton>
         )}
-        <div className="relative flex min-w-0 flex-1 items-center">
+        <div className="relative flex min-w-28 flex-1 items-center">
           {loading && (
             <span role="status" aria-label={t('browser.loading')} className="pointer-events-none absolute left-2 flex text-muted-foreground">
               <IconLoader2 aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none" />
@@ -300,6 +302,19 @@ function BrowserPage({ sessionId, tabKey, active }: { sessionId: string | null; 
             }}
           />
         </div>
+        {/* Agent 操作提示（BR-13）：工具栏里的一段状态，不覆盖控件与网页；窄宽度下地址栏保留最小宽度、提示截断，全文在 title 与可访问名称里。 */}
+        {agentActive && (
+          <span
+            role="status"
+            aria-label={t('browser.agentActive')}
+            title={t('browser.agentActive')}
+            data-slot="browser-agent-active"
+            className="flex h-7 min-w-0 shrink items-center gap-1 px-1 text-ui-small text-muted-foreground"
+          >
+            <IconRobot aria-hidden className="size-4 shrink-0" />
+            <span className="truncate">{t('browser.agentActive')}</span>
+          </span>
+        )}
         <IconButton
           size="icon-sm"
           tooltipSide="bottom"

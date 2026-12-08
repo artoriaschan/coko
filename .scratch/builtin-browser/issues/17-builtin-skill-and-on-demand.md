@@ -34,5 +34,7 @@
   - 文档影响：`docs/subsystems/skills.md`（内置位置与优先级、只读与提供条件、`coko-load-tools`、新节“随 Skill 加载的工具”、`SkillInfo.scope`、界面来源、验证）；`docs/subsystems/commands.md`（内置 Skill 命令的来源为 skill、在 Skill 组，`command` 后的 `tool_load`）；`docs/subsystems/builtin-browser.md`（新节“显式调用与按需加载”、注册段、结构入口、验证）；`docs/subsystems/mcp.md`（browser 是按需 Host Tool、`tool_load` 的 skill 来源）；`GLOSSARY.md` 的 Skill 条目；`packages/protocol/README.md` 的 `tool_load` v2；`docs/TECH_STACK.md` 的打包资源；`docs/README.md` 摘要。
   - 与设计的差异：(a) `/browser` 的 `tool_load` 提交在 `command` 之后、展开后的 user message 之前（设计写“之后”）：pi 在 user message 之前以 system 消息声明工具变化，要让同一 Run 第一次请求就带 `browser`，加载必须在 user message 之前；后果是回退到这条消息时该加载与 `command` 条目一样保留，经 `skill` 工具的加载照常在回退区间内撤销。(b) 内置 Skill 只在 `browser` 注册的作用域里提供（有 main 的 Sidecar 的根 Session 与草稿）：无界面运行、standalone 与子 Session 里没有 browser，列出这个 Skill 只会误导模型；以 `ponytail` 注释标明今后有不依赖 browser 的内置 Skill 时改按声明的工具判断。(c) 按需目录分组名「内置浏览器」没有界面显示处（目录只给模型看），未加 i18n 键，模型看到 `Built-in browser`。(d) 追加指令里的 `/browser` 加载从下一轮起生效，不是送达后的那次请求。(e) 开发模式（`watchSidecar`）只在首次构建后复制内置 Skill，改 SKILL.md 需重启 dev。
   - 未验证：真实模型；`desktop-release`；Windows；回退、分叉、交接对 skill 来源加载的专门用例（沿用 `tool_load` 的通用规则，未为新来源重复）。
+  - 合并集成分支（含 18 号票）：`docs/README.md` 与 `docs/subsystems/builtin-browser.md` 的冲突按两边合并（摘要与 description 加“按需加载与内置 Skill”，验证清单保留 18 号票的条目并加本票两条）；18 号票新增的 E2E 用例（首次使用展开右栏）同样在会话建好后关闭按需加载开关。合并后 `tsc -b`、`check:docs` 通过；browser、Skill、命令相关 8 个集成文件 46 例通过；E2E `builtin-browser-agent`、`builtin-browser-cdp`、`builtin-browser-sessions` 3 文件 8 例通过，前台 0 次、Dock 0 次。
+
 
 Closed: true

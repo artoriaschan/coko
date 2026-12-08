@@ -4,6 +4,7 @@ import {
   MainBrowserPages,
   MainBrowserSessionsExist,
   SidecarBrowserCall,
+  SidecarBrowserActivity,
   SidecarBrowserCallCancel,
   SidecarBrowserSessionsDeleted,
   SidecarBrowserSessionsExistResult,
@@ -141,7 +142,9 @@ export const SidecarToMainMessage = Type.Union([
   SidecarBrowserSessionsDeleted,
   SidecarBrowserSessionsExistResult,
   SidecarBrowserCall,
+  SidecarBrowserActivity,
   SidecarBrowserCallCancel,
+  SidecarBrowserActivity,
 ])
 export type SidecarToMainMessage = Static<typeof SidecarToMainMessage>
 

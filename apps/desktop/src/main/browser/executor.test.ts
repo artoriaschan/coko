@@ -31,12 +31,14 @@ async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number
   })
   const loads: string[] = []
   const events: string[] = []
+  const targets: string[] = []
   const hosts = new Map<string, PageHost & { url: string; title: string }>()
   const state: FakeHostState = { dialogs: [], console: [], capture: async () => ({ data: 'AAAA', width: 800, height: 600 }) }
   const executor = createBrowserExecutor({
     pages,
     windowOpen: options.windowOpen ?? (() => true),
     sidecarPort: () => SIDECAR_PORT,
+    onTarget: (call, pageId) => targets.push(`${call.callId} ${call.sessionId} ${pageId} before ${loads.length} loads`),
     async host(sessionId, pageId) {
       events.push(`host ${sessionId} ${pageId}`)
       pages.activate(sessionId, pageId)
@@ -81,10 +83,19 @@ async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number
       },
       new AbortController().signal,
     )
-  return { pages, loads, events, run, state }
+  return { pages, loads, events, targets, run, state }
 }
 
 describe('浏览器请求的执行', () => {
+  it('在操作网页之前报告本次请求作用的网页（Agent 操作提示与首次使用的展开）；被拒绝的地址与不存在的网页不报告', async () => {
+    const h = await setup()
+    await h.run('s1', 'tabs.open', { url: 'https://a.test/' })
+    await h.run('s1', 'page.info', {}, '1')
+    await h.run('s1', 'tabs.open', { url: 'file:///etc/hosts' })
+    await h.run('s1', 'page.info', {}, '9')
+    expect(h.targets).toEqual(['b1 s1 1 before 0 loads', 'b1 s1 1 before 1 loads'])
+  })
+
   it('tabs.open 在该 Session 新开网页并加载网址，page.goto 导航，page.info 读标题与网址', async () => {
     const h = await setup()
     expect(await h.run('s1', 'tabs.open', { url: 'https://a.test/' })).toEqual({ ok: true, value: { id: '1', url: 'https://a.test/' } })
