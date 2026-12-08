@@ -1,6 +1,6 @@
 ---
 kind: reference
-description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、按需加载与内置 Skill /browser、pi-codemode 脚本环境、tabs / page 函数与 page 指针、bu.state / bu.click / bu.type 的状态文本、id、可操作性校验与回执、page.evaluate / waitFor / snapshot / 坐标与按键动作 / 截图 / console 与 JS 对话框回执、调试会话的生命周期与跨进程 iframe 的已知限制、嵌套调用与控制通道上的浏览器请求、时限、结果格式、page.cdp 与原始 CDP 拒绝名单、站点许可（Browser 规则、各模式、跨站跳转、tabs.list 的遮蔽）与站点复核、恢复与分发），Agent 操作时的工具栏提示、首次使用时展开右栏与 browser 工具卡。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
+description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、按需加载与内置 Skill /browser、pi-codemode 脚本环境、tabs / page 函数与 page 指针、bu.state / bu.click / bu.type 的状态文本、id、可操作性校验与回执、page.evaluate / waitFor / snapshot / 坐标与按键动作 / 截图 / console 与 JS 对话框回执、调试会话的生命周期与跨进程 iframe 的已知限制、嵌套调用与控制通道上的浏览器请求、时限、结果格式、page.cdp 与原始 CDP 拒绝名单、站点许可（Browser 规则、各模式、跨站跳转、tabs.list 的遮蔽）与站点复核、恢复与分发），Agent 操作时的工具栏提示、首次使用时展开右栏与 browser 工具卡，以及已知限制与风险。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
 lifecycle: active
 ---
 
@@ -179,7 +179,7 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 
 **截图经图片输出返回。** 这是与 browser-use 写法的第二处差异：`page.screenshot()` 的图片不经脚本，由 `browser` 工具直接收进结果的图片块（按调用顺序，每次调用至多 4 张，超出的丢弃，块后注明 `[<n> images dropped: at most 4 per call]`），脚本拿到 `{ image: <序号>, width, height }`，序号超过 4 时另带 `dropped: true`。主进程以 `capturePage` 截取网页的可见区域，缩放到长边不超过 1568 像素、编码为 JPEG（质量 80），5 秒不返回时以 `timeout` 抛 “page.screenshot: the page did not render a frame within 5 s.”。当前模型不接受图片输入时，`page.screenshot()` 不发请求，抛 “The current model does not accept images, so page.screenshot() is unavailable.”，同一脚本里的其他函数照常（模型能力取自每个 Run 的模型注册表）。
 
-**网页不在前台时。** 读取（`bu.state`、`page.evaluate`、`page.snapshot`、`page.console`）与坐标、按键动作不受网页是否可见影响。截图只在网页容器保持非零尺寸、在视口内时返回（内置浏览器规格 01 号证据）；右栏的网页层让未选中的 tab、收起的右栏与其他 Session 的网页都保持这种布局，未选中的网页照常截图（E2E 实测，右栏未打开时截取先前打开、现未选中的网页）。规格回退方向里的“截图前临时恢复显示”没有实现：布局约束下用不到，窗口最小化、被遮挡或位于其他桌面空间时的截图未测，由 5 秒上限兜底并报错。
+**网页不在前台时。** 读取（`bu.state`、`page.evaluate`、`page.snapshot`、`page.console`）与坐标、按键动作不受网页是否可见影响。截图只在网页容器保持非零尺寸、在视口内时返回（内置浏览器规格 01 号证据）；右栏的网页层让未选中的 tab、收起的右栏与其他 Session 的网页都保持这种布局，这些网页照常截图（E2E 实测：右栏展开时未选中的网页；右栏收起且所属 Session 不在主区时的网页）。规格回退方向里的“截图前临时恢复显示”没有实现：布局约束下用不到，窗口最小化、被遮挡或位于其他桌面空间时的截图未测，由 5 秒上限兜底并报错。
 
 **坐标、按键与焦点输入。** `page.clickAt` 经 CDP 鼠标事件（移动、按下、松开）点击；`page.typeText` 先读当前焦点（穿过 shadow root 与同源 iframe），是密码框时在任何输入事件之前以 `password-field` 失败，否则 `Input.insertText`；窗口不在前台时只有 CDP 鼠标点击过的输入框能接收插入，所以先 `page.clickAt` 再 `page.typeText`。`page.pressKey` 发一对按键事件，修饰键含 `Control`、`Meta` 或 `Alt` 时不插入字符（如 `page.pressKey('a', ['Meta'])`）；`page.scroll` 发一次鼠标滚轮事件。四者的回执与 `bu.*` 同一套观察：`[ok] clickAt (x, y)`、`[ok] typeText "<文字>"`、`[ok] pressKey <修饰键+键>`、`[ok] scroll (x, y) by dx=<n>, dy=<n>`，末尾 `-> navigated to <网址>` / `-> page changed` / `-> no change`。已知限制：跨站 iframe 里的焦点读不到，焦点在其中时 `page.typeText` 不能判断是否为密码框，按普通输入处理。
 
@@ -225,8 +225,22 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 
 **工具卡。** 对话里 `browser` 调用的工具卡标题为“浏览器”，标题行摘要为涉及的站点与操作序列（相邻的同名函数合并为 `×n`）；还没有结果（运行中、被拒绝）时为脚本首行，失败时也不改用输出首行。超时与中断在标题行另显示“已超时”“已中断”，运行中、失败、审批结果与其他工具卡一致。展开后依次是站点、操作、截图缩略图、脚本全文与输出。截图是结果里的图片块，按顺序对应 `details.calls` 中成功的 `page.screenshot`；站点对应该站点最后作用的、仍存在的网页。点击站点或缩略图展开右栏并选中该网页的 tab；网页已关闭时只显示文字或图片，不可点击。
 
+## 已知限制与风险
+
+- **应用窗口关闭后不可用。** 浏览器执行端与网页容器在主窗口里；窗口关闭后（macOS 上应用未退出）浏览器函数报 “The app window is closed, so the built-in browser is unavailable.”，控制通道断开时进行中的请求以同一原因失败。这句只给模型看，界面没有显示它的位置。
+- **full-access 加已登录的站点。** full-access 下站点不询问，网页内容即使被标为不可信，仍可能诱导模型以用户的登录身份在该站点上操作；这与 full-access 下命令不设防是同一语义。其他模式下，站点一经允许（含“允许一次”的那次调用），Agent 能以用户身份做该站点界面上能做的任何事。
+- **密码框限制拦不住什么。** 只有 `bu.type` 与 `page.typeText` 拒绝向密码框输入；`page.evaluate` 能读写密码框的值，`page.cdp` 能经 `Input.insertText` 等向它输入（[原始 CDP](#原始-cdp)）。
+- **跨进程 iframe。** 跨站 iframe 的内容读不到、不能按 id 操作（[调试会话](#agent-的浏览器脚本工具)中的已知限制）。
+- **站点判定只在执行之前。** 主进程在执行前按 `expectedSite` 复核；读取类函数（如 `bu.state`、`page.evaluate`）执行期间页面自己跳到别的站点时，返回值可能含新站点的内容，完成后不再比较一次。
+- **原始 CDP 是拒绝名单。** 名单外的命令放行，Electron 独有、协议定义里没有的域不受完整性守卫覆盖；`Page.disable`、`Runtime.disable` 等可能干扰页面感知与对话框接管；`page.cdp` 的大参数原样进入审批卡与 Hook。
+- **中止的粒度。** 脚本超时或 Run 中断时脚本立即终止、不再发出新的请求，但主进程里已经开始的那一个函数（例如一次 `bu.click`）执行完才停；不调用任何函数的纯计算死循环要到 `timeout_ms` 才结束。
+- **截图的前提。** 截图依赖网页层的布局约束；窗口最小化、被遮挡或位于其他桌面空间时未测，由 5 秒上限报错，截图前临时恢复显示没有实现。
+- **其他。** 调用进行中渲染层重新加载后，工具栏的操作提示要到下一次变化才恢复；`page.evaluate` 的结果是函数时会以 `arg` 再调用一次（函数表达式求值两次）；`page.snapshot` 没有单独的大小上限，只受结果文本截断约束。
+
 ## 验证
 
+- `apps/desktop/e2e/builtin-browser-acceptance.e2e.test.ts`：跨功能的联合场景，真实 Electron、faux 模型、本机静态页；新会话（default 模式、按需加载开关打开）里 `/browser` 展开内置 Skill 并让 `browser` 计为已加载，脚本打开表单页时出现站点审批卡，允许一次后读状态、按 id 输入并提交，服务端收到表单并写入登录 cookie；脚本随后在第二个网页上等待页面变化，期间用户切到另一个 Session，脚本读到变化且网页没有重新加载；重启后网页 tab 恢复，只有选中的网页加载并带登录 cookie；清除浏览数据后网页重新加载、不再带 cookie。
+- `apps/desktop/e2e/package-smoke.e2e.test.ts`：打包产物（`out/`）中 `/browser` 展开随包的内置 Skill 并加载 `browser`，脚本在随包的 QuickJS 沙箱里执行，网页容器加载本机静态页并读到状态。
 - `tests/integration/sidecar-browser-on-demand.test.ts`：真实 Sidecar；开关打开时第一次请求没有 `browser`、目录的 `Built-in browser` 分组列出它，经工具搜索加载后调用被执行、重启 Sidecar 后仍为已加载；开关关闭时直接提供、没有目录。其余 browser 集成用例与 E2E 关闭开关，`browser` 直接提供。
 - `tests/integration/sidecar-browser-skill.test.ts`：内置 Skill `browser` 的 `/browser` 展开与加载、`skill` 工具加载、停用与遮蔽（见 [Skills](skills.md#验证)）；正文的输出快照 `tests/fixtures/browser-tool/skill-body.md`。
 - `tests/integration/sidecar-browser-tool.test.ts`：真实 Sidecar 与真实 pi-codemode，faux 模型，`tests/integration/browser-main.ts` 扮演主进程应答浏览器请求；注册条件（根 Session 有、子代理、standalone 与无界面运行没有）、未定义的全局与报错行号、全新作用域、`tabs.*` 与 `page` 指针、`bu.*` 与其余 `page.*` 的参数与目标网页、6 次截图只有 4 张进结果并有说明、模型不接受图片时只有截图报错、函数对象被拒、对话框写进结果、跨 Session 的 id、`browser.activity` 的开始与结束（含中断）与 `details` 的网页和站点、请求不交叠、两种超时与取消、中断、截断与全文路径、不可信标记块与系统提示、调用中退出后的 Outcome Confirmation。
@@ -236,12 +250,12 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 - `apps/desktop/src/main/browser/executor.test.ts`：主进程执行端，网页列表用真实实现、网页容器与调试会话用替身；三个函数、请求作用的网页在操作之前报告（被拒绝的地址与不存在的网页不报告）、地址限制（五种被拒两种通过）、其他 Session 的网页、站点复核、窗口关闭、同一 Session 串行；`bu.*` 的分派、密码框的错误码与参数校验；其余 `page.*`：`page.typeText` 的密码框限制不发输入事件、坐标与按键动作的输入事件与回执（对照 `tests/fixtures/browser-tool/page-receipts.txt`）、`page.evaluate` 的取值、函数调用、页面异常与两种超时、`page.waitFor`、`page.snapshot`、截图与 5 秒上限、console 读后清空、对话框只交回执行期间的；`page.cdp` 名单外命令到达调试会话并返回结果，拒绝名单的全部条目（含大小写变体与按参数拒绝）不到达调试会话、错误码与文案，`Network.getCookies` 改为当前网址，`Page.navigate` 的地址限制，参数校验与 256 KB 上限，10 秒超时不阻塞后续请求与 1 MB 结果上限。`cdp-policy.test.ts`：协议定义里每个域都已分类。
 - `apps/desktop/e2e/builtin-browser-cdp.e2e.test.ts`：两个本机站点（127.0.0.1 嵌入 localhost 的 iframe），full-access 下脚本经 `page.cdp` 只读到 127.0.0.1 的 cookie，`Network.getAllCookies`、带 localhost 网址的 `getCookies`、`Storage.getCookies`、`Target.getTargets` 与指向 `file:` 的 `Page.navigate` 被拒，`Runtime.evaluate` 读到真实标题。
 - `apps/desktop/src/main/browser/perception/ax.test.ts`：页面感知对假调试会话（`testing/fake-debug-session.ts`）；状态文本的格式、新控件标记与超长时保留首尾，四种不可操作与遮挡者、跳转 / 有变化 / 无变化三种回执、输入的事件顺序、密码框不发输入事件、失效的 id。状态文本与回执对照独立维护的输出快照 `tests/fixtures/browser-tool/state.txt`、`receipts.txt`。
-- `apps/desktop/e2e/builtin-browser-agent.e2e.test.ts`：真实 Electron、打包后的 Sidecar（`dist/sidecar` 的 wasm 与工作线程入口）、本机静态页；脚本的 `page` 指向用户在右栏选中的网页，脚本新开的网页出现在右栏并加载；脚本读状态、按 id 输入并点击提交，服务端收到表单，密码框被拒且提交里为空；调试会话被分离、网页渲染进程崩溃后，下一次调用照常（分离一次、重新附着一次）；默认模式下同一表单脚本出现站点审批卡，点击允许一次后读状态、输入与点击不再询问，服务端收到表单；`page.evaluate` 读标题、`page.console` 读页面打印的日志且再读为空、函数对象被拒、同步死循环约 5 秒后抛错且之后的求值照常、坐标点击按钮弹出的 confirm 被接受并写进结果、点击文本框后 `page.typeText` 输入、Tab 到密码框后 `page.typeText` 被拒且值为空、滚动、`page.snapshot`、右栏未打开时对未选中的网页截图（JPEG，尺寸与回执一致，长边不超过 1568）；首次使用时右栏收起则展开并选中脚本新开的网页（脚本还在等加载时），用户切到自己的网页后 Agent 再开网页不改选中项；操作期间工具栏有提示，用户照常输入，中断 Run 后提示消失、网页与选中项不变；工具卡的站点跳到网页，网页关闭后不可点击。
-- `apps/desktop/src/renderer/features/conversation/approval-panel.browser.test.tsx`：Browser Mode，站点审批卡的标题、说明与触发的函数（中英文），卡片的可访问名称，“总是允许”的规则，脚本全文的键盘展开且不触发允许。
+- `apps/desktop/e2e/builtin-browser-agent.e2e.test.ts`：真实 Electron、打包后的 Sidecar（`dist/sidecar` 的 wasm 与工作线程入口）、本机静态页；脚本的 `page` 指向用户在右栏选中的网页，脚本新开的网页出现在右栏并加载；脚本读状态、按 id 输入并点击提交，服务端收到表单，密码框被拒且提交里为空；调试会话被分离、网页渲染进程崩溃后，下一次调用照常（分离一次、重新附着一次）；默认模式下同一表单脚本出现站点审批卡，点击允许一次后读状态、输入与点击不再询问，服务端收到表单；`page.evaluate` 读标题、`page.console` 读页面打印的日志且再读为空、函数对象被拒、同步死循环约 5 秒后抛错且之后的求值照常、坐标点击按钮弹出的 confirm 被接受并写进结果、点击文本框后 `page.typeText` 输入、Tab 到密码框后 `page.typeText` 被拒且值为空、滚动、`page.snapshot`、对未选中的网页截图（JPEG，尺寸与回执一致，长边不超过 1568），收起右栏并切到另一个 Session 后对原 Session 的网页截图；首次使用时右栏收起则展开并选中脚本新开的网页（脚本还在等加载时），用户切到自己的网页后 Agent 再开网页不改选中项；操作期间工具栏有提示，用户照常输入，中断 Run 后提示消失、网页与选中项不变；工具卡的站点跳到网页，网页关闭后不可点击。
+- `apps/desktop/src/renderer/features/conversation/approval-panel.browser.test.tsx`：Browser Mode，站点审批卡的标题、说明与触发的函数（中英文），卡片的可访问名称，“总是允许”的规则，脚本全文的键盘展开且不触发允许，390px（中文暗色、英文亮色）下卡片与按钮不越界。
 - `apps/desktop/src/shared/browser-address.test.ts`：地址栏补全与校验、各协议与 Sidecar 端口的本机写法。
 - `apps/desktop/src/main/browser/pages.test.ts`：网页列表按 Session 分配 id、重启后恢复为未加载、id 不复用、永久删除、变化通知、文件权限、损坏改名与写入失败重试；Agent 首次使用只记一次并跨重启保留。
 - `tests/integration/sidecar-browser-sessions.test.ts`：真实 Sidecar；永久删除含子 Session 的树时发一条 `browser.sessions-deleted`、归档与恢复不发、`browser.sessions-exist` 回答不存在的 id。
-- `apps/desktop/src/renderer/features/right-panel/browser-tab.browser.test.tsx`：Browser Mode，网页容器与主进程的网页列表用替身（`testing/fake-web-page.tsx`，Browser Mode 的共用 setup 为每个用例接上一个新的列表替身）；工具栏状态、提示、加载中与加载失败、中英文、明暗主题与 390px 宽度、键盘。
+- `apps/desktop/src/renderer/features/right-panel/browser-tab.browser.test.tsx`：Browser Mode，网页容器与主进程的网页列表用替身（`testing/fake-web-page.tsx`，Browser Mode 的共用 setup 为每个用例接上一个新的列表替身）；工具栏状态、提示、加载中与加载失败、中英文、明暗主题与 390px 宽度、键盘；Agent 操作提示在 390px（中文暗色、英文亮色）下截断、不溢出、不遮挡地址栏，对比度不低于 4.5:1。
 - `apps/desktop/src/renderer/features/right-panel/browser-tabs.browser.test.tsx`：真实 App 的 Browser Mode，网页容器用替身；多个网页 tab 的打开与地址栏焦点、各自导航与标题、选中、排序、全屏与展开收起不重新挂载、关闭即销毁、新窗口成为新 tab；恢复的网页 tab 标题取自主进程记录、只加载选中的网页、其他 Session 的网页不出现；首次使用的展开只作用于主区显示的 Session、之后不改选中项；操作提示只在被操作的网页出现、不与工具栏控件重叠、结束后消失。
 - `apps/desktop/src/renderer/features/conversation/browser-tool-card.browser.test.tsx`：真实 App 的 Browser Mode，构造的 `details` 与图片块；标题行的站点与操作、展开后的站点、缩略图、脚本与输出，点击（含键盘）跳到网页、已关闭的网页不可点击；运行中、失败、超时、中断与被拒绝；中英文、明暗主题与 390px 宽度。
 - `apps/desktop/e2e/builtin-browser-sessions.e2e.test.ts`：真实 Electron 与本机静态页服务，以服务端收到的请求为判据；切到别的 Session 后心跳不中断、网页不可见（透明）、切回时同一容器且没有重新加载，右栏只显示本 Session 的网页；分叉、交接产生的新 Session 没有网页，回退不改变网页；渲染层重新加载后网页恢复并重新加载；伪造的容器不加载网址、认领被拒、10 秒后关闭；重启后 tab 顺序与选中项恢复、只有选中的网页发出请求、选中另一个后加载且带之前的 cookie；归档后列表仍在；永久删除后容器销毁、`pages.json` 与右栏布局键清除。

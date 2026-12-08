@@ -163,6 +163,27 @@ describe('内置浏览器的站点审批（嵌套的 browser_function）', () =>
     expect(functionRow()).toEqual(['触发的函数', 'tabs.open'])
   })
 
+  it.each([
+    ['zh', 'dark'],
+    ['en', 'light'],
+  ] as const)('390px（%s、%s）：站点审批卡不溢出，按钮都在视口内', async (locale, theme) => {
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    await page.viewport(390, 700)
+    try {
+      await renderSite(locale)
+      const card = document.querySelector<HTMLElement>('[data-slot="approval-card"]')!
+      await expect
+        .element(page.getByRole('region', { name: locale === 'zh' ? '允许 Agent 在 a.test 上读取和操作？' : 'Allow the agent to read and act on a.test?' }))
+        .toBeVisible()
+      expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth)
+      expect(card.getBoundingClientRect().right).toBeLessThanOrEqual(390)
+      for (const button of card.querySelectorAll('button')) expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(390)
+    } finally {
+      document.documentElement.classList.remove('dark')
+      await page.viewport(1280, 800)
+    }
+  })
+
   it('脚本全文默认收起，可用键盘展开；在展开控件上按 Enter 不会允许', async () => {
     const answers: string[] = []
     await renderSite('en', answers)

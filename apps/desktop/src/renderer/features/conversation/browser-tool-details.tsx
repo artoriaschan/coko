@@ -7,7 +7,7 @@ import { imagesOf, toolResultContent } from './tool-image-details.tsx'
 import { resultText, type TimelineItem } from './timeline.ts'
 import './browser-tool-details.css'
 
-// browser 工具卡（用户故事 47）：结果 details 的 calls（packages/agent/src/tools/browser/browser.ts：每个函数的 fn、作用的网页 pageId、判定时的站点 site、ok）
+// browser 工具卡：结果 details 的 calls（packages/agent/src/tools/browser/browser.ts：每个函数的 fn、作用的网页 pageId、判定时的站点 site、ok）
 // 给出涉及的站点与操作序列；结果里的图片块是截图，按顺序对应 calls 中成功的 page.screenshot。点击站点或缩略图展开右栏并选中该网页；网页已关闭时只显示。
 // details 不随 schema 版本约束（渲染层对缺字段容错）：没有 details（运行中、被拒绝）时标题行用脚本首行。
 

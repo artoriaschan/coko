@@ -2,7 +2,7 @@
 kind: decision
 description: "内置浏览器由宿主工具驱动：网页是右栏里的 <webview>，Agent 经一个按需加载的浏览器脚本工具在 pi-codemode 虚拟机中写脚本，浏览器函数回主进程经进程内调试会话执行，站点许可在每次函数执行前判定；否决插件或 MCP 形态、browser-use 的 Python 库、官方 TypeScript 包当依赖、WebContentsView、离散工具、浏览器子代理与远程调试端口。修改浏览器的集成形态、脚本执行环境、页面容器、执行端的进程位置或调试通道时回看。"
 status: accepted
-implementation: partial
+implementation: implemented
 lifecycle: active
 category: architecture
 ---
@@ -60,6 +60,8 @@ category: architecture
 
 验证方式：真实 Sidecar 的集成测试由 harness 扮演主进程应答浏览器请求，覆盖注册条件、脚本隔离与限额、站点判定与执行中途审批、按需加载；主进程执行端以假调试会话做单元测试，覆盖页面感知、可操作性、地址限制与 CDP 拒绝名单；Electron E2E 用本机静态页覆盖真实网页上的操作、后台 Session、跨重启与受限行为。
 
+**实施证据（2026-12-09）。** 决定中的五项均已落地，行为见 [内置浏览器](../subsystems/builtin-browser.md)：`browser` 是按需加载的宿主工具，只在有主进程的根 Session 注册，内置 Skill `/browser` 随应用分发（`tests/integration/sidecar-browser-on-demand.test.ts`、`sidecar-browser-skill.test.ts`、`sidecar-browser-tool.test.ts` 的注册条件）；脚本在 pi-codemode 的 QuickJS 虚拟机中执行，打包产物里同样可用（`sidecar-browser-tool.test.ts`、`apps/desktop/e2e/package-smoke.e2e.test.ts`）；浏览器函数经控制通道回主进程，以进程内调试会话执行，页面感知搬自 browser-use 官方 TypeScript 版并保留许可（`apps/desktop/src/main/browser/executor.test.ts`、`perception/ax.test.ts`、`apps/desktop/e2e/builtin-browser-agent.e2e.test.ts`）；网页是右栏的 `<webview>`，持久分区、归属 Session、主进程权威列表（`builtin-browser.e2e.test.ts`、`builtin-browser-sessions.e2e.test.ts`）；站点许可在每次函数执行前经嵌套调用判定，原始 CDP 拒绝名单不受模式与规则影响（`sidecar-browser-approvals.test.ts`、`sidecar-browser-site-rules.test.ts`、`builtin-browser-cdp.e2e.test.ts`）。跨功能的联合场景见 `apps/desktop/e2e/builtin-browser-acceptance.e2e.test.ts`。未自动验证：真实模型的使用效果、真实钥匙串授权框与真实 Chrome 数据（后两项有手动验证）。实现中留下的限制（读取类函数完成后不再比较站点、拒绝名单之外的命令放行等）记在子系统文档的已知限制与风险，不改变本页的决定。implementation 改为 implemented。
+
 ## 来源与后继
 
-确认依据为 2026-12-07 的设计讨论与规格确认（本页已提炼）以及第一、第二张验证票的实测结论。当前行为见 [内置浏览器](../subsystems/builtin-browser.md)；相关约束见 [ADR 0017](0017-plugins-declarative-user-installed.md)、[ADR 0005](0005-permission-mode-and-sandbox.md)、[ADR 0013](0013-external-hooks-tighten-only.md)、[ADR 0019](0019-headless-runs-deny-approvals.md)。用户于 2026-12-08 批准本页；04、05、06 号实施票已按它落地，其余部分待实施。
+确认依据为 2026-12-07 的设计讨论与规格确认（本页已提炼）以及第一、第二张验证票的实测结论。当前行为见 [内置浏览器](../subsystems/builtin-browser.md)；相关约束见 [ADR 0017](0017-plugins-declarative-user-installed.md)、[ADR 0005](0005-permission-mode-and-sandbox.md)、[ADR 0013](0013-external-hooks-tighten-only.md)、[ADR 0019](0019-headless-runs-deny-approvals.md)。用户于 2026-12-08 批准本页。

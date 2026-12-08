@@ -12,18 +12,27 @@
 
 **Status:** ready-for-agent
 
-- [ ] 跨票联合场景：新会话里用 `/browser` 让 Agent 打开本机页面、读状态、填表并提交；途中出现站点审批并允许；切到另一个 Session 后原 Session 的 Agent 继续操作（AC-33 的完整场景）；重启后网页列表与登录态还在；清除浏览数据后退出登录。
-- [ ] AC-01 至 AC-44 逐条复核并记录各自的证据位置；各票里标注为“对应部分”的场景在这里确认合起来完整覆盖。
-- [ ] 不使用浏览器的用户：没有打开过浏览器页的 Session 里，模型请求、上下文用量和界面与本功能之前一致，除按需目录里多出的一个分组。
-- [ ] Playwright MCP 预设照常可用，与内置浏览器同时启用时两者互不影响；Headless Run、Subagent、Teammate 的行为与本功能之前一致。
-- [ ] 中文与英文界面下，界面文案表的每一行与实际界面一致；明暗主题与 390px 宽度下不重叠、不裁切。按 UI 调试约定静默验证，说明哪些交互未在真实指针或原生层验证。
-- [ ] 真实模型：用一个真实模型完成一次读页面并填表的任务，结果单独报告；没有 Key、未运行或未通过的报告为未验证。
-- [ ] 对构建产物执行 smoke test：打包后的应用里脚本可以执行，内置 Skill 可以被发现，网页可以加载。
-- [ ] 当前文档中与本功能不符的说法已改为实现后的行为；核对各票的文档改动一致；正式文档不链接任务材料；判断是否有新的长期决定需要提炼为 ADR。
-- [ ] 规格的已知限制与风险写入子系统文档，含 full-access 加已登录站点的风险、密码框限制拦不住什么、应用窗口关闭后不可用。
-- [ ] `pnpm run check:docs` 通过，并从 AGENTS.md、docs/README 到正文依次读回，核验链接与语义。
-- [ ] 证据按[证据模板](../../../docs/templates/evidence.md)记录；记录本地验证结果与未覆盖风险，区分已提交、已推送与未发布状态。规格状态的变更由用户确认。
+- [x] 跨票联合场景：新会话里用 `/browser` 让 Agent 打开本机页面、读状态、填表并提交；途中出现站点审批并允许；切到另一个 Session 后原 Session 的 Agent 继续操作（AC-33 的完整场景）；重启后网页列表与登录态还在；清除浏览数据后退出登录。
+- [x] AC-01 至 AC-44 逐条复核并记录各自的证据位置；各票里标注为“对应部分”的场景在这里确认合起来完整覆盖。
+- [x] 不使用浏览器的用户：没有打开过浏览器页的 Session 里，模型请求、上下文用量和界面与本功能之前一致，除按需目录里多出的一个分组。
+- [x] Playwright MCP 预设照常可用，与内置浏览器同时启用时两者互不影响；Headless Run、Subagent、Teammate 的行为与本功能之前一致。
+- [x] 中文与英文界面下，界面文案表的每一行与实际界面一致；明暗主题与 390px 宽度下不重叠、不裁切。按 UI 调试约定静默验证，说明哪些交互未在真实指针或原生层验证。
+- [x] 真实模型：用一个真实模型完成一次读页面并填表的任务，结果单独报告；没有 Key、未运行或未通过的报告为未验证。
+- [x] 对构建产物执行 smoke test：打包后的应用里脚本可以执行，内置 Skill 可以被发现，网页可以加载。
+- [x] 当前文档中与本功能不符的说法已改为实现后的行为；核对各票的文档改动一致；正式文档不链接任务材料；判断是否有新的长期决定需要提炼为 ADR。
+- [x] 规格的已知限制与风险写入子系统文档，含 full-access 加已登录站点的风险、密码框限制拦不住什么、应用窗口关闭后不可用。
+- [x] `pnpm run check:docs` 通过，并从 AGENTS.md、docs/README 到正文依次读回，核验链接与语义。
+- [x] 证据按[证据模板](../../../docs/templates/evidence.md)记录；记录本地验证结果与未覆盖风险，区分已提交、已推送与未发布状态。规格状态的变更由用户确认。
 
 ## Comments
 
 - 2026-12-07：用户确认 20 票的拆分及阻塞关系。本票发布到本地 Markdown tracker，尚未实施，验收项均未完成。
+- 2026-12-09：实施完成，关闭。证据见 [20 号验收记录](../evidence/20-integrated-acceptance.md)（AC-01 至 AC-44 逐条的证据位置与结论）。
+  - 新增与修正的测试：`apps/desktop/e2e/builtin-browser-acceptance.e2e.test.ts`（跨票联合场景：新会话 `/browser`、站点审批允许一次、读状态填表提交、切到另一个 Session 时脚本继续读到变化且网页未重新加载、重启后网页列表与登录 cookie、清除浏览数据后退出登录；首跑通过）；`builtin-browser-agent.e2e.test.ts` 的截图用例按 18 号后的行为修正前提（对未选中的网页截图；收起右栏并切到另一个 Session 后对原 Session 的网页截图），把网页层隐藏改为 `display: none` 的变异下失败、还原后通过；`package-smoke.e2e.test.ts` 新增产物中 `/browser` → 脚本执行 → 网页加载并读到状态；Browser Mode 新增 Agent 操作提示与站点审批卡在 390px（中文暗色、英文亮色）下的断言（补 14、18 号票留下的未验证项）。
+  - 实际执行：E2E `builtin-browser*` 6 文件、`right-panel-persistence`、`right-panel-menu`、`mcp-browser`、`skills`、`commands`、`third-party-notices` 共 12 文件 24 例通过，`package-smoke` 7 例通过，前台 0 次、Dock 0 次；集成全量 164 文件 735 例通过（1 skipped）；Browser Mode 84 文件 661 例、`ui-browser` 审批 15 例通过；`test:unit` 250 文件中 `scripts/desktop-dev-start.test.ts`（既有，待审查项）失败，`scripts/source-references.test.ts` 因 18 号票源码注释引用“用户故事 47”失败，本票改写两处注释后通过；`typecheck`、`lint`、`check:docs`（526 文件 0 问题）通过。静默 UI 调试（`COKO_E2E_BACKGROUND=1`、临时 COKO_HOME 与 userData，agent-browser 经 CDP）截图核对了加载失败页、tab 标题、更多菜单与 390px 布局，结束后进程全部关闭。界面文案表 21 行逐条对照源码，20 行一致，“窗口已关闭”的中文没有显示位置（该句只给模型）。
+  - 文档：`docs/subsystems/builtin-browser.md` 新增“已知限制与风险”、更正截图前提的措辞、验证清单补联合场景与产物 smoke；`headless.md`、`recovery.md`、`context.md`、`packages/agent/README.md`（`runNested` / `judge`）与 `docs/README.md` 摘要同步；ADR 0030 implementation 改为 implemented 并追加实施证据，ADR 索引同步。其余子系统文档、术语表与包说明核对无需修改。没有新的长期决定需要立 ADR。
+  - 完成依据：AC-01 至 AC-44 全部有自动化证据并通过，未发现规格不符。票面“除按需目录里多出的一个分组”比规格窄：不使用浏览器的根 Session 还多出 `tool_search`、`skill` 工具与 `<available_skills>` 的内置条目、系统提示的 `browser` 段，分别是 BR-53、BR-50、BR-39 的要求，按规格判定为一致。
+  - 未验证：真实模型（仓库与 worktree 内没有测试用 Key）；真实钥匙串与真实 Chrome 数据（沿用 02、19 号证据）；真实指针与原生层；真实 `@playwright/mcp`；`desktop-release`；Windows。待审查项中的代码缺陷未修，已写入子系统文档的已知限制。规格状态未改，由用户确认。
+  - 提交于 worktree 分支，未推送。
+
+Closed: true
