@@ -58,18 +58,29 @@ export class FakeWebPage extends EventTarget implements WebPage {
   }
 }
 
-/** 替身容器与它首次挂载时收到的 src。 */
+/**
+ * 替身容器与每次挂载收到的 src。第一个挂载的容器是 page，之后每挂载一个新建一个替身；
+ * pages 按挂载顺序记录全部替身，live 是仍挂载着的替身（卸载即网页被销毁）。
+ */
 export function createFakeWebPage() {
   const page = new FakeWebPage()
   const mounts: string[] = []
+  const pages: FakeWebPage[] = []
+  const live = new Set<FakeWebPage>()
   const Surface: WebPageSurface = ({ src, onPage }) => {
     // 只在挂载时接收 src：之后的导航经 loadURL，与 <webview> 一致。
     React.useLayoutEffect(() => {
+      const current = pages.length === 0 ? page : new FakeWebPage()
+      pages.push(current)
+      live.add(current)
       mounts.push(src)
-      onPage(page)
-      return () => onPage(null)
+      onPage(current)
+      return () => {
+        live.delete(current)
+        onPage(null)
+      }
     }, [])
     return <div data-testid="fake-web-page" className="flex-1" />
   }
-  return { page, mounts, Surface }
+  return { page, pages, live, mounts, Surface }
 }

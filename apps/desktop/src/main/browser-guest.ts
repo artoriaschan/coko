@@ -111,14 +111,21 @@ function handleDialogs(guest: WebContents): void {
 }
 
 /**
- * 网页容器自身：页面发起的主框架跳转在 will-navigate 按地址规则拦下；新窗口暂不打开；
+ * 网页容器自身：页面发起的主框架跳转在 will-navigate 按地址规则拦下；新窗口不创建，放行的目标交给浏览器页在同一 Session 新开网页 tab；
  * HTTP 认证不应答（Electron 默认取消，页面显示服务器的 401 内容）；离开确认不拦住导航；JS 对话框由 handleDialogs 接受。
  * 地址栏的导航与重定向、子框架、脚本请求不经过 will-navigate，由 guardBrowserRequests 在请求层拦截。
  * file: 由 Chromium 在网页进程里直接拒绝，不到达这里。
  */
 export function hardenBrowserGuest(contents: WebContents, sidecarPort: () => number | undefined): void {
-  // ponytail: 新窗口一律拒绝；改为同一 Session 的新网页由多网页的实施接入（BR-16）。
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // BR-16：新窗口一律不创建；目标是 http(s) 且不指向 Sidecar 端口时，通知浏览器页新开 tab，否则提示被拦截。
+  contents.setWindowOpenHandler(({ url, disposition }) => {
+    if (isBlockedUrl(url, sidecarPort())) reportBlocked(contents, url)
+    else {
+      log.info('page window opened as tab', { webContentsId: contents.id, disposition, url: withoutQuery(url) })
+      contents.hostWebContents?.send(IPC.browserOpenWindow, contents.id, url)
+    }
+    return { action: 'deny' }
+  })
   contents.on('will-navigate', (event, url) => {
     if (!isBlockedUrl(url, sidecarPort())) return
     event.preventDefault()

@@ -70,6 +70,13 @@ if (location.protocol === 'coko-app:' && location.host === 'app') {
       ipcRenderer.on(IPC.browserBlocked, handler)
       return () => void ipcRenderer.removeListener(IPC.browserBlocked, handler)
     },
+    onBrowserOpenWindow: (listener) => {
+      const handler = (_event: IpcRendererEvent, webContentsId: unknown, url: unknown) => {
+        if (typeof webContentsId === 'number' && typeof url === 'string') listener(webContentsId, url)
+      }
+      ipcRenderer.on(IPC.browserOpenWindow, handler)
+      return () => void ipcRenderer.removeListener(IPC.browserOpenWindow, handler)
+    },
     clearBrowsingData: () => ipcRenderer.invoke(IPC.clearBrowsingData) as Promise<boolean>,
     listImportSources: () => ipcRenderer.invoke(IPC.listImportSources) as Promise<BrowserImportSource[]>,
     listImportDomains: (sourceId, profileId) => ipcRenderer.invoke(IPC.listImportDomains, sourceId, profileId) as Promise<BrowserImportDomains>,

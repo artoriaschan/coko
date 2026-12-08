@@ -37,5 +37,6 @@
   - 文档影响：`docs/subsystems/builtin-browser.md` 新增“从 Chrome 导入登录状态”一节（来源、范围、触发方式、解密、跳过、失败表现、IPC、日志、测试钩子），结构入口、工具栏与验证清单同步；`docs/tech-stack/desktop-delivery.md` 新增“随包钥匙串读取模块”；`docs/TECH_STACK.md` 桌面端表补钥匙串读取与 `node:sqlite` 两行（不新增 npm 依赖）；`docs/README.md` 内置浏览器摘要补导入。
   - 未自动验证：真实钥匙串授权框与真实 Chrome 数据（引用 [02 号证据](../evidence/02-chrome-cookie-import.md) 的手动结果）；应用内经 `keychain.node` 读真实条目的全流程（测试只走钩子，模块只验证了加载与“条目不存在”）；签名构建下访问列表里记录的身份；Intel Mac；真实指针 hover 与原生层；`e2e-release/release.e2e.test.ts` 只在钩子列表里加了两个名字，未运行（需完整 make）。
   - 待用户确认：（1）读钥匙串改为仓库内 C 模块，构建机需要 Xcode 命令行工具的 clang，缺少时构建失败；`docs/TECH_STACK.md` 已选但未接入的原生依赖是 koffi，本票没有引入它，若希望统一到 koffi，只需替换 main 里加载模块的那一处。（2）规格界面文案表之外补的文案：「更多」、「来源」、「搜索站点」、「导入」、无来源、读不出、无站点、无匹配、读取中（中英文见 `packages/i18n/src/dictionaries/domains/browser.ts`）；“读不出”的提示与“钥匙串被拒”并列。（3）域名列表不使用公共后缀表：只把已列出上级的子域名并入，`a.github.io` 与 `b.github.io` 仍分别列出。
+  - 合入 `claude/builtin-browser`（含 07 号票的多网页 tab）后：`browser-tab.tsx` 的导入与组件签名冲突、`builtin-browser.md` 的摘要、结构入口与验证清单冲突已解决（更多菜单随每个网页 tab 的工具栏出现）；重跑 typecheck、lint、check:docs，i18n / main / shared 单元 168 例，settings 与 right-panel 的 Browser Mode 29 文件 204 例（系统 Chrome），`builtin-browser` 与 `builtin-browser-import` E2E 2 文件 6 例，均通过。
 
 Closed: true

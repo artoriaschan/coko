@@ -70,3 +70,12 @@ it('keeps instances of kinds declared multi-instance and drops tab keys that do 
   // 同一记录在 plan 仍为单实例时：实例标识不能冒充单例页面，只保留 jobs 与 plan。
   expect(parseRightPanelLayout(stored, ['start', 'plan', 'jobs'])).toEqual({ tabs: ['jobs', 'plan'], active: 'jobs', expanded: true, mode: 'normal' })
 })
+
+it('treats the browser page as multi-instance: each web page is its own browser:<instance> tab and a bare browser key is dropped', () => {
+  expect(parseRightPanelLayout({ tabs: ['browser:a', 'plan', 'browser:b', 'browser'], active: 'browser:b', expanded: true, mode: 'normal' })).toEqual({
+    tabs: ['browser:a', 'plan', 'browser:b'],
+    active: 'browser:b',
+    expanded: true,
+    mode: 'normal',
+  })
+})

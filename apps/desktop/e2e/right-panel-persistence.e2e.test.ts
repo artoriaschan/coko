@@ -34,8 +34,9 @@ it('Electron: restores per-Session tabs and fullscreen after restart and isolate
   await panel.getByRole('button', { name: /^(新标签页|New tab)$/ }).click()
   await panel.getByRole('tab', { name: /^(开始|Start)$/ }).press('ControlOrMeta+Shift+ArrowLeft')
   await panel.getByRole('button', { name: /^(全屏|Fullscreen)$/ }).click()
+  // 浏览器页是多实例页面，网页 tab 的标识为 browser:<实例>。
   expect(await page.evaluate((id) => JSON.parse(localStorage.getItem(`coko.right-panel.v1.${id}`)!), ids[0])).toEqual({
-    tabs: ['start', 'browser'],
+    tabs: ['start', expect.stringMatching(/^browser:.+/)],
     active: 'start',
     expanded: true,
     mode: 'fullscreen',
@@ -63,12 +64,8 @@ it('Electron: restores per-Session tabs and fullscreen after restart and isolate
   await page.getByRole('button', { name: 'Saved layout', exact: true }).click()
   await page.getByRole('button', { name: /^(打开侧边栏|Open sidebar)$/ }).waitFor()
   expect(await page.evaluate((id) => localStorage.getItem(`coko.right-panel.v1.${id}`), ids[0])).toBeNull()
-  expect(await page.evaluate((id) => JSON.parse(localStorage.getItem(`coko.right-panel.v1.${id}`)!), ids[1])).toEqual({
-    tabs: ['browser'],
-    active: 'browser',
-    expanded: true,
-    mode: 'normal',
-  })
+  const other = await page.evaluate((id) => JSON.parse(localStorage.getItem(`coko.right-panel.v1.${id}`)!), ids[1])
+  expect(other).toEqual({ tabs: [expect.stringMatching(/^browser:.+/)], active: other.tabs[0], expanded: true, mode: 'normal' })
 })
 
 it('Electron: a full localStorage keeps page operations usable and writes one diagnostic log', async () => {
