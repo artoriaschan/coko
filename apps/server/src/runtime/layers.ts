@@ -58,6 +58,7 @@ import { ProjectService } from '../application/projects.ts'
 import { WorkspaceService } from '../application/workspaces.ts'
 import type { SidecarConfig } from '../config.ts'
 import type { ControlChannel } from '../control/channel.ts'
+import { serveBrowserSessions } from '../adapters/browser-ipc.ts'
 import { startHttpServer, type HttpServer } from '../http/server.ts'
 
 /** 启动失败；code 经 fatal 控制消息交给 main。 */
@@ -605,6 +606,8 @@ const AppLive = Layer.effect(
       ...(headless ? { unattendedApprovals: headless } : {}),
     })
     const titles = new SessionTitles({ store, sessions, registry, clock })
+    // 内置浏览器：网页列表在 main，永久删除 Session 时通知 main 销毁它们的网页；回答 main 的启动对账。
+    const browserSessions = serveBrowserSessions({ control, exists: async (id) => (await store.sessions.getSession(id)) !== undefined })
     yield* Effect.addFinalizer(() => Effect.promise(() => titles.close()))
     sessions.useLifecycle({
       retainProjectWorktrees: (id) => subagents.retainProjectWorktrees(id),
@@ -620,6 +623,7 @@ const AppLive = Layer.effect(
         jobs.forgetSessions(ids)
         subagents.forgetSessions(ids)
         goals.forgetSessions(ids)
+        browserSessions.forget(ids)
       },
     })
     // 项目 .coko/settings.json 的 deny / ask 规则作为只读的 project 作用域参与判定（ADR 0008）。

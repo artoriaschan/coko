@@ -1,8 +1,8 @@
 // 右栏的多个网页 tab（BR-04、BR-16）：同一 Session 可以同时打开多个网页，每个网页一个 tab，标题随页面；
 // 切换、排序、全屏与展开收起不重新挂载网页容器，关闭即销毁；页面请求的新窗口成为同一 Session 的新 tab。
-// 网页容器用替身（testing/fake-web-page.tsx）；真实 <webview> 与新窗口的主进程处理由 e2e/builtin-browser.e2e.test.ts 覆盖。
+// 网页容器与主进程的网页列表用替身（testing/fake-web-page.tsx）；真实 <webview> 与新窗口的主进程处理由 e2e/builtin-browser.e2e.test.ts 覆盖。
 import '../../styles.css'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import { App } from '../../app/app.tsx'
@@ -12,11 +12,14 @@ import { createPreferences } from '../../app/preferences.ts'
 import { createSettingsPageStore } from '../../app/settings-page-store.ts'
 import { createFakeWebPage } from '../../testing/fake-web-page.tsx'
 import { createFixtureChat } from '../../testing/fixture-chat.ts'
-import { BrowserSurfaceContext, OPEN_WINDOW_EVENT } from './browser-tab.tsx'
+import { connectBrowserPages } from '../browser/browser-pages.ts'
+import { BrowserSurfaceContext } from '../browser/browser-surface.tsx'
 
-async function renderApp() {
+async function renderApp(seed?: (fake: ReturnType<typeof createFakeWebPage>) => void) {
   await page.viewport(1280, 800)
   const fake = createFakeWebPage()
+  seed?.(fake)
+  onTestFinished(connectBrowserPages(fake.host))
   const fixture = createFixtureChat()
   const appearance = createAppearanceStore({ locale: 'en', theme: 'light' })
   const preferences = createPreferences({ appearance, settings: fixture.settings, onConflict() {}, onFailure() {} })
@@ -53,15 +56,16 @@ async function renderApp() {
 }
 
 it('opens several web pages in one Session, each navigating on its own with the page title as its tab title', async () => {
-  const { panel, pages, mounts, tabTitles, saved, address, openWebPage } = await renderApp()
+  const { panel, pages, tabTitles, saved, address, openWebPage } = await renderApp()
   await openWebPage('alpha.test')
+  await expect.poll(() => pages[0]?.calls).toEqual(['load https://alpha.test/'])
   pages[0]!.commit('https://alpha.test/', 'Alpha')
   await openWebPage('beta.test')
-  await expect.poll(() => pages.length).toBe(2)
+  await expect.poll(() => pages[1]?.calls).toEqual(['load https://beta.test/'])
   pages[1]!.commit('https://beta.test/', 'Beta')
   await expect.poll(tabTitles).toEqual(['Alpha', 'Beta'])
-  expect(mounts).toEqual(['https://alpha.test/', 'https://beta.test/'])
-  expect(saved().tabs).toEqual([expect.stringMatching(/^browser:.+/), expect.stringMatching(/^browser:.+/)])
+  // tab 标识的实例是主进程分配的网页 id。
+  expect(saved().tabs).toEqual(['browser:1', 'browser:2'])
   await expect.element(panel.getByRole('tab', { name: 'Beta', exact: true })).toHaveAttribute('aria-selected', 'true')
 
   // 各自独立导航：在 Alpha 里输入网址只发给 Alpha 的容器。
@@ -69,17 +73,17 @@ it('opens several web pages in one Session, each navigating on its own with the 
   await expect.element(address).toHaveValue('https://alpha.test/')
   await address.fill('alpha.test/next')
   await userEvent.keyboard('{Enter}')
-  expect(pages[0]!.calls).toEqual(['load https://alpha.test/next'])
-  expect(pages[1]!.calls).toEqual([])
+  expect(pages[0]!.calls.at(-1)).toBe('load https://alpha.test/next')
+  expect(pages[1]!.calls).toEqual(['load https://beta.test/'])
   pages[0]!.commit('https://alpha.test/next', 'Alpha next')
   await expect.poll(tabTitles).toEqual(['Alpha next', 'Beta'])
 })
 
 it('keeps unselected web pages mounted through tab switches, reordering, fullscreen and collapse, and destroys a page when its tab closes', async () => {
-  const { panel, pages, live, mounts, tabTitles, saved, address, openWebPage } = await renderApp()
+  const { panel, pages, live, tabTitles, saved, address, openWebPage } = await renderApp()
   for (const [index, name] of ['One', 'Two', 'Three'].entries()) {
     await openWebPage(`${name.toLowerCase()}.test`)
-    await expect.poll(() => pages.length).toBe(index + 1)
+    await expect.poll(() => pages[index]?.calls.length).toBe(1)
     pages[index]!.commit(`https://${name.toLowerCase()}.test/`, name)
   }
   await expect.poll(tabTitles).toEqual(['One', 'Two', 'Three'])
@@ -99,9 +103,9 @@ it('keeps unselected web pages mounted through tab switches, reordering, fullscr
   await page.getByRole('button', { name: 'Open sidebar', exact: true }).click()
   await expect.element(address).toHaveValue('https://three.test/')
   // 没有任何网页被重新挂载或重新加载。
-  expect(mounts).toHaveLength(3)
+  expect(pages).toHaveLength(3)
   expect(live.size).toBe(3)
-  expect(pages.flatMap((page) => page.calls)).toEqual([])
+  expect(pages.map((page) => page.calls.length)).toEqual([1, 1, 1])
 
   // 关闭一个网页 tab 即销毁它的网页；「关闭右侧标签页」「关闭其他标签页」对网页 tab 同样有效。
   await panel.getByRole('button', { name: 'Close Three', exact: true }).click()
@@ -120,16 +124,39 @@ it('keeps unselected web pages mounted through tab switches, reordering, fullscr
 })
 
 it('opens a window the page requests as a new web page tab in the same Session without changing the selected tab', async () => {
-  const { panel, pages, mounts, tabTitles, saved, address, openWebPage } = await renderApp()
+  const { panel, pages, tabTitles, saved, address, openWebPage, host } = await renderApp()
   await openWebPage('opener.test')
   pages[0]!.commit('https://opener.test/', 'Opener')
-  pages[0]!.emit(OPEN_WINDOW_EVENT, { url: 'https://opened.test/popup' })
-  await expect.poll(() => mounts).toEqual(['https://opener.test/', 'https://opened.test/popup'])
+  // 主进程在同一 Session 新建网页并推送列表（main/browser/surface.ts）；容器认领后加载目标网址。
+  host.openWindow('s-1', 'https://opened.test/popup')
+  await expect.poll(() => pages[1]?.calls).toEqual(['load https://opened.test/popup'])
   pages[1]!.commit('https://opened.test/popup', 'Popup')
   await expect.poll(tabTitles).toEqual(['Opener', 'Popup'])
   expect(saved().active).toBe(saved().tabs[0])
   await expect.element(address).toHaveValue('https://opener.test/')
   await panel.getByRole('tab', { name: 'Popup', exact: true }).click()
   await expect.element(address).toHaveValue('https://opened.test/popup')
-  expect(pages[1]!.calls).toEqual([])
+  expect(pages[1]!.calls).toEqual(['load https://opened.test/popup'])
+})
+
+it('重启后恢复的网页（BR-11）：tab 标题取自主进程记录，顺序与选中项按右栏布局；未选中的不挂载容器，选中后加载；关闭 tab 即关闭网页', async () => {
+  localStorage.setItem('coko.right-panel.v1.s-1', JSON.stringify({ tabs: ['browser:2', 'browser:1'], active: 'browser:2', expanded: false, mode: 'normal' }))
+  const { panel, pages, live, tabTitles, address, host } = await renderApp((fake) => {
+    fake.host.restore('s-1', 'https://one.test/', 'One')
+    fake.host.restore('s-1', 'https://two.test/', 'Two')
+    // 另一个 Session 的网页不出现在 s-1 的右栏，也不加载。
+    fake.host.restore('s-2', 'https://other.test/', 'Other')
+  })
+  await expect.poll(tabTitles).toEqual(['Two', 'One'])
+  await expect.element(panel.getByRole('tab', { name: 'Two', exact: true })).toHaveAttribute('aria-selected', 'true')
+  // 只有选中的网页被加载。
+  await expect.poll(() => pages.map((page) => page.calls)).toEqual([['load https://two.test/']])
+  await expect.element(address).toHaveValue('https://two.test/')
+  await panel.getByRole('tab', { name: 'One', exact: true }).click()
+  await expect.poll(() => pages.map((page) => page.calls)).toEqual([['load https://two.test/'], ['load https://one.test/']])
+  expect(live.size).toBe(2)
+  await panel.getByRole('button', { name: 'Close One', exact: true }).click()
+  await expect.poll(tabTitles).toEqual(['Two'])
+  await expect.poll(() => live.size).toBe(1)
+  expect((await host.listBrowserPages())['s-1']!.map((record) => record.url)).toEqual(['https://two.test/'])
 })

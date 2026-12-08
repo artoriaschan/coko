@@ -32,8 +32,14 @@ export const IPC = {
   installUpdate: 'coko:install-update',
   /** main → renderer：内置浏览器拦下了某个网页容器的一次导航或下载；参数为该容器的 webContents id 与 BrowserBlockedKind。 */
   browserBlocked: 'coko:browser-blocked',
-  /** main → renderer：网页容器请求开新窗口且目标已放行；参数为该容器的 webContents id 与目标网址。 */
-  browserOpenWindow: 'coko:browser-open-window',
+  /** renderer → main：内置浏览器的网页列表（权威数据在 main/browser/pages.ts）：读取全部、新建、关闭、加载、认领网页容器。 */
+  listBrowserPages: 'coko:list-browser-pages',
+  createBrowserPage: 'coko:create-browser-page',
+  closeBrowserPage: 'coko:close-browser-page',
+  activateBrowserPage: 'coko:activate-browser-page',
+  claimBrowserPage: 'coko:claim-browser-page',
+  /** main → renderer：某个 Session 的网页列表变化；参数为 sessionId 与该 Session 的全部网页（BrowserPageView[]）。 */
+  browserPages: 'coko:browser-pages',
   /** renderer → main：清除内置浏览器分区的全部数据并重新加载网页容器（设置 → 浏览器）。 */
   clearBrowsingData: 'coko:clear-browsing-data',
   /** renderer → main：从本机浏览器导入登录状态（BR-23）：列出来源、列出用户配置的域名、导入勾选的域名。 */
@@ -41,6 +47,14 @@ export const IPC = {
   listImportDomains: 'coko:list-import-domains',
   importCookies: 'coko:import-cookies',
 } as const
+
+/** 内置浏览器的一个网页（右栏的一个浏览器 tab）。loaded 为 false 时渲染层不为它挂载网页容器，选中或 Agent 访问时才加载（BR-11）。 */
+export interface BrowserPageView {
+  readonly id: string
+  readonly url: string
+  readonly title: string
+  readonly loaded: boolean
+}
 
 /** 内置浏览器拦下的种类：导航到不能去的地址，或下载。 */
 export type BrowserBlockedKind = 'address' | 'download'
@@ -206,8 +220,18 @@ export interface CokoBridge {
   installUpdate(): Promise<void>
   /** 内置浏览器拦下网页容器的导航或下载时通知（参数为容器的 webContents id 与拦下的种类，不含网址）；返回取消订阅。 */
   onBrowserBlocked(listener: (webContentsId: number, kind: BrowserBlockedKind) => void): () => void
-  /** 网页容器请求开新窗口且目标是放行的 http(s) 网址时通知（参数为容器的 webContents id 与网址）；返回取消订阅。 */
-  onBrowserOpenWindow(listener: (webContentsId: number, url: string) => void): () => void
+  /** 全部 Session 的网页列表（只含有网页的 Session）。 */
+  listBrowserPages(): Promise<Record<string, BrowserPageView[]>>
+  /** 在该 Session 新建一个空白网页（已加载）；返回网页。 */
+  createBrowserPage(sessionId: string): Promise<BrowserPageView>
+  /** 用户关闭网页 tab：销毁网页并删除记录。 */
+  closeBrowserPage(sessionId: string, pageId: string): Promise<void>
+  /** 用户选中未加载的网页：标为已加载，渲染层随后挂载容器并认领。 */
+  activateBrowserPage(sessionId: string, pageId: string): Promise<void>
+  /** 把刚附着的网页容器（<webview> 的 webContents id）认领为该网页；main 校验后加载网页记录的网址。返回是否认领成功。 */
+  claimBrowserPage(sessionId: string, pageId: string, webContentsId: number): Promise<boolean>
+  /** 订阅网页列表的变化（参数为 sessionId 与该 Session 的全部网页；删除的 Session 为空列表）；返回取消订阅。 */
+  onBrowserPages(listener: (sessionId: string, pages: BrowserPageView[]) => void): () => void
   /** 清除内置浏览器的 cookie、站点存储和缓存，之后重新加载所有网页容器；返回是否全部清除成功。 */
   clearBrowsingData(): Promise<boolean>
   /** 本机可导入登录状态的来源；列出时不读密钥。 */

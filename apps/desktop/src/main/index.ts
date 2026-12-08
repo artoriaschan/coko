@@ -44,6 +44,8 @@ import { createMainWindow, hardenWebContents, revealMainWindow, type MainWindowM
 import { clearBrowsingData, guardBrowserRequests, hardenBrowserGuest, refuseBrowserFeatures } from './browser-guest.ts'
 import { importCookies, listImportDomains, listImportSources, resolveChromeSource, type KeychainLookup } from './cookie-import.ts'
 import { BROWSER_PARTITION } from '../shared/browser-address.ts'
+import { createBrowserPages } from './browser/pages.ts'
+import { serveBrowserSurface } from './browser/surface.ts'
 
 // 必须在 ready 之前：standard 让 coko-app://app 拥有正常的 origin，secure 让其视为安全上下文。
 protocol.registerSchemesAsPrivileged([
@@ -228,6 +230,7 @@ function run(): void {
       } else if (state.phase === 'ready') {
         log.info('sidecar restarted', { port: state.port, pid: supervisor.pid ?? null })
         notify({ phase: 'ready', wsBaseUrl: wsBaseUrl(state.port) })
+        browserSurface.reconcile()
       } else if (state.phase === 'failed') {
         log.error('sidecar restart failed', { code: state.error.code, message: state.error.message })
         logDiagnostic(state.diagnostic)
@@ -464,6 +467,21 @@ function run(): void {
     if (message.type !== 'notify') return
     notifier.notify(message)
   })
+  // 内置浏览器的网页列表（main/browser/pages.ts）与渲染层网页容器的认领（main/browser/surface.ts）。
+  const browserPages = createBrowserPages({ file: join(dataDir, 'browser', 'pages.json') })
+  const browserSurface = serveBrowserSurface({
+    pages: browserPages,
+    ready: logging.then(
+      () => browserPages.load(),
+      () => browserPages.load(),
+    ),
+    assertMainFrame,
+    mainContents: () => (mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow.webContents : undefined),
+    channel,
+  })
+  void startup.then((result) => {
+    if (result.ok) browserSurface.reconcile()
+  })
   const credentials = createCredentialBridge({ encryption, channel })
   ipcMain.handle(IPC.saveProvider, async (event, input: unknown) => {
     assertMainFrame(event)
@@ -518,6 +536,7 @@ function run(): void {
     updates.dispose()
     for (const window of BrowserWindow.getAllWindows()) window.hide()
     await supervisor.stop().catch((error: unknown) => console.error('[coko] sidecar stop failed', error))
+    await browserPages.flush()
     log.info('app quitting', { sidecar: supervisor.state.phase })
     await logging.then((handle) => handle.dispose()).catch(() => undefined)
     readyToExit = true
@@ -545,9 +564,11 @@ function run(): void {
   // 网页容器（<webview>）不受主窗口的应用协议限制，改用内置浏览器的地址规则。
   // ponytail: 只按当前就绪的端口拦截；重启换端口后旧端口已无人监听。
   const sidecarPort = () => (supervisor.state.phase === 'ready' ? supervisor.state.port : undefined)
-  app.on('web-contents-created', (_event, contents) =>
-    contents.getType() === 'webview' ? hardenBrowserGuest(contents, sidecarPort) : hardenWebContents(contents),
-  )
+  app.on('web-contents-created', (_event, contents) => {
+    if (contents.getType() !== 'webview') return hardenWebContents(contents)
+    hardenBrowserGuest(contents, sidecarPort, (opener, url) => browserSurface.openWindow(opener, url))
+    browserSurface.trackGuest(contents)
+  })
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()

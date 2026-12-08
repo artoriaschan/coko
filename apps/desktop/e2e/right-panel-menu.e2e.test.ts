@@ -53,7 +53,8 @@ it('File Close closes pages continuously, delegates to dialogs and IME, then clo
   await closeFromMenu(app)
   await dialog.waitFor({ state: 'detached' })
   expect(await panel.getByRole('tab', { name: /^(Browser|浏览器)$/ }).count()).toBe(1)
-  expect(app.app.windows()).toHaveLength(1)
+  // 浏览器页的网页容器（<webview>）在 Playwright 里也算一个窗口，这里只数应用窗口。
+  expect(await app.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
   await panel.locator('#right-panel-tabpanel').focus()
   await win.evaluate(() => document.activeElement!.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })))
   await closeFromMenu(app)

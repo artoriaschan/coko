@@ -1,32 +1,39 @@
-// 右栏浏览器页（docs/subsystems/builtin-browser.md）：工具栏、地址栏校验与提示、加载中与加载失败。网页容器用替身（testing/fake-web-page.tsx），
-// 断言浏览器页发给容器的命令与渲染出的文字、可访问名称；真实 <webview> 与地址拦截由 e2e/builtin-browser.e2e.test.ts 覆盖。
+// 右栏浏览器页（docs/subsystems/builtin-browser.md）：工具栏、地址栏校验与提示、加载中与加载失败。网页容器与主进程的网页列表用替身
+// （testing/fake-web-page.tsx），断言浏览器页发给容器的命令与渲染出的文字、可访问名称；真实 <webview> 与地址拦截由 e2e/builtin-browser.e2e.test.ts 覆盖。
 import '../../styles.css'
 import type { Locale } from '@coko/i18n'
 import { TooltipProvider } from '@coko/ui'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { page as browserPage, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import { I18nProvider } from '../../app/i18n.tsx'
 import { createFakeWebPage } from '../../testing/fake-web-page.tsx'
-import { BLOCKED_EVENT, BrowserSurfaceContext, BrowserTab, DOWNLOAD_BLOCKED_EVENT, browserPageLabel } from './browser-tab.tsx'
+import { connectBrowserPages } from '../browser/browser-pages.ts'
+import { BLOCKED_EVENT, BrowserSurface, BrowserSurfaceContext, DOWNLOAD_BLOCKED_EVENT } from '../browser/browser-surface.tsx'
+import { BrowserTab, browserPageLabel } from './browser-tab.tsx'
 
 afterEach(() => {
   document.documentElement.classList.remove('dark')
 })
 
+/** 主进程替身里有一个新开的空白网页（s-1 的 1 号），浏览器页选中且显示；网页容器由应用级的 BrowserSurface 挂载。 */
 async function setup(locale: Locale = 'en') {
   const fake = createFakeWebPage()
+  await fake.host.createBrowserPage('s-1')
+  onTestFinished(connectBrowserPages(fake.host))
   const screen = await render(
     <I18nProvider locale={locale}>
       <TooltipProvider>
         <BrowserSurfaceContext value={fake.Surface}>
           <div className="flex h-[600px] w-full flex-col">
-            <BrowserTab sessionId="s-1" />
+            <BrowserTab sessionId="s-1" tabKey="browser:1" active />
           </div>
+          <BrowserSurface />
         </BrowserSurfaceContext>
       </TooltipProvider>
     </I18nProvider>,
   )
+  await expect.poll(() => fake.live.size).toBe(1)
   return { ...fake, screen }
 }
 
@@ -62,7 +69,7 @@ function contrastOf(el: Element): number {
 
 describe('浏览器页', () => {
   it('没有网页时只有地址栏可用；输入非网址与非 http(s) 地址不导航并提示', async () => {
-    const { screen, mounts } = await setup()
+    const { screen, page } = await setup()
     for (const name of ['Back', 'Forward', 'Reload', 'Open in system browser'])
       await expect.element(screen.getByRole('button', { name, exact: true })).toBeDisabled()
     await expect.element(address(screen)).toHaveAttribute('placeholder', 'Enter a URL')
@@ -75,20 +82,18 @@ describe('浏览器页', () => {
     // 继续输入清除提示。
     await userEvent.keyboard('x')
     await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
-    expect(mounts).toEqual([])
-    expect(screen.getByTestId('fake-web-page').query()).toBeNull()
+    expect(page.calls).toEqual([])
   })
 
   it('补 https:// 后加载；按钮的可用状态跟随页面历史，加载中刷新变为停止', async () => {
-    const { screen, page, mounts } = await setup()
+    const { screen, page } = await setup()
     await go(screen, 'example.test/a')
-    await expect.element(screen.getByTestId('fake-web-page')).toBeInTheDocument()
-    expect(mounts).toEqual(['https://example.test/a'])
+    await expect.poll(() => page.calls).toEqual(['load https://example.test/a'])
 
     page.emit('did-start-loading')
     await expect.element(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
     await screen.getByRole('button', { name: 'Stop', exact: true }).click()
-    expect(page.calls).toEqual(['stop'])
+    expect(page.calls.at(-1)).toBe('stop')
     page.commit('https://example.test/a', 'Page A')
     await expect.element(screen.getByRole('button', { name: 'Reload', exact: true })).toBeEnabled()
     await expect.element(screen.getByRole('status', { name: 'Loading' })).not.toBeInTheDocument()
@@ -186,11 +191,11 @@ describe('浏览器页', () => {
   })
 
   it('键盘可达：Tab 依次经过可用的控件，回车提交地址', async () => {
-    const { screen, mounts } = await setup()
+    const { screen, page } = await setup()
     await userEvent.tab()
     await expect.element(address(screen)).toHaveFocus()
     await userEvent.keyboard('example.test{Enter}')
-    expect(mounts).toEqual(['https://example.test/'])
+    await expect.poll(() => page.calls).toEqual(['load https://example.test/'])
   })
 
   it.each(['light', 'dark'] as const)('390px（%s）：工具栏不溢出，提示与失败原因对比度 ≥ 4.5:1', async (theme) => {
