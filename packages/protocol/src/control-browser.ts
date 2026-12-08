@@ -43,13 +43,14 @@ export const BrowserFunction = Type.Union([
   Type.Literal('bu.state'),
   Type.Literal('bu.click'),
   Type.Literal('bu.type'),
+  Type.Literal('page.cdp'),
 ])
 export type BrowserFunction = Static<typeof BrowserFunction>
 
 /**
  * 浏览器请求失败的原因：page-not-found（id 不在本 Session 或已关闭）、window-closed（应用窗口已关闭）、container-timeout（网页容器没有按时就绪）、
  * blocked-address（地址规则拒绝）、site-changed（网页已不在 Sidecar 判定所用的站点，未执行，带当前站点 site）、password-field（bu.type 的目标是密码框）、
- * invalid-argument（含页面感知里已失效的元素 id）、internal。
+ * cdp-denied（page.cdp 的命令在拒绝名单上）、invalid-argument（含页面感知里已失效的元素 id）、internal。
  */
 export const BrowserErrorCode = Type.Union([
   Type.Literal('page-not-found'),
@@ -58,6 +59,7 @@ export const BrowserErrorCode = Type.Union([
   Type.Literal('blocked-address'),
   Type.Literal('site-changed'),
   Type.Literal('password-field'),
+  Type.Literal('cdp-denied'),
   Type.Literal('invalid-argument'),
   Type.Literal('internal'),
 ])

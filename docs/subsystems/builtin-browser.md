@@ -1,6 +1,6 @@
 ---
 kind: reference
-description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、pi-codemode 脚本环境、tabs / page 函数与 page 指针、bu.state / bu.click / bu.type 的状态文本、id、可操作性校验与回执、调试会话的生命周期与跨进程 iframe 的已知限制、嵌套调用与控制通道上的浏览器请求、时限、结果格式、站点许可（Browser 规则、各模式、跨站跳转、tabs.list 的遮蔽）与站点复核、恢复与分发）。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
+description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、pi-codemode 脚本环境、tabs / page 函数与 page 指针、bu.state / bu.click / bu.type 的状态文本、id、可操作性校验与回执、调试会话的生命周期与跨进程 iframe 的已知限制、嵌套调用与控制通道上的浏览器请求、时限、结果格式、page.cdp 与原始 CDP 拒绝名单、站点许可（Browser 规则、各模式、跨站跳转、tabs.list 的遮蔽）与站点复核、恢复与分发）。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
 lifecycle: active
 ---
 
@@ -134,18 +134,19 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 | `bu.state(max?)` | 当前网页的状态文本（见下文）；`max` 为字符上限，缺省 20 000，最大 50 000 | 文本 |
 | `bu.click(id)` | 按 id 点击控件 | 回执文本 |
 | `bu.type(id, text, { enter }?)` | 按 id 替换控件的文字（原生下拉框选中同名选项，日期类输入框直接设值），`enter` 为真时再按回车 | 回执文本 |
+| `page.cdp(method, params?)` | 向当前网页的调试会话发一条原始 CDP 命令，受[拒绝名单](#原始-cdp)约束 | 命令的应答 |
 
 `page` 指向 Agent 上一次操作的网页（每个 Session 一个指针，Sidecar 内存态，重启后为空）；还没有操作过或那个网页已关闭时，指向右栏当前选中的网页（渲染层经 `coko:select-browser-page` 报给主进程，随网页镜像推给 Sidecar）；一个网页都没有时，除 `tabs.open` 与 `tabs.list` 外的函数抛 “No page is open in this session. Call tabs.open(url) first.”。站点是网址的主机名（小写，去掉末尾的点，不含端口），非 http(s) 网页没有站点。加载等待至多 30 秒或剩余时限，未完成时结果带 `loading: true`；加载失败时带 Chromium 的错误名（`error`）。
 
 **状态文本。** `bu.state()` 先等页面稳定（文档解析完、没有新近发起的网络请求、80 ms 内没有 DOM 变化，至多 3 秒），再读主框架与同进程子框架的可访问性树，按页面顺序输出：首行 `[state] <标题> | <网址>`（仍有请求未完成时加 ` | loading: <n>`），`## <标题>` 为页面里的标题，可见的正文片段合成一行，每个可交互控件一行 `[id] 角色 "名称" = "值" 状态`，末行 `[/state]`。状态取 `checked` / `unchecked`、`expanded` / `collapsed`、`selected`、`disabled`（只有原生禁用）、`focused`；原生下拉框显示为 `select`，附前 5 个选项；同进程子框架的内容前加 `--- frame <网址> ---`。上一次读取之后新出现的控件行首带 `*`。正文只取页面真正显示的文字（透明、隐藏的不算）。超过 `max` 时保留开头约 80% 与结尾约 20%，中间一行写明删去了几行。id 是 Chromium 的 backendNodeId，只在当前文档内有效：网页跳转或元素被删后再用旧 id，`bu.click` / `bu.type` 抛 “Element [n] is no longer on the page. Call bu.state() again.”。每个网页一个页面感知实例（按调试会话保存上次读取的控件，用于 `*` 标记与回执里的名称）。
 
-**动作与回执。** `bu.click` 先把目标滚入视口，再在页面里校验：已脱离页面、禁用（含 `inert` 祖先）、不可见、滚动后仍在视口外、中心点被别的元素遮挡（被遮挡时先尝试居中再校验一次）；任一项不满足都不发出点击，返回 `[skipped] click [id] 角色 "名称": <原因>`，遮挡时原因写出遮挡者的 id、角色与名称（取最近的有名称或对话框角色的祖先）。文件输入框同样跳过（内置浏览器不能选择本机文件）。通过后经 CDP 鼠标事件点击中心点。`bu.type` 先校验目标（脱离、禁用、不可见）；目标是密码框时在任何输入事件之前以错误码 `password-field` 失败，消息为 “This field is a password input. Ask the user to type it in the browser panel.”，点击后焦点落到的覆盖输入框是密码框时同样拒绝；原生下拉框与日期类输入框直接设值并派发 `input` / `change`；其余先用 CDP 鼠标点击（窗口不在前台时只有这样才能让后续插入生效），全选后插入文字、最后一个字符以按键发出，再读回输入框的值，与期望不同时写进回执。动作完成后等页面稳定（至多 0.8 秒，跳转时至多 3 秒），回执为一行：`[ok] click [id] …` 或 `[ok] type [id] … = "<文字>"`，末尾 `-> navigated to <新网址>`（文档或网址变了；只给网址，不带新页面的任何内容）、`-> page changed`（DOM 有变化或表单有输入事件）或 `-> no change`。`page.evaluate` 与 `page.cdp`（尚未提供）不受密码框这一条约束。
+**动作与回执。** `bu.click` 先把目标滚入视口，再在页面里校验：已脱离页面、禁用（含 `inert` 祖先）、不可见、滚动后仍在视口外、中心点被别的元素遮挡（被遮挡时先尝试居中再校验一次）；任一项不满足都不发出点击，返回 `[skipped] click [id] 角色 "名称": <原因>`，遮挡时原因写出遮挡者的 id、角色与名称（取最近的有名称或对话框角色的祖先）。文件输入框同样跳过（内置浏览器不能选择本机文件）。通过后经 CDP 鼠标事件点击中心点。`bu.type` 先校验目标（脱离、禁用、不可见）；目标是密码框时在任何输入事件之前以错误码 `password-field` 失败，消息为 “This field is a password input. Ask the user to type it in the browser panel.”，点击后焦点落到的覆盖输入框是密码框时同样拒绝；原生下拉框与日期类输入框直接设值并派发 `input` / `change`；其余先用 CDP 鼠标点击（窗口不在前台时只有这样才能让后续插入生效），全选后插入文字、最后一个字符以按键发出，再读回输入框的值，与期望不同时写进回执。动作完成后等页面稳定（至多 0.8 秒，跳转时至多 3 秒），回执为一行：`[ok] click [id] …` 或 `[ok] type [id] … = "<文字>"`，末尾 `-> navigated to <新网址>`（文档或网址变了；只给网址，不带新页面的任何内容）、`-> page changed`（DOM 有变化或表单有输入事件）或 `-> no change`。`page.evaluate`（尚未提供）与 `page.cdp` 不受密码框这一条约束。
 
 **调试会话。** 页面感知与执行端只依赖调试会话接口；Electron 实现是网页容器自己的 `webContents.debugger`，不开远程调试端口。会话在容器被认领时附着（与 JS 对话框的接管是同一个会话）并常驻到网页销毁，附着期间用户照常点击与输入（内置浏览器规格 01 号证据）。会话被分离之后（日志 `debugger detached` 带原因），下一条命令之前重新附着并重新接管对话框（日志 `debugger reattach`）；网页的渲染进程崩溃不使会话分离，导航重建网页进程后原会话照常可用（E2E 实测）。`Network` 域在每次读取与动作前启用，用于判断网络是否空闲与加载失败的原因。
 
 **已知限制：跨进程 iframe。** 跨站 iframe（站点隔离下即跨进程 iframe）的内容不出现在 `bu.state()` 中，其中的控件不能按 id 操作；同站 iframe 并入状态文本。
 
-**嵌套调用与执行。** 经主进程执行的每个函数是一次嵌套调用：`browser` 经运行时的 `runNested` 调用隐藏工具 `browser_function`（参数为函数名、站点、目标网页、函数参数与脚本全文），它走本 Run 的权限判定、PreToolUse / PermissionRequest Hook、Reviewer、审批与 PostToolUse，与模型直接调用工具相同，但不经调度器（外层调用已独占执行槽），没有执行记录与输出落盘；嵌套调用的 id 为 `<外层 id>.<序号>`（[权限判定与审批](permissions.md#嵌套调用)）。判定通过后 Sidecar 经控制通道发 `browser.call`（Session、外层调用 id、函数、网页 id、判定时看到的站点 `expectedSite`、参数、剩余时限），等待上限为剩余时限加 2 秒；主进程按 Session 串行执行：轮到请求时目标网页的站点与 `expectedSite` 不同则不执行（见[站点许可](#站点许可)）；窗口已关闭时报 “The app window is closed, so the built-in browser is unavailable.”；`tabs.open` 与 `page.goto` 先过[地址限制](#地址限制)，被拒时报 “The built-in browser can't open this address.”；网页不在本 Session 时报 `page-not-found`；未加载的网页先标为已加载，等渲染层认领容器（至多 10 秒）。`tabs.open` 先建空白网页，认领后再加载网址。脚本超时、Run 中断或 Sidecar 放弃等待时发 `browser.call.cancel`，主进程不再回答它；已开始的加载不撤销。同一 Run 的多次 `browser` 调用是 side-effect，由调度器排成先后。
+**嵌套调用与执行。** 经主进程执行的每个函数是一次嵌套调用：`browser` 经运行时的 `runNested` 调用隐藏工具 `browser_function`（参数为函数名、站点、目标网页、函数参数与脚本全文），它走本 Run 的权限判定、PreToolUse / PermissionRequest Hook、Reviewer、审批与 PostToolUse，与模型直接调用工具相同，但不经调度器（外层调用已独占执行槽），没有执行记录与输出落盘；嵌套调用的 id 为 `<外层 id>.<序号>`（[权限判定与审批](permissions.md#嵌套调用)）。判定通过后 Sidecar 经控制通道发 `browser.call`（Session、外层调用 id、函数、网页 id、判定时看到的站点 `expectedSite`、参数、剩余时限），等待上限为剩余时限加 2 秒；主进程按 Session 串行执行：轮到请求时目标网页的站点与 `expectedSite` 不同则不执行（见[站点许可](#站点许可)）；窗口已关闭时报 “The app window is closed, so the built-in browser is unavailable.”；`tabs.open`、`page.goto` 与经 `page.cdp` 的 `Page.navigate` 先过[地址限制](#地址限制)，被拒时报 “The built-in browser can't open this address.”；网页不在本 Session 时报 `page-not-found`；未加载的网页先标为已加载，等渲染层认领容器（至多 10 秒）。`tabs.open` 先建空白网页，认领后再加载网址。脚本超时、Run 中断或 Sidecar 放弃等待时发 `browser.call.cancel`，主进程不再回答它；已开始的加载不撤销。同一 Run 的多次 `browser` 调用是 side-effect，由调度器排成先后。
 
 **时限。** 缺省 60 秒，`timeout_ms` 最长 120 秒；嵌套调用处于判定阶段（Hook、Reviewer、等待审批）时暂停计时。工作线程里的虚拟机没有中断预算：不调用任何函数的死循环同样由这个时限结束，工作线程被终止。超时与 Run 中断都立即终止脚本，已完成的浏览器操作不撤销。
 
@@ -154,6 +155,22 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 **恢复。** `browser` 调用按 side-effect 提交执行记录，没有结果探测；Sidecar 在调用进行中退出时，重启后进入 Outcome Confirmation 由用户确认。控制通道断开时进行中的请求都以失败结束，主进程中止正在执行的请求。
 
 **分发。** 打包时 Sidecar 多一个入口 `codemode-worker.mjs`（`packages/agent/src/tools/browser/codemode-worker.ts`），QuickJS 的 `quickjs.wasm` 复制到同一目录，两者随 `dist/sidecar` 进入 `Resources/sidecar`（asar 之外）；Sidecar 在产物目录里找到这两个文件时显式交给沙箱，源码运行时用依赖包自带的。
+
+### 原始 CDP
+
+`page.cdp(method, params?)` 把一条命令发到当前网页的调试会话（与页面感知同一个会话），返回协议的应答对象；用于高层函数覆盖不到的场景。站点判定与其他函数相同：判定对象是当前网页的站点，`Page.navigate` 与 `page.goto` 一样按 `params.url` 的站点判定，经主进程的地址限制。主进程按顺序检查：`method` 须为 `域.方法`、`params` 须为对象且 JSON 不超过 256 KB（否则 `invalid-argument`）；拒绝名单；`Page.navigate` 的地址限制；站点复核；发出。单条命令 10 秒没有应答时以 `internal` 失败（“page.cdp: <method> did not answer within 10 s.”），应答 JSON 超过 1 MB 时以 `invalid-argument` 失败；超时的命令不阻塞同一 Session 后续的请求。不带 `urls` 的 `Network.getCookies` 由主进程改为只取当前网页网址（`urls: [当前网址]`）：Chromium 缺省会带上页面里所有框架的网址，嵌入的跨站 iframe 的 cookie 也会返回（E2E 实测）。
+
+拒绝名单在主进程执行端（`main/browser/cdp-policy.ts`），在任何 Permission Mode 与 Permission Rule 下都生效，full-access 与 `Browser(<主机名>)` 允许规则都不能放行；名单上的命令不到达调试会话，函数以错误码 `cdp-denied` 失败，消息 “page.cdp: <method> is not available in the built-in browser.”，主进程日志 `browser cdp denied`（方法名）。判定先按域整体拒绝，再按方法，再按参数，方法名不分大小写：
+
+| 类 | 条目 | 理由 |
+| --- | --- | --- |
+| 调试器与浏览器级控制 | 整个 `Target`、`Browser`、`SystemInfo`、`Tethering`、`Extensions`、`PWA`、`Cast`、`DeviceAccess`、`Security`、`ServiceWorker`、`BackgroundService`、`Debugger`、`Memory`、`Tracing`、`HeadlessExperimental`、`BluetoothEmulation`、`SmartCardEmulation` 域；`Page.waitForDebugger`、`Page.close` | `Target.getTargets` / `attachToTarget` 能附着到应用主窗口的页面并执行 JS，`setAutoAttach` 能附着跨站 iframe（主进程内部使用，脚本不能）；`Debugger` 能让网页停住，之后的函数全部等到超时；其余是浏览器级、跨来源或设备级的控制 |
+| 其他站点的 cookie 与存储 | 整个 `Storage`、`DOMStorage`、`IndexedDB`、`CacheStorage`、`FileSystem` 域；`Network.getAllCookies`、`setCookie`、`setCookies`、`deleteCookies`、`clearBrowserCookies`、`clearBrowserCache`、`setCookieControls`、`deleteDeviceBoundSession`，`Page.deleteCookie`；带 `urls` 参数的 `Network.getCookies` | 这些命令按来源、存储键或网址参数读写任意站点的数据 |
+| 绕过站点判定或碰到本机文件 | 整个 `Fetch`、`IO`、`WebAuthn`、`Autofill`、`FedCm`、`DigitalCredentials` 域；`Network.getResponseBody`、`searchInResponseBody`、`streamResourceContent`、`loadNetworkResource`、`replayXHR`、`takeResponseBodyForInterceptionAsStream`、`getResponseBodyForInterception`、`setRequestInterception`、`continueInterceptedRequest`，`Audits.getEncodedResponse`，`Page.getResourceContent`、`searchInResource`；`Page.addScriptToEvaluateOnNewDocument`、`addScriptToEvaluateOnLoad`、带 `scriptToEvaluateOnLoad` 的 `Page.reload`；`Page.getNavigationHistory`、`navigateToHistoryEntry`；`Page.setDownloadBehavior`；`DOM.setFileInputFiles`、`DOM.getFileInfo`、带 `data.files` 的 `Input.dispatchDragEvent` | 页面发往其他站点的带凭据请求，其响应体对 CDP 可见；预注入的脚本在网页跳到未被允许的站点后运行；历史记录里有其他站点的网址与标题，历史跳转的目标不可预判；下载与文件输入框、拖放文件、凭据接口会碰到本机文件或系统凭据 |
+
+名单之外的命令放行（`Runtime.evaluate`、`DOM.*`、`Input.*`、`Accessibility.*`、`Page.captureScreenshot` 等）。名单是拒绝名单而不是放行名单；完整性守卫 `cdp-policy.test.ts` 读取依赖 playwright-core 随附的协议定义（`types/protocol.d.ts`），要求每个域都在“整体拒绝”或“已审阅放行”两张表之一，依赖升级带来新域时测试失败，须先分类。协议定义的 Chromium 版本与 Electron 的不同，Electron 独有的域不在守卫范围内，运行时按拒绝名单放行。
+
+**站点许可与名单拦不住什么。** 站点被允许后，`page.cdp` 与该站点上的脚本一样能以用户的登录身份读写这个站点的一切（包括当前站点 HttpOnly 的 cookie、`Runtime.evaluate` 读取密码框的值、`Input.insertText` 向密码框输入）；密码框的限制只约束高层输入函数，不约束 `page.cdp`。名单只保证读写不到其他站点的数据、碰不到浏览器与应用的其他页面和本机文件。`page.cdp` 与主进程共用调试会话：`Page.disable`、`Runtime.disable` 之类的命令可能干扰本网页的页面感知与 JS 对话框的接管，不在名单内。
 
 ## 站点许可
 
@@ -174,8 +191,9 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 - `tests/integration/sidecar-browser-tool.test.ts`：真实 Sidecar 与真实 pi-codemode，faux 模型，`tests/integration/browser-main.ts` 扮演主进程应答浏览器请求；注册条件（根 Session 有、子代理、standalone 与无界面运行没有）、未定义的全局与报错行号、全新作用域、`tabs.*` 与 `page` 指针、`bu.*` 的参数与目标网页、跨 Session 的 id、请求不交叠、两种超时与取消、中断、截断与全文路径、不可信标记块与系统提示、调用中退出后的 Outcome Confirmation。
 - `tests/integration/sidecar-browser-site-rules.test.ts`：站点规则与各模式，真实 Sidecar；“本会话总是允许”与“总是允许”的作用域、主机名精确匹配、full-access 下的拒绝规则与项目设置的允许规则及诊断、full-access / read-only / auto-review（Reviewer 的输入与同一调用内复用）、PermissionRequest Hook 代答的复用、跨站跳转后的回执与重新询问、`tabs.list` 的遮蔽。
 - `apps/desktop/src/renderer/features/settings/permissions-section.browser.test.tsx`：Browser Mode，`Browser(<主机名>)` 规则在全局与会话规则里的显示与删除。
-- `tests/integration/sidecar-browser-approvals.test.ts`：站点许可，真实 Sidecar 与权限判定；default 模式下主进程收到请求之前出现站点请求（`nested`、建议规则 `Browser(<站点>)`）、允许一次的作用域、带反馈拒绝的捕获与未捕获、等待审批不计时与等待中中断、站点在判定与执行之间变化后重新判定。共用装配在 `tests/integration/browser-tool-harness.ts`。
-- `apps/desktop/src/main/browser/executor.test.ts`：主进程执行端，网页列表用真实实现、网页容器与调试会话用替身；三个函数、地址限制（五种被拒两种通过）、其他 Session 的网页、站点复核、窗口关闭、同一 Session 串行；`bu.*` 的分派、密码框的错误码与参数校验。
+- `tests/integration/sidecar-browser-approvals.test.ts`：站点许可，真实 Sidecar 与权限判定；default 模式下主进程收到请求之前出现站点请求（`nested`、建议规则 `Browser(<站点>)`）、允许一次的作用域、带反馈拒绝的捕获与未捕获、等待审批不计时与等待中中断、站点在判定与执行之间变化后重新判定；`page.cdp` 按当前站点判定、其 `Page.navigate` 按目标站点判定。共用装配在 `tests/integration/browser-tool-harness.ts`。
+- `apps/desktop/src/main/browser/executor.test.ts`：主进程执行端，网页列表用真实实现、网页容器与调试会话用替身；三个函数、地址限制（五种被拒两种通过）、其他 Session 的网页、站点复核、窗口关闭、同一 Session 串行；`bu.*` 的分派、密码框的错误码与参数校验；`page.cdp` 名单外命令到达调试会话并返回结果，拒绝名单的全部条目（含大小写变体与按参数拒绝）不到达调试会话、错误码与文案，`Network.getCookies` 改为当前网址，`Page.navigate` 的地址限制，参数校验与 256 KB 上限，10 秒超时不阻塞后续请求与 1 MB 结果上限。`cdp-policy.test.ts`：协议定义里每个域都已分类。
+- `apps/desktop/e2e/builtin-browser-cdp.e2e.test.ts`：两个本机站点（127.0.0.1 嵌入 localhost 的 iframe），full-access 下脚本经 `page.cdp` 只读到 127.0.0.1 的 cookie，`Network.getAllCookies`、带 localhost 网址的 `getCookies`、`Storage.getCookies`、`Target.getTargets` 与指向 `file:` 的 `Page.navigate` 被拒，`Runtime.evaluate` 读到真实标题。
 - `apps/desktop/src/main/browser/perception/ax.test.ts`：页面感知对假调试会话（`testing/fake-debug-session.ts`）；状态文本的格式、新控件标记与超长时保留首尾，四种不可操作与遮挡者、跳转 / 有变化 / 无变化三种回执、输入的事件顺序、密码框不发输入事件、失效的 id。状态文本与回执对照独立维护的输出快照 `tests/fixtures/browser-tool/state.txt`、`receipts.txt`。
 - `apps/desktop/e2e/builtin-browser-agent.e2e.test.ts`：真实 Electron、打包后的 Sidecar（`dist/sidecar` 的 wasm 与工作线程入口）、本机静态页；脚本的 `page` 指向用户在右栏选中的网页，脚本新开的网页出现在右栏并加载；脚本读状态、按 id 输入并点击提交，服务端收到表单，密码框被拒且提交里为空；调试会话被分离、网页渲染进程崩溃后，下一次调用照常（分离一次、重新附着一次）；默认模式下同一表单脚本出现站点审批卡，点击允许一次后读状态、输入与点击不再询问，服务端收到表单。
 - `apps/desktop/src/renderer/features/conversation/approval-panel.browser.test.tsx`：Browser Mode，站点审批卡的标题、说明与触发的函数（中英文），卡片的可访问名称，“总是允许”的规则，脚本全文的键盘展开且不触发允许。

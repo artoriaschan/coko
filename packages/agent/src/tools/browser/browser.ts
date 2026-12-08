@@ -8,7 +8,7 @@ import type { CokoTool, ToolExecutionContext } from '../types.ts'
 import { formatBrowserResult, type BrowserEnding } from './output.ts'
 
 /** 经主进程执行的浏览器函数。 */
-export type BrowserFunctionName = 'tabs.open' | 'page.goto' | 'page.info' | 'bu.state' | 'bu.click' | 'bu.type'
+export type BrowserFunctionName = 'tabs.open' | 'page.goto' | 'page.info' | 'bu.state' | 'bu.click' | 'bu.type' | 'page.cdp'
 
 /** 网页镜像里的一个网页（主进程推送）；site 为主机名，非 http(s) 时为 null。 */
 export interface BrowserPageInfo {
@@ -85,6 +85,7 @@ const DESCRIPTION = [
   '- bu.state(max?): the current page as text: title, URL, visible text and one line per control, [id] role "name" = "value" states; * marks controls new since the last look; at most max characters (default 20000)',
   '- bu.click(id): click a control by its id from bu.state(); returns one line: navigated to <url>, page changed or no change, or why nothing was clicked',
   '- bu.type(id, text, { enter }?): replace the text of a control (or pick a select option), optionally press Enter; returns the same kind of line. Password fields are refused: ask the user to type them.',
+  "- page.cdp(method, params?): send one raw Chrome DevTools Protocol command to the current page and return its result; use it only when the functions above can't do the job. Commands that reach other sites' cookies or storage, the browser or debugger, request interception or response bodies, injected scripts, history or local files are refused.",
   'Ids belong to the current document: after a navigation, call bu.state() again.',
   '`page` is the page last used by the agent, otherwise the page selected in the right panel.',
   `Time limit: ${BROWSER_DEFAULT_TIMEOUT_MS / 1000} s by default, timeout_ms up to ${BROWSER_MAX_TIMEOUT_MS}.`,
@@ -307,6 +308,14 @@ function browserGlobals(input: {
     global('bu.type', ([id, text, options]) => {
       const enter = (options as { enter?: unknown } | undefined)?.enter
       return onPage('bu.type', { id, text, ...(enter === undefined ? {} : { enter }) })
+    }),
+    // Page.navigate 与 page.goto 一样按目标网址的站点判定；其余命令按当前网页的站点。拒绝名单与地址限制在主进程。
+    global('page.cdp', async ([method, params]) => {
+      const page = target()
+      const navigation = method === 'Page.navigate' ? siteOf(String((params as { url?: unknown } | undefined)?.url)) : undefined
+      const result = await nested('page.cdp', page, { method, ...(params === undefined ? {} : { params }) }, navigation)
+      pointers.set(sessionId, page.pageId)
+      return result
     }),
   ]
 }
