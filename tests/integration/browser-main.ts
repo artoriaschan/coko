@@ -23,6 +23,8 @@ export interface FakeBrowserMain {
   hang(fn: string): void
   /** 改变网页地址但不推送 browser.pages（网页自己跳转、推送尚未到达）。 */
   moveSilently(sessionId: string, pageId: string, url: string): void
+  /** 下一次 bu.click 让网页跳到 url（推送镜像），回执与 main 的 ax.ts 相同，只有新网址。 */
+  navigateOnNextClick(url: string): void
 }
 
 export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' | 'send'>, options: { delayMs?: number } = {}): FakeBrowserMain {
@@ -30,6 +32,7 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
   const cancels: number[] = []
   const timeline: string[] = []
   const hung = new Set<string>()
+  let clickTarget: string | undefined
   const sessions = new Map<string, { pages: FakePage[]; selected?: string; nextId: number }>()
   const stateOf = (sessionId: string) => {
     let state = sessions.get(sessionId)
@@ -63,6 +66,12 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
       Object.assign(page, { url: args.url!, title: `Title of ${args.url}` })
       push(call.sessionId)
       return { ok: true, value: { url: page.url } }
+    }
+    if (call.fn === 'bu.click' && clickTarget !== undefined) {
+      Object.assign(page, { url: clickTarget, title: `Title of ${clickTarget}` })
+      clickTarget = undefined
+      push(call.sessionId)
+      return { ok: true, value: `navigated to ${page.url}` }
     }
     // bu.*：页面感知在 main 执行，这里只回一行可辨认的文本。
     if (call.fn.startsWith('bu.')) return { ok: true, value: `${call.fn} on ${page.pageId}` }
@@ -102,5 +111,6 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
       const page = stateOf(sessionId).pages.find((candidate) => candidate.pageId === pageId)
       if (page) page.url = url
     },
+    navigateOnNextClick: (url) => void (clickTarget = url),
   }
 }

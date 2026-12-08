@@ -18,12 +18,16 @@ export const resultOf = (entries: SessionEntryRecord[], id: string) =>
     | undefined
 export const textOf = (result: { content: { type: string; text: string }[] } | undefined) => result?.content.map((block) => block.text).join('\n')
 
-export async function setupBrowserSidecar(responses: unknown[], options: { mode?: string; delayMs?: number } = {}) {
+export async function setupBrowserSidecar(
+  responses: unknown[],
+  options: { mode?: string; delayMs?: number; script?: Record<string, unknown>; before?: (root: string) => Promise<void> } = {},
+) {
   const root = await tempDir()
   const dirs = await sidecarDirs()
   const requestLog = join(root, 'requests.jsonl')
   await writeFile(requestLog, '')
-  const script = await fauxScript(root, { requestLog, responses })
+  await options.before?.(root)
+  const script = await fauxScript(root, { ...options.script, requestLog, responses })
   const sidecar = await startSidecar({ dirs, env: { COKO_FAUX_SCRIPT: script } })
   const main = serveFakeBrowserMain(sidecar, { delayMs: options.delayMs ?? 0 })
   const cookie = await exchange(sidecar)
@@ -59,5 +63,5 @@ export async function setupBrowserSidecar(responses: unknown[], options: { mode?
             toolsAdded?: { name: string; description: string; parameters: unknown }[]
           }[],
       )
-  return { root, dirs, sidecar, main, api, stream, open, start, finished, send, requests }
+  return { root, dirs, sidecar, main, api, stream, workspaceId, open, start, finished, send, requests }
 }

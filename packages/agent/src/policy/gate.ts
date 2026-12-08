@@ -2,8 +2,8 @@
 // 执行前（取得执行槽之后、执行记录之前）recheck 复核文件写入的目标：判定之后目标被替换（例如同批的命令新建了符号链接）时按新判定处理。
 // exit_plan_mode（plan-exit）：询问前提交 proposed 的计划，以 kind plan 的请求等待审阅（不随模式或规则变更重新判定）。
 // 无人回答的运行（unattended，ADR 0019）：三种请求都不等待，记一次 by headless 的拒绝。
-// 嵌套调用（ToolExecutionContext.runNested）：请求带 nested（外层调用与操作）；用户“允许一次”后，该次的建议规则在同一外层调用的后续嵌套调用中
-// 视同允许规则（父调用作用域的单次允许），外层调用不同即不再适用，Run 结束时清空。
+// 嵌套调用（ToolExecutionContext.runNested）：请求带 nested（外层调用与操作）；单次允许（用户“允许一次”、PermissionRequest Hook 或 Reviewer 的放行）后，
+// 该次的建议规则在同一外层调用的后续嵌套调用中视同允许规则（父调用作用域的单次允许），外层调用不同即不再适用，Run 结束时清空。
 import type { BeforeToolCallContext, BeforeToolCallResult } from '@earendil-works/pi-agent-core'
 import { blockedByHookText, combinePreToolUse, type CombinedDecision } from '../extensions/hooks/combine.ts'
 import type { HookCondition } from '../extensions/hooks/config.ts'
@@ -212,6 +212,11 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
   /** 父调用作用域的单次允许：外层 toolCallId → 嵌套调用“允许一次”时的建议规则。 */
   const onceAllowed = new Map<string, PermissionRule[]>()
   const parentOf = (toolCallId: string) => options.nested?.(toolCallId)?.parentToolCallId
+  /** 嵌套调用的单次允许（不论由用户、Hook 还是 Reviewer 给出）记进外层调用的作用域；模型直接发起的调用不记。 */
+  const allowOnceInParent = (toolCallId: string, suggestions: readonly PermissionRule[]) => {
+    const parent = parentOf(toolCallId)
+    if (parent !== undefined) onceAllowed.set(parent, [...(onceAllowed.get(parent) ?? []), ...suggestions])
+  }
   /** 请求带上嵌套调用的外层调用与操作。 */
   const withNested = <T extends { toolCallId: string }>(request: T): T => {
     const nested = options.nested?.(request.toolCallId)
@@ -334,8 +339,7 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
       }
       switch (resolution.outcome) {
         case 'allowed': {
-          const parent = parentOf(toolCallId)
-          if (parent !== undefined && resolution.scope === 'once') onceAllowed.set(parent, [...(onceAllowed.get(parent) ?? []), ...asked.suggestions])
+          if (resolution.scope === 'once') allowOnceInParent(toolCallId, asked.suggestions)
           onAllowed(latestTarget)
           return undefined
         }
@@ -487,6 +491,7 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
       } catch (error) {
         return { block: true, reason: failed(error) }
       }
+      allowOnceInParent(toolCallId, combined.decision.suggestions)
       remember(undefined)
       return undefined
     }
@@ -576,6 +581,7 @@ export function createPermissionGate(options: PermissionGateOptions): Permission
           } catch (error) {
             return { block: true, reason: failed(error) }
           }
+          allowOnceInParent(context.toolCall.id, combined.decision.suggestions)
           remember(undefined)
           return undefined
         }
