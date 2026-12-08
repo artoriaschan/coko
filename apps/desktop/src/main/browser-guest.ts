@@ -68,6 +68,33 @@ function recordDialog(guest: WebContents, dialog: PageDialog): void {
   dialogs.set(guest.id, list)
 }
 
+/** 网页的一条 console 输出（level 为 Electron 的 debug / info / warning / error）。 */
+export interface PageConsoleMessage {
+  level: string
+  text: string
+}
+/** 按网页容器缓冲的 console 输出（设计的限额表：1000 条或 256 KB，单条 4 KB，超出时丢最早的），供 page.console() 取用；容器销毁时丢弃。 */
+const consoles = new Map<number, { entries: PageConsoleMessage[]; bytes: number }>()
+const MAX_CONSOLE_ENTRIES = 1000
+const MAX_CONSOLE_BYTES = 256 * 1024
+const MAX_CONSOLE_TEXT = 4 * 1024
+
+/** 取出并清空这个网页容器缓冲的 console 输出。 */
+export function takePageConsole(webContentsId: number): PageConsoleMessage[] {
+  const taken = consoles.get(webContentsId)?.entries ?? []
+  consoles.delete(webContentsId)
+  return taken
+}
+
+function recordConsole(id: number, level: string, message: string): void {
+  const text = message.length > MAX_CONSOLE_TEXT ? `${message.slice(0, MAX_CONSOLE_TEXT)}…` : message
+  const buffer = consoles.get(id) ?? { entries: [], bytes: 0 }
+  buffer.entries.push({ level, text })
+  buffer.bytes += text.length
+  while (buffer.entries.length > MAX_CONSOLE_ENTRIES || buffer.bytes > MAX_CONSOLE_BYTES) buffer.bytes -= buffer.entries.shift()!.text.length
+  consoles.set(id, buffer)
+}
+
 /** 页面主世界里 prompt 的替身：Electron 让 prompt 直接抛错，这里改为取默认值，并经调试会话的绑定报告内容。 */
 const PROMPT_BINDING = '__cokoPrompt'
 const PROMPT_OVERRIDE = `window.prompt = function prompt(message = '', defaultValue = '') { globalThis.${PROMPT_BINDING}?.(JSON.stringify([String(message), String(defaultValue)])); return String(defaultValue) }`
@@ -156,7 +183,12 @@ export function hardenBrowserGuest(contents: WebContents, sidecarPort: () => num
   })
   contents.on('login', (_event, details) => log.info('page http auth refused', { webContentsId: contents.id, url: withoutQuery(details.url) }))
   contents.on('will-prevent-unload', (event) => event.preventDefault())
-  contents.once('destroyed', () => dialogs.delete(contents.id))
+  // page.console() 的缓冲：不依赖调试会话。
+  contents.on('console-message', (event) => recordConsole(contents.id, event.level, event.message))
+  contents.once('destroyed', () => {
+    dialogs.delete(contents.id)
+    consoles.delete(contents.id)
+  })
 }
 
 /** 内置浏览器分区：站点权限请求与权限查询一律拒绝；下载一律取消，并通知发起下载的网页所在的浏览器页提示。 */

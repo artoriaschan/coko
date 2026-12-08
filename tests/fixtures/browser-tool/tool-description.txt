@@ -11,6 +11,13 @@ Functions:
 - bu.click(id): click a control by its id from bu.state(); returns one line: navigated to <url>, page changed or no change, or why nothing was clicked
 - bu.type(id, text, { enter }?): replace the text of a control (or pick a select option), optionally press Enter; returns the same kind of line. Password fields are refused: ask the user to type them.
 - page.cdp(method, params?): send one raw Chrome DevTools Protocol command to the current page and return its result; use it only when the functions above can't do the job. Commands that reach other sites' cookies or storage, the browser or debugger, request interception or response bodies, injected scripts, history or local files are refused.
+- page.evaluate(code, arg?): run JavaScript source (a string, not a function) in the page and return its JSON value; if it evaluates to a function, it is called with arg. At most 5 s.
+- page.waitFor(code, { timeoutMs }?): poll the JavaScript expression every 100 ms until it is truthy; throws after timeoutMs (default 10000)
+- page.snapshot(): the accessibility tree as [{ depth, role, name?, value?, id?, properties? }]; id works with bu.click
+- page.clickAt(x, y), page.typeText(text), page.pressKey(key, modifiers?), page.scroll(x, y, dy, dx?): click at viewport coordinates, insert text at the focus (password fields are refused), press a key such as Enter or a with modifiers like ['Meta'], scroll the wheel; each returns a line like bu.click
+- page.screenshot(): screenshot of the visible page, attached to the result as an image (at most 4 per call); returns { image, width, height }
+- page.console(): console messages of the page since the last read, [{ level, text }]
+JavaScript dialogs (alert, confirm, prompt) are accepted automatically and reported in the result.
 Ids belong to the current document: after a navigation, call bu.state() again.
 `page` is the page last used by the agent, otherwise the page selected in the right panel.
 Time limit: 60 s by default, timeout_ms up to 120000.

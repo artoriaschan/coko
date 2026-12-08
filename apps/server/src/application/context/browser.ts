@@ -41,6 +41,7 @@ export function browserContribution(options: { browser?: BrowserPort }): Context
         port,
         sessionId: scope.sessionId ?? '',
         pointers,
+        images: scope.model?.images === true,
         ...(sandbox ? { sandbox } : {}),
         log: (fields) => log.info('browser script', { sessionId: scope.sessionId, ...fields }),
         siteRejudged: (fields) => log.debug('browser site re-judged', { sessionId: scope.sessionId, ...fields }),

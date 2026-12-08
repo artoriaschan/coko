@@ -4,7 +4,7 @@ import { ipcMain, session, webContents, type IpcMainInvokeEvent, type WebContent
 import { IPC, type BrowserPageRef, type BrowserPageView } from '../../shared/bridge.ts'
 import { BROWSER_PARTITION } from '../../shared/browser-address.ts'
 import type { SidecarControlChannel } from '../control-channel.ts'
-import { handleDialogs } from '../browser-guest.ts'
+import { handleDialogs, takePageConsole, takePageDialogs } from '../browser-guest.ts'
 import { guestDebugSession } from './debug-session.ts'
 import { BrowserCallError, createBrowserExecutor, WINDOW_CLOSED_TEXT, type PageHost } from './executor.ts'
 import type { BrowserPages } from './pages.ts'
@@ -21,6 +21,9 @@ const RECONCILE_TIMEOUT_MS = 10_000
 const DIALOGS_READY_MS = 2_000
 /** browser 工具等待网页容器被认领的上限（设计的限额表）。 */
 const CONTAINER_MS = 10_000
+/** 截图的长边上限与 JPEG 质量（设计的限额表）。 */
+const SCREENSHOT_LONG_EDGE = 1568
+const SCREENSHOT_QUALITY = 80
 
 export interface BrowserSurface {
   /** web-contents-created 中类型为 webview 的容器：登记为未认领。 */
@@ -207,6 +210,17 @@ export function serveBrowserSurface(options: {
           })
     return {
       debug: guestDebugSession(guest),
+      takeDialogs: () => takePageDialogs(guest.id),
+      takeConsole: () => takePageConsole(guest.id),
+      async capture() {
+        // 网页零尺寸或不在视口时 capturePage 不返回（01 号证据），上限由执行端给出。缩放后只留 1x 的一份位图，尺寸与 JPEG 一致。
+        const image = await guest.capturePage()
+        const { width, height } = image.getSize()
+        const scale = Math.min(1, SCREENSHOT_LONG_EDGE / Math.max(width, height, 1))
+        const scaled = image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'good' })
+        const size = scaled.getSize()
+        return { data: scaled.toJPEG(SCREENSHOT_QUALITY).toString('base64'), width: size.width, height: size.height }
+      },
       get url() {
         return guest.getURL()
       },

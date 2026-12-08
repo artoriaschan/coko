@@ -34,8 +34,8 @@ export interface ContextScope {
   cwd: string
   /** Managed Standalone Session root; cwd is its work/ directory. Omitted for Project and legacy Sessions. */
   sessionDirectory?: string
-  /** Current model; draft scopes use the default model. */
-  model?: { providerId: string; modelId: string; contextWindow?: number }
+  /** Current model; draft scopes use the default model. images: the model accepts image input. */
+  model?: { providerId: string; modelId: string; contextWindow?: number; images?: boolean }
   /**
    * 项目记忆 Workspace（ADR 0027）：根 Session（草稿为所选项目）当前所属项目的主要 Workspace，与 Workspace 根同时取值；
    * 不属于项目时省略，此时只有用户级记忆。

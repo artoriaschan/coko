@@ -3,13 +3,24 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SidecarBrowserCall } from '@coko/protocol'
+import { readFile } from 'node:fs/promises'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import type { PageConsoleMessage, PageDialog } from '../browser-guest.ts'
 import { createBrowserExecutor, type PageHost } from './executor.ts'
 import { createBrowserPages } from './pages.ts'
 import type { DebugSession } from './debug-session.ts'
 import { axNode, axProps, createFakeDebugSession } from './testing/fake-debug-session.ts'
 
 const SIDECAR_PORT = 41_234
+/** 模型可见文本的输出快照（tests/fixtures/browser-tool/，独立维护）。 */
+const snapshot = async (name: string) => (await readFile(new URL(`../../../../../tests/fixtures/browser-tool/${name}`, import.meta.url), 'utf8')).trimEnd()
+
+/** 网页容器替身的可变部分：对话框与 console 缓冲、截图。 */
+interface FakeHostState {
+  dialogs: PageDialog[]
+  console: PageConsoleMessage[]
+  capture: () => Promise<{ data: string; width: number; height: number }>
+}
 
 async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number; debug?: DebugSession } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'coko-browser-exec-'))
@@ -22,6 +33,7 @@ async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number
   const events: string[] = []
   const targets: string[] = []
   const hosts = new Map<string, PageHost & { url: string; title: string }>()
+  const state: FakeHostState = { dialogs: [], console: [], capture: async () => ({ data: 'AAAA', width: 800, height: 600 }) }
   const executor = createBrowserExecutor({
     pages,
     windowOpen: options.windowOpen ?? (() => true),
@@ -39,6 +51,9 @@ async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number
           url: pages.get(sessionId, pageId)?.url ?? '',
           title: '',
           debug: options.debug ?? createFakeDebugSession({ nodes: [] }).session,
+          takeDialogs: () => state.dialogs.splice(0),
+          takeConsole: () => state.console.splice(0),
+          capture: () => state.capture(),
           async load(url) {
             loads.push(`${sessionId} ${pageId} ${url}`)
             host!.url = url
@@ -68,7 +83,7 @@ async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number
       },
       new AbortController().signal,
     )
-  return { pages, loads, events, targets, run }
+  return { pages, loads, events, targets, run, state }
 }
 
 describe('浏览器请求的执行', () => {
@@ -388,5 +403,180 @@ describe('page.cdp 与拒绝名单（BR-48、AC-28）', () => {
       ok: false,
       error: { code: 'invalid-argument', message: 'page.cdp: the result of Page.captureScreenshot is larger than 1 MB.' },
     })
+  })
+})
+
+describe('其余页面函数的执行', () => {
+  const page = (extra: Parameters<typeof createFakeDebugSession>[0] = { nodes: [] }) => createFakeDebugSession({ url: 'https://a.test/', ...extra })
+  async function opened(fake = page()) {
+    const h = await setup({ debug: fake.session })
+    await h.run('s1', 'tabs.open', { url: 'https://a.test/' })
+    return h
+  }
+
+  it('page.typeText 在焦点是密码框时以 password-field 失败，不发出任何输入事件（AC-27 的 page.typeText 部分）', async () => {
+    const fake = page({ nodes: [], focused: 'password' })
+    const h = await opened(fake)
+    expect(await h.run('s1', 'page.typeText', { text: 'hunter2' }, '1')).toEqual({
+      ok: false,
+      error: { code: 'password-field', message: 'This field is a password input. Ask the user to type it in the browser panel.' },
+    })
+    expect(fake.inputs()).toEqual([])
+  })
+
+  it('坐标点击、向焦点输入、按键与滚动作用于网页并返回回执（快照）', async () => {
+    const fake = page({ nodes: [], effect: 'mutate' })
+    const h = await opened(fake)
+    const receipts = [
+      await h.run('s1', 'page.clickAt', { x: 120, y: 48 }, '1'),
+      await h.run('s1', 'page.typeText', { text: 'hello' }, '1'),
+      await h.run('s1', 'page.pressKey', { key: 'Enter' }, '1'),
+      await h.run('s1', 'page.pressKey', { key: 'a', modifiers: ['Meta'] }, '1'),
+      await h.run('s1', 'page.scroll', { x: 400, y: 300, dy: 600 }, '1'),
+    ]
+    expect(receipts.map((outcome) => (outcome.ok ? outcome.value : outcome.error.message)).join('\n')).toBe(await snapshot('page-receipts.txt'))
+    const inputs = fake.inputs().map(({ method, params }) => `${method} ${String(params?.type ?? params?.text)}`)
+    expect(inputs).toEqual([
+      'Input.dispatchMouseEvent mouseMoved',
+      'Input.dispatchMouseEvent mousePressed',
+      'Input.dispatchMouseEvent mouseReleased',
+      'Input.insertText hello',
+      'Input.dispatchKeyEvent keyDown',
+      'Input.dispatchKeyEvent keyUp',
+      'Input.dispatchKeyEvent rawKeyDown',
+      'Input.dispatchKeyEvent keyUp',
+      'Input.dispatchMouseEvent mouseWheel',
+    ])
+    // Meta+A 不带文本：修饰键按下时按键不插入字符。
+    expect(fake.inputs()[6]!.params).toMatchObject({ key: 'a', code: 'KeyA', modifiers: 4 })
+    expect(fake.inputs()[6]!.params).not.toHaveProperty('text')
+  })
+
+  it('page.evaluate 返回页面里的值；函数表达式以 arg 调用；页面抛错与同步死循环分别报告', async () => {
+    const expressions: string[] = []
+    const fake = page({
+      nodes: [],
+      evaluate(params) {
+        const expression = String(params.expression)
+        expressions.push(expression)
+        if (expression === 'document.title') return { result: { type: 'string', value: 'Demo' } }
+        if (expression === '(sel) => sel') return { result: { type: 'function', value: {} } }
+        if (expression.startsWith('(\n(sel) => sel\n)')) return { result: { type: 'string', value: 'h1' } }
+        if (expression === 'boom()') return { exceptionDetails: { text: 'Uncaught', exception: { description: 'ReferenceError: boom is not defined' } } }
+        return { exceptionDetails: { text: 'Uncaught', exception: { description: 'Error: Execution was terminated' } } }
+      },
+    })
+    const h = await opened(fake)
+    expect(await h.run('s1', 'page.evaluate', { code: 'document.title' }, '1')).toEqual({ ok: true, value: 'Demo' })
+    expect(await h.run('s1', 'page.evaluate', { code: '(sel) => sel', arg: 'h1' }, '1')).toEqual({ ok: true, value: 'h1' })
+    expect(expressions.at(-1)).toBe('(\n(sel) => sel\n)("h1")')
+    expect(await h.run('s1', 'page.evaluate', { code: 'boom()' }, '1')).toEqual({
+      ok: false,
+      error: { code: 'invalid-argument', message: 'page.evaluate: ReferenceError: boom is not defined' },
+    })
+    expect(await h.run('s1', 'page.evaluate', { code: 'while (true) {}' }, '1')).toEqual({
+      ok: false,
+      error: { code: 'timeout', message: 'page.evaluate: the code did not finish within 5 s and was stopped.' },
+    })
+    expect(await h.run('s1', 'page.evaluate', { code: 42 }, '1')).toMatchObject({ ok: false, error: { code: 'invalid-argument' } })
+  })
+
+  it('page.evaluate 的同步死循环：V8 到时中止后命令以 Internal error 失败，按 timeout 报告', async () => {
+    const fake = page({ nodes: [] })
+    const h = await opened(fake)
+    const send = fake.session.send
+    fake.session.send = async (method, params) =>
+      method === 'Runtime.evaluate' && String((params as { expression?: string }).expression) === 'while (true) {}'
+        ? new Promise((_resolve, reject) => setTimeout(() => reject(new Error('Internal error')), 5_000))
+        : send(method, params)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    onTestFinished(() => void vi.useRealTimers())
+    const pending = h.run('s1', 'page.evaluate', { code: 'while (true) {}' }, '1')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await pending).toEqual({ ok: false, error: { code: 'timeout', message: 'page.evaluate: the code did not finish within 5 s and was stopped.' } })
+  })
+
+  it('page.waitFor 在条件成立时返回 true，超时以 timeout 失败', async () => {
+    let polls = 0
+    const fake = page({ nodes: [], evaluate: () => ({ result: { type: 'boolean', value: ++polls >= 3 } }) })
+    const h = await opened(fake)
+    expect(await h.run('s1', 'page.waitFor', { code: 'ready', timeoutMs: 2000 }, '1')).toEqual({ ok: true, value: true })
+    expect(polls).toBe(3)
+    const never = await opened(page({ nodes: [], evaluate: () => ({ result: { type: 'boolean', value: false } }) }))
+    expect(await never.run('s1', 'page.waitFor', { code: 'ready', timeoutMs: 300 }, '1')).toEqual({
+      ok: false,
+      error: { code: 'timeout', message: 'page.waitFor: the condition was not met within 300 ms.' },
+    })
+  })
+
+  it('page.snapshot 返回可访问性节点的精简列表：略过被忽略的节点，深度按可见祖先计', async () => {
+    const fake = page({
+      nodes: [
+        axNode(1, 'RootWebArea', 'Demo', { childIds: ['2'] }),
+        axNode(2, 'generic', '', { ignored: true, parentId: '1', childIds: ['3'] }),
+        axNode(3, 'button', 'Send', { parentId: '2', backendDOMNodeId: 30, ...axProps(['focusable', true]) }),
+      ],
+    })
+    const h = await opened(fake)
+    expect(await h.run('s1', 'page.snapshot', {}, '1')).toEqual({
+      ok: true,
+      value: [
+        { depth: 0, role: 'RootWebArea', name: 'Demo' },
+        { depth: 1, role: 'button', name: 'Send', id: 30, properties: { focusable: true } },
+      ],
+    })
+  })
+
+  it('page.screenshot 的图片放进结果的 images，脚本拿到尺寸；截图不返回时 5 秒后以 timeout 失败', async () => {
+    const h = await opened()
+    expect(await h.run('s1', 'page.screenshot', {}, '1')).toEqual({
+      ok: true,
+      value: { width: 800, height: 600 },
+      images: [{ data: 'AAAA', mimeType: 'image/jpeg', width: 800, height: 600 }],
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
+    h.state.capture = () => new Promise(() => {})
+    const pending = h.run('s1', 'page.screenshot', {}, '1')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await pending).toEqual({ ok: false, error: { code: 'timeout', message: 'page.screenshot: the page did not render a frame within 5 s.' } })
+  })
+
+  it('page.console 返回上次读取以来的 console 输出并清空；函数执行期间的对话框进入该次结果，之前的不交给模型（BR-19）', async () => {
+    const fake = page({
+      nodes: [],
+      evaluate: () => (h.state.dialogs.push({ type: 'confirm', message: 'Delete?' }), { result: { type: 'boolean', value: true } }),
+    })
+    const h = await opened(fake)
+    h.state.console.push({ level: 'info', text: 'hello' }, { level: 'error', text: 'bad' })
+    expect(await h.run('s1', 'page.console', {}, '1')).toEqual({
+      ok: true,
+      value: [
+        { level: 'info', text: 'hello' },
+        { level: 'error', text: 'bad' },
+      ],
+    })
+    expect(await h.run('s1', 'page.console', {}, '1')).toEqual({ ok: true, value: [] })
+    h.state.dialogs.push({ type: 'alert', message: 'from the user browsing' })
+    expect(await h.run('s1', 'page.evaluate', { code: 'confirm("Delete?")' }, '1')).toEqual({
+      ok: true,
+      value: true,
+      dialogs: [{ type: 'confirm', message: 'Delete?' }],
+    })
+  })
+
+  it('参数不合法时 invalid-argument，不碰网页', async () => {
+    const fake = page()
+    const h = await opened(fake)
+    for (const [fn, args] of [
+      ['page.clickAt', { x: '1', y: 2 }],
+      ['page.typeText', { text: 5 }],
+      ['page.pressKey', { key: 'NoSuchKey' }],
+      ['page.pressKey', { key: 'a', modifiers: ['Hyper'] }],
+      ['page.scroll', { x: 1, y: 2 }],
+      ['page.waitFor', { code: 'x', timeoutMs: -1 }],
+    ] as const)
+      expect(await h.run('s1', fn, args, '1')).toMatchObject({ ok: false, error: { code: 'invalid-argument' } })
+    expect(fake.inputs()).toEqual([])
   })
 })

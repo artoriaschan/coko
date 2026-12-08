@@ -3,12 +3,36 @@
 // 判定对象是目标网页当时的站点（导航类为目标网址的站点），判定通过后经 BrowserPort 交给主进程，并带上判定时看到的当前站点（expectedSite）；
 // 主进程发现网页已不在该站点时不执行，这里按新站点重新判定后再发（至多 3 次）。工具自管时限（判定阶段暂停计时），结果组装见 output.ts。
 import { CodemodeSandbox, loadQuickJSWasm, type CodemodeTool } from '@earendil-works/pi-codemode'
+import type { ImageContent } from '@earendil-works/pi-ai'
 import { Type } from 'typebox'
 import type { CokoTool, ToolExecutionContext } from '../types.ts'
-import { formatBrowserResult, type BrowserEnding } from './output.ts'
+import { BROWSER_MAX_IMAGES, formatBrowserResult, type BrowserEnding } from './output.ts'
 
 /** 经主进程执行的浏览器函数。 */
-export type BrowserFunctionName = 'tabs.open' | 'page.goto' | 'page.info' | 'bu.state' | 'bu.click' | 'bu.type' | 'page.cdp'
+export type BrowserFunctionName =
+  | 'tabs.open'
+  | 'page.goto'
+  | 'page.info'
+  | 'bu.state'
+  | 'bu.click'
+  | 'bu.type'
+  | 'page.cdp'
+  | 'page.evaluate'
+  | 'page.waitFor'
+  | 'page.snapshot'
+  | 'page.clickAt'
+  | 'page.typeText'
+  | 'page.pressKey'
+  | 'page.scroll'
+  | 'page.screenshot'
+  | 'page.console'
+
+/** 主进程对一次浏览器函数的回答：交给脚本的值、截图（不经脚本）与执行期间网页弹出的对话框（已自动接受）。 */
+export interface BrowserCallAnswer {
+  value: unknown
+  images?: { data: string; mimeType: string; width: number; height: number }[]
+  dialogs?: { type: string; message: string; defaultPrompt?: string }[]
+}
 
 /** 网页镜像里的一个网页（主进程推送）；site 为主机名，非 http(s) 时为 null。 */
 export interface BrowserPageInfo {
@@ -33,7 +57,7 @@ export interface BrowserPort {
       deadlineMs: number
     },
     signal?: AbortSignal,
-  ): Promise<unknown>
+  ): Promise<BrowserCallAnswer>
   /** 一次外层调用开始与结束（主进程据此显示与清除 Agent 操作提示，BR-13）。 */
   activity(request: { sessionId: string; callId: string; active: boolean }): void
 }
@@ -53,10 +77,12 @@ export interface BrowserToolsOptions {
   sessionId: string
   /** 每个 Session 的 page 指针（内存态，跨 Run 保留），由宿主持有。 */
   pointers: Map<string, string>
+  /** 当前模型是否接受图片输入；不接受时 page.screenshot() 不发请求、直接抛错（BR-36）。 */
+  images: boolean
   /** 打包后的 QuickJS wasm 与工作线程入口；省略时用依赖包自带的（源码运行）。 */
   sandbox?: { wasmPath: string; workerUrl: URL }
   /** 每次调用结束时的诊断日志（不含脚本与页面内容）。 */
-  log?: (fields: { callId: string; calls: number; ended: BrowserEnding; durationMs: number; judgingMs: number }) => void
+  log?: (fields: { callId: string; calls: number; images: number; ended: BrowserEnding; durationMs: number; judgingMs: number }) => void
   /** 主进程报告站点变化、按新站点重新判定时的诊断日志。 */
   siteRejudged?: (fields: { callId: string; fn: string; from: string | null; to: string | null }) => void
 }
@@ -73,6 +99,11 @@ export const BROWSER_FUNCTION_TOOL = 'browser_function'
 const SITE_RETRIES = 3
 
 export const NO_PAGE_TEXT = 'No page is open in this session. Call tabs.open(url) first.'
+/** 模型不接受图片时 page.screenshot() 的报错（BR-36）。 */
+export const NO_IMAGE_INPUT_TEXT = 'The current model does not accept images, so page.screenshot() is unavailable.'
+/** page.evaluate / page.waitFor 只接受代码字符串（BR-32）：函数经 JSON 往返后不复存在。 */
+const codeOnly = (fn: string) =>
+  `${fn} takes JavaScript source as a string, not a function: write page.evaluate('document.title') or page.evaluate('(sel) => document.querySelector(sel).textContent', 'h1').`
 
 const DESCRIPTION = [
   "Run JavaScript that controls the built-in browser shown in the app's right panel, with the user's sign-ins.",
@@ -88,6 +119,13 @@ const DESCRIPTION = [
   '- bu.click(id): click a control by its id from bu.state(); returns one line: navigated to <url>, page changed or no change, or why nothing was clicked',
   '- bu.type(id, text, { enter }?): replace the text of a control (or pick a select option), optionally press Enter; returns the same kind of line. Password fields are refused: ask the user to type them.',
   "- page.cdp(method, params?): send one raw Chrome DevTools Protocol command to the current page and return its result; use it only when the functions above can't do the job. Commands that reach other sites' cookies or storage, the browser or debugger, request interception or response bodies, injected scripts, history or local files are refused.",
+  '- page.evaluate(code, arg?): run JavaScript source (a string, not a function) in the page and return its JSON value; if it evaluates to a function, it is called with arg. At most 5 s.',
+  '- page.waitFor(code, { timeoutMs }?): poll the JavaScript expression every 100 ms until it is truthy; throws after timeoutMs (default 10000)',
+  '- page.snapshot(): the accessibility tree as [{ depth, role, name?, value?, id?, properties? }]; id works with bu.click',
+  "- page.clickAt(x, y), page.typeText(text), page.pressKey(key, modifiers?), page.scroll(x, y, dy, dx?): click at viewport coordinates, insert text at the focus (password fields are refused), press a key such as Enter or a with modifiers like ['Meta'], scroll the wheel; each returns a line like bu.click",
+  `- page.screenshot(): screenshot of the visible page, attached to the result as an image (at most ${BROWSER_MAX_IMAGES} per call); returns { image, width, height }`,
+  '- page.console(): console messages of the page since the last read, [{ level, text }]',
+  'JavaScript dialogs (alert, confirm, prompt) are accepted automatically and reported in the result.',
   'Ids belong to the current document: after a navigation, call bu.state() again.',
   '`page` is the page last used by the agent, otherwise the page selected in the right panel.',
   `Time limit: ${BROWSER_DEFAULT_TIMEOUT_MS / 1000} s by default, timeout_ms up to ${BROWSER_MAX_TIMEOUT_MS}.`,
@@ -147,9 +185,9 @@ export function createBrowserTools(options: BrowserToolsOptions): {
       const callId = toolCallId.slice(0, toolCallId.lastIndexOf('.'))
       const call = active.get(callId)
       if (!call) throw new Error(`${BROWSER_FUNCTION_TOOL} only runs inside a browser script`)
-      let value: unknown
+      let answer: BrowserCallAnswer
       try {
-        value = await port.call(
+        answer = await port.call(
           {
             sessionId,
             callId,
@@ -166,7 +204,7 @@ export function createBrowserTools(options: BrowserToolsOptions): {
         if (error instanceof BrowserSiteChangedError) return { content: [{ type: 'text', text: error.message }], details: { siteChanged: error.site } }
         throw error
       }
-      return { content: [{ type: 'text', text: JSON.stringify(value) ?? 'undefined' }], details: { value } }
+      return { content: [{ type: 'text', text: JSON.stringify(answer.value) ?? 'undefined' }], details: answer }
     },
   }
 
@@ -187,10 +225,13 @@ export function createBrowserTools(options: BrowserToolsOptions): {
       const scriptSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
       /** 工具卡用的操作记录：函数、作用的网页与判定时的站点。 */
       const calls: { fn: string; pageId?: string; site: string | null; ok: boolean }[] = []
+      /** 截图与对话框不经脚本：按到达顺序收在宿主一侧，结果组装时放进结果（BR-38、BR-19）。 */
+      const screenshots: ImageContent[] = []
+      const notes: string[] = []
       active.set(toolCallId, { remainingMs: timer.remainingMs })
 
       /** 目标网页 page 的当前站点取自镜像；target 为导航类函数目标网址的站点（省略时判定对象即当前站点）。 */
-      const nested: Nested = async (fn, page, args, target) => {
+      const call = async (...[fn, page, args, target]: Parameters<Nested>): Promise<BrowserCallAnswer> => {
         let current = page?.site ?? null
         for (let attempt = 0; ; attempt++) {
           const site = target === undefined ? current : target
@@ -201,22 +242,32 @@ export function createBrowserTools(options: BrowserToolsOptions): {
             },
             { signal: scriptSignal, onJudging: timer.judging, label: fn },
           )
-          const details = outcome.details as { value?: unknown; siteChanged?: string | null } | undefined
+          const details = outcome.details as (BrowserCallAnswer & { siteChanged?: string | null }) | undefined
           const changed = outcome.isError ? undefined : details?.siteChanged
           if (changed !== undefined && attempt < SITE_RETRIES) {
             options.siteRejudged?.({ callId: toolCallId, fn, from: current, to: changed })
             current = changed
             continue
           }
-          const ok = !outcome.isError && changed === undefined
+          const ok = !outcome.isError && changed === undefined && details !== undefined
           // tabs.open 作用于它新建的网页：工具卡据此跳到那个 tab；site 为最后一次判定的站点。
           const pageId = page?.pageId ?? (ok ? (details?.value as { id?: unknown } | undefined)?.id : undefined)
           calls.push({ fn, ...(typeof pageId === 'string' ? { pageId } : {}), site, ok })
-          if (!ok) throw new Error(textOf(outcome.content))
-          return details?.value
+          if (!ok || !details) throw new Error(textOf(outcome.content))
+          for (const dialog of details.dialogs ?? []) notes.push(dialogLine(fn, dialog))
+          return details
         }
       }
-      const globals = browserGlobals({ sessionId, port, pointers, context, nested })
+      const nested: Nested = async (...args) => (await call(...args)).value
+      const screenshot = async (page: BrowserPageInfo) => {
+        if (!options.images) throw new Error(NO_IMAGE_INPUT_TEXT)
+        const [shot] = (await call('page.screenshot', page, {})).images ?? []
+        if (!shot) throw new Error('page.screenshot: no image was returned')
+        screenshots.push({ type: 'image', data: shot.data, mimeType: shot.mimeType })
+        const index = screenshots.length
+        return { image: index, width: shot.width, height: shot.height, ...(index > BROWSER_MAX_IMAGES ? { dropped: true } : {}) }
+      }
+      const globals = browserGlobals({ sessionId, port, pointers, context, nested, screenshot })
       const sandbox = new CodemodeSandbox({
         timeoutMs: Infinity,
         memoryLimitBytes: MEMORY_LIMIT_BYTES,
@@ -233,8 +284,16 @@ export function createBrowserTools(options: BrowserToolsOptions): {
             : result.error.kind === 'aborted'
               ? 'aborted'
               : 'error'
-        options.log?.({ callId: toolCallId, calls: calls.length, ended, durationMs: Date.now() - started, judgingMs: timer.judgedMs() })
-        return { ...formatBrowserResult(result, ended, limitMs), details: { calls, ended } }
+        const formatted = formatBrowserResult(result, ended, limitMs, { screenshots, notes })
+        options.log?.({
+          callId: toolCallId,
+          calls: calls.length,
+          images: formatted.images,
+          ended,
+          durationMs: Date.now() - started,
+          judgingMs: timer.judgedMs(),
+        })
+        return { ...formatted.result, details: { calls, images: formatted.images, dropped: formatted.dropped, ended } }
       } finally {
         timer.clear()
         active.delete(toolCallId)
@@ -253,6 +312,7 @@ function browserGlobals(input: {
   pointers: Map<string, string>
   context: ToolExecutionContext
   nested: Nested
+  screenshot: (page: BrowserPageInfo) => Promise<unknown>
 }): CodemodeTool[] {
   const { sessionId, port, pointers, context, nested } = input
   const mirror = () => port.pages(sessionId)
@@ -325,7 +385,34 @@ function browserGlobals(input: {
       pointers.set(sessionId, page.pageId)
       return result
     }),
+    global('page.evaluate', async ([code, arg]) => {
+      if (typeof code !== 'string') throw new Error(codeOnly('page.evaluate(code, arg?)'))
+      return onPage('page.evaluate', { code, ...(arg === undefined ? {} : { arg }) })
+    }),
+    global('page.waitFor', async ([code, options]) => {
+      if (typeof code !== 'string') throw new Error(codeOnly('page.waitFor(code, { timeoutMs }?)'))
+      const timeoutMs = (options as { timeoutMs?: unknown } | undefined)?.timeoutMs
+      return onPage('page.waitFor', { code, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
+    }),
+    global('page.snapshot', () => onPage('page.snapshot', {})),
+    global('page.clickAt', ([x, y]) => onPage('page.clickAt', { x, y })),
+    global('page.typeText', ([text]) => onPage('page.typeText', { text })),
+    global('page.pressKey', ([key, modifiers]) => onPage('page.pressKey', { key, ...(modifiers === undefined ? {} : { modifiers }) })),
+    global('page.scroll', ([x, y, dy, dx]) => onPage('page.scroll', { x, y, dy, ...(dx === undefined ? {} : { dx }) })),
+    global('page.screenshot', async () => {
+      const page = target()
+      const result = await input.screenshot(page)
+      pointers.set(sessionId, page.pageId)
+      return result
+    }),
+    global('page.console', () => onPage('page.console', {})),
   ]
+}
+
+/** 对话框在结果里的一行（内容来自网页，放在标记块内）。 */
+function dialogLine(fn: string, dialog: { type: string; message: string; defaultPrompt?: string }): string {
+  const answer = dialog.type === 'prompt' ? ` (answered ${JSON.stringify(dialog.defaultPrompt ?? '')})` : ' (accepted)'
+  return `[dialog] ${fn}: ${dialog.type} ${JSON.stringify(dialog.message)}${answer}`
 }
 
 /** 只在没有嵌套调用处于判定阶段时走的计时器。 */

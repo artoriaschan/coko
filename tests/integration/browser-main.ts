@@ -35,6 +35,7 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
   const timeline: string[] = []
   const activity: FakeBrowserMain['activity'][number][] = []
   const hung = new Set<string>()
+  let shots = 0
   let clickTarget: string | undefined
   const sessions = new Map<string, { pages: FakePage[]; selected?: string; nextId: number }>()
   const stateOf = (sessionId: string) => {
@@ -51,7 +52,9 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
       ...(state.selected ? { selected: state.selected } : {}),
     })
   }
-  const answer = (call: SidecarBrowserCall): { ok: true; value: unknown } | { ok: false; error: { code: string; message: string; site?: string | null } } => {
+  const answer = (
+    call: SidecarBrowserCall,
+  ): { ok: true; value: unknown; images?: unknown[]; dialogs?: unknown[] } | { ok: false; error: { code: string; message: string; site?: string | null } } => {
     const state = stateOf(call.sessionId)
     const args = call.args as { url?: string }
     if (call.fn === 'tabs.open') {
@@ -76,7 +79,23 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
       push(call.sessionId)
       return { ok: true, value: `navigated to ${page.url}` }
     }
-    // bu.*：页面感知在 main 执行，这里只回一行可辨认的文本。
+    // 截图：每次一张可辨认的图片（data 为序号），尺寸固定。
+    if (call.fn === 'page.screenshot') {
+      shots++
+      const image = { data: Buffer.from(`shot ${shots}`).toString('base64'), mimeType: 'image/jpeg', width: 800, height: 600 }
+      return { ok: true, value: { width: 800, height: 600 }, images: [image] }
+    }
+    // page.evaluate：代码里有 confirm 时模拟网页弹出确认框（已被 main 接受），随结果交回。
+    if (call.fn === 'page.evaluate') {
+      const code = String((call.args as { code?: unknown }).code)
+      return {
+        ok: true,
+        value: `evaluated on ${page.pageId}`,
+        ...(code.includes('confirm') ? { dialogs: [{ type: 'confirm', message: 'Delete the draft?' }] } : {}),
+      }
+    }
+    // bu.* 与其余 page.*：页面感知在 main 执行，这里只回一行可辨认的文本。
+    if (call.fn.startsWith('page.') && call.fn !== 'page.info' && call.fn !== 'page.cdp') return { ok: true, value: `${call.fn} on ${page.pageId}` }
     if (call.fn.startsWith('bu.')) return { ok: true, value: `${call.fn} on ${page.pageId}` }
     return { ok: true, value: { title: page.title, url: page.url } }
   }
@@ -94,7 +113,7 @@ export function serveFakeBrowserMain(sidecar: Pick<SidecarProcess, 'onMessage' |
       const result = answer(message)
       sidecar.send(
         result.ok
-          ? { type: 'browser.call.result', requestId: message.requestId, ok: true, value: result.value }
+          ? { type: 'browser.call.result', requestId: message.requestId, ...(result as { ok: true; value: unknown }) }
           : { type: 'browser.call.result', requestId: message.requestId, ok: false, error: result.error as never },
       )
     }, options.delayMs ?? 0)
