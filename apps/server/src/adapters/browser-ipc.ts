@@ -1,6 +1,6 @@
 import { BrowserSiteChangedError, type BrowserCallAnswer, type BrowserPageInfo, type BrowserPort } from '@coko/agent'
 import { getLogger } from '@coko/logging'
-import { createRequestTracker } from '@coko/protocol'
+import { BROWSER_WINDOW_CLOSED_TEXT, createRequestTracker } from '@coko/protocol'
 import type { ControlChannel } from '../control/channel.ts'
 
 // 内置浏览器在 Sidecar 一侧的控制通道接口。网页列表的权威数据在 main（apps/desktop/src/main/browser/pages.ts）；
@@ -30,7 +30,7 @@ export function serveBrowserPort(control: ControlChannel): BrowserPort | undefin
       else calls.reject(message.requestId, new Error(message.error.message))
     }
   })
-  control.onDisconnect(() => calls.rejectAll(new Error('The app window is closed, so the built-in browser is unavailable.')))
+  control.onDisconnect(() => calls.rejectAll(new Error(BROWSER_WINDOW_CLOSED_TEXT)))
   return {
     pages: (sessionId) => mirror.get(sessionId) ?? { pages: [] },
     activity(request) {
@@ -48,12 +48,12 @@ export function serveBrowserPort(control: ControlChannel): BrowserPort | undefin
           },
           { signal: signal ? AbortSignal.any([signal, wait]) : wait },
         )
-        log.info('browser call', { sessionId: request.sessionId, callId: request.callId, fn: request.fn, pageId: request.pageId, ms: Date.now() - started })
+        log.info('browser call', { sessionId: request.sessionId, toolCallId: request.callId, fn: request.fn, pageId: request.pageId, ms: Date.now() - started })
         return answer
       } catch (error) {
         // 中止（脚本超时、Run 中断）或放弃等待：告诉 main 不再继续这个请求。
         if (requestId > 0 && (signal?.aborted || wait.aborted)) void control.send({ type: 'browser.call.cancel', requestId }).catch(() => undefined)
-        log.warn('browser call failed', { sessionId: request.sessionId, callId: request.callId, fn: request.fn, message: (error as Error).message })
+        log.warn('browser call failed', { sessionId: request.sessionId, toolCallId: request.callId, fn: request.fn, message: (error as Error).message })
         if (wait.aborted && !signal?.aborted) throw new Error(`${request.fn}: the browser did not answer in time`)
         throw error
       }

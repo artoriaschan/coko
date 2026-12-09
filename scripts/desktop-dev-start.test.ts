@@ -3,6 +3,7 @@ import type * as Build from '../apps/desktop/build/build.ts'
 
 const build = vi.hoisted(() => ({
   prepareRipgrep: vi.fn<typeof Build.prepareRipgrep>(async () => ''),
+  buildNative: vi.fn<typeof Build.buildNative>(async () => ''),
   writeSidecarReloadStamp: vi.fn<typeof Build.writeSidecarReloadStamp>(async () => {}),
   watchSidecar: vi.fn<typeof Build.watchSidecar>(),
   watchElectron: vi.fn<typeof Build.watchElectron>(),

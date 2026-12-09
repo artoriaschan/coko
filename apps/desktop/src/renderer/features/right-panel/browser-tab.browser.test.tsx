@@ -219,7 +219,7 @@ describe('浏览器页', () => {
   })
 })
 
-describe('Agent 操作提示（BR-13）', () => {
+describe('Agent 操作提示', () => {
   it.each([
     ['zh', 'dark', 'Agent 正在操作这个网页'],
     ['en', 'light', 'The agent is working on this page'],
@@ -248,7 +248,7 @@ describe('Agent 操作提示（BR-13）', () => {
   })
 })
 
-describe('从浏览器导入登录状态（BR-23）', () => {
+describe('从浏览器导入登录状态', () => {
   it.each([
     ['en', 'More', 'Import sign-ins from a browser…', 'Import sign-ins from a browser'],
     ['zh', '更多', '从浏览器导入登录状态…', '从浏览器导入登录状态'],

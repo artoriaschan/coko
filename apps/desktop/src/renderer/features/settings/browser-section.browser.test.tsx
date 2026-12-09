@@ -1,4 +1,4 @@
-// 设置 → 浏览器（内置浏览器规格 BR-22、AC-40 的设置分区部分）：清除浏览数据带说明，执行前确认；取消不做任何事；
+// 设置 → 浏览器：清除浏览数据带说明，执行前确认；取消不做任何事；
 // 失败时显示应用级提示。清除本身（cookie、站点存储、缓存与网页重新加载）由 builtin-browser 的 Electron E2E 覆盖。
 import '../../styles.css'
 import { Toaster, toast } from '@coko/ui'
@@ -114,7 +114,7 @@ it.each(['zh', 'en'] as const)('%s：390px 不溢出，明暗主题下说明可�
 it.each([
   ['zh', '从浏览器导入登录状态', '选择要导入的站点。只复制一次，之后不会同步。导入时系统可能会请求访问钥匙串。'],
   ['en', 'Import sign-ins from a browser', "Choose the sites to import. This is a one-time copy and won't stay in sync. macOS may ask for Keychain access."],
-] as const)('%s：从浏览器导入登录状态的入口打开导入对话框（BR-23）', async (locale, title, hint) => {
+] as const)('%s：从浏览器导入登录状态的入口打开导入对话框', async (locale, title, hint) => {
   const screen = await renderSection(locale, async () => true)
   const button = screen.getByRole('button', { name: title })
   await expect.element(button).toHaveAccessibleDescription(hint)

@@ -13,6 +13,10 @@ export type RightPanelTabId = 'plan' | 'jobs' | 'agents' | 'schedules' | 'team' 
 export type RightPanelPageKind = RightPanelTabId | 'start'
 /** tab 标识 = 种类 + 实例：单实例页面的实例固定为空，标识就是种类本身；多实例页面为 `种类:实例`。 */
 export type RightPanelTabKey = RightPanelPageKind | `${RightPanelPageKind}:${string}`
+/** 网页 tab 的标识：`browser:<网页 id>`。 */
+export const browserTabKey = (pageId: string): RightPanelTabKey => `browser:${pageId}`
+/** 网页 tab 的网页 id；不是网页 tab 时为空串。 */
+export const browserPageIdOf = (tabKey: RightPanelTabKey) => (tabKey.startsWith('browser:') ? tabKey.slice('browser:'.length) : '')
 export interface RightPanelLayout {
   tabs: readonly RightPanelTabKey[]
   active: RightPanelTabKey | null
@@ -148,14 +152,13 @@ export function openPage(sessionId: string | null, kind: RightPanelPageKind, ins
 
 /**
  * 按主进程的网页列表对齐该 Session 的浏览器 tab（右栏布局只保存顺序与选中项）：列表里没有的网页 tab 移除，
- * 列表里有、布局里没有的追加在末尾，不改变选中项与展开状态（页面请求的新窗口、Agent 新开的网页，BR-16）。没有变化时不写入。
+ * 列表里有、布局里没有的追加在末尾，不改变选中项与展开状态（页面请求的新窗口、Agent 新开的网页）。没有变化时不写入。
  */
 export function syncBrowserTabs(sessionId: string, pageIds: readonly string[]) {
   if (!availablePages.includes('browser')) return
   const layout = getRightPanelLayout(sessionId)
-  const isBrowser = (key: RightPanelTabKey) => key.startsWith('browser:')
-  const kept = layout.tabs.filter((key) => !isBrowser(key) || pageIds.includes(key.slice('browser:'.length)))
-  const added = pageIds.map((id) => `browser:${id}` as const).filter((key) => !layout.tabs.includes(key))
+  const kept = layout.tabs.filter((key) => browserPageIdOf(key) === '' || pageIds.includes(browserPageIdOf(key)))
+  const added = pageIds.map(browserTabKey).filter((key) => !layout.tabs.includes(key))
   if (kept.length === layout.tabs.length && added.length === 0) return
   const tabs = [...kept, ...added]
   const removedActive = layout.active !== null && !tabs.includes(layout.active)

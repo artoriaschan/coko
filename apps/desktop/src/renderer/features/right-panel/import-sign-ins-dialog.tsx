@@ -44,7 +44,7 @@ const choiceKey = (choice: Choice) => `${choice.sourceId}/${choice.profileId}`
 type DomainList = { state: 'loading' } | { state: 'unreadable' } | { state: 'ready'; domains: readonly string[] }
 
 /**
- * 从浏览器导入登录状态（BR-23 至 BR-26）：选择来源浏览器与用户配置（只有一个时不显示选择）→ 搜索并勾选域名 → 导入。
+ * 从浏览器导入登录状态：选择来源浏览器与用户配置（只有一个时不显示选择）→ 搜索并勾选域名 → 导入。
  * 列出域名不读密钥；点导入时 main 才读来源的密钥（可能弹出钥匙串授权框）。成功时提示条数并关闭；失败时提示原因，保留勾选以便重试。
  */
 export function ImportSignInsDialog({

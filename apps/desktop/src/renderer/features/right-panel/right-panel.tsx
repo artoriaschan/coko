@@ -7,8 +7,8 @@ import { useI18n } from '../../app/i18n.tsx'
 import { useSettings } from '../../app/settings.tsx'
 import { IconButton } from '../../app/icon-button.tsx'
 import type { BrowserPageView } from '../../../shared/bridge.ts'
-import { browserPagesStore } from '../browser/browser-pages.ts'
-import { browserPageIdOf, browserPageLabel, browserTitleKey, browserTitleStore, openBrowserPage } from './browser-tab.tsx'
+import { browserPageKey, browserPagesStore } from '../browser/browser-pages.ts'
+import { browserPageLabel, browserTitleStore, openBrowserPage } from './browser-tab.tsx'
 import { pageKindOf } from './layout-persistence.ts'
 import {
   closeOtherPages,
@@ -17,6 +17,8 @@ import {
   getRightPanelLayout,
   movePage,
   openPage,
+  browserPageIdOf,
+  browserTabKey,
   rightPanelLayoutStore,
   selectPage,
   type RightPanelTabKey,
@@ -53,7 +55,7 @@ export function RightPanel({
   if (sessionId === null) return null
   // 网页 tab 只显示主进程列表里存在的网页（列表到达之前不过滤）。
   const definitionOf = (key: RightPanelTabKey) =>
-    pageKindOf(key) === 'browser' && browserPages !== null && !browserPages.some((page) => `browser:${page.id}` === key)
+    pageKindOf(key) === 'browser' && browserPages !== null && !browserPages.some((page) => browserTabKey(page.id) === key)
       ? undefined
       : visible.find((tab) => tab.id === pageKindOf(key))
   const keys = storedLayout.tabs.filter((key) => key === 'start' || definitionOf(key))
@@ -74,7 +76,8 @@ export function RightPanel({
     // 浏览器页的 tab 显示各自网页的标题（没有标题时为主机名），没有网页时沿用页面名。
     const record = definition?.id === 'browser' ? browserPages?.find((page) => page.id === browserPageIdOf(key)) : undefined
     const title = definition
-      ? (definition.id === 'browser' && (browserTitles[browserTitleKey(sessionId, key)] || (record && browserPageLabel(record.title, record.url)))) ||
+      ? (definition.id === 'browser' &&
+          (browserTitles[browserPageKey(sessionId, browserPageIdOf(key))] || (record && browserPageLabel(record.title, record.url)))) ||
         t(definition.label)
       : t('rightPanel.start')
     return [

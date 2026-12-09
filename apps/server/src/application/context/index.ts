@@ -350,6 +350,12 @@ export function onDemandCatalog(contributed: readonly ContributedTool[], availab
   )
 }
 
+/** 只供嵌套调用的工具（nestedOnly）：留在注册表里供判定与 runNested，不提供给模型，也不列进工具搜索的常驻名单。 */
+export function withoutNestedOnly(tools: readonly CokoTool[], contributed: readonly ContributedTool[]): CokoTool[] {
+  const nested = new Set(contributed.filter((item) => item.nestedOnly).map((item) => item.tool))
+  return tools.filter((tool) => !nested.has(tool))
+}
+
 /** Model execution/schema list and accounting share this selection; the registry stays complete. */
 export function providedTools(
   base: ToolRegistry,
@@ -358,9 +364,7 @@ export function providedTools(
   scope: ContextScope,
   entries: readonly EntryLike[] = [],
 ): CokoTool[] {
-  // 只供嵌套调用的工具留在注册表里（availableTools），不提供给模型。
-  const nested = new Set(contributed.filter((item) => item.nestedOnly).map((item) => item.tool))
-  const available = availableTools(base, contributed, context, scope).filter((tool) => !nested.has(tool))
+  const available = withoutNestedOnly(availableTools(base, contributed, context, scope), contributed)
   const catalog = onDemandCatalog(contributed, available, scope)
   if (!catalog.length) return available
   const deferred = new Set(catalog.map((tool) => tool.name))

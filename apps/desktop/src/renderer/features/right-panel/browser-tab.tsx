@@ -19,14 +19,11 @@ import {
 } from '../browser/browser-pages.ts'
 import { BLOCKED_EVENT, DOWNLOAD_BLOCKED_EVENT } from '../browser/browser-surface.tsx'
 import { ImportSignInsDialog } from './import-sign-ins-dialog.tsx'
-import { openPage, type RightPanelTabKey } from './layout-store.ts'
+import { browserPageIdOf, openPage, type RightPanelTabKey } from './layout-store.ts'
 import type { RightPanelTabProps } from './tabs.ts'
 
-/** 每个网页 tab 的标题（键见 browserTitleKey，取自网页容器的事件），供右栏 tab 显示；页面卸载时移除。没有时右栏用主进程记录的标题。 */
+/** 每个网页 tab 的标题（键见 browserPageKey，取自网页容器的事件），供右栏 tab 显示；页面卸载时移除。没有时右栏用主进程记录的标题。 */
 export const browserTitleStore = createStore<Record<string, string>>()(() => ({}))
-export const browserTitleKey = (sessionId: string, tabKey: RightPanelTabKey) => `${sessionId} ${tabKey}`
-/** 网页 tab 的网页 id：`browser:<id>`。 */
-export const browserPageIdOf = (tabKey: RightPanelTabKey) => (tabKey.startsWith('browser:') ? tabKey.slice('browser:'.length) : '')
 
 /** 请求某个网页 tab 的地址栏获得焦点（用户从开始页新开网页）；浏览器页挂载或收到后取走。 */
 const focusAddressStore = createStore<string | null>()(() => null)
@@ -35,7 +32,7 @@ const focusAddressStore = createStore<string | null>()(() => null)
 export async function openBrowserPage(sessionId: string) {
   const pageId = await createBrowserPage(sessionId)
   if (pageId === null) return null
-  focusAddressStore.setState(browserTitleKey(sessionId, `browser:${pageId}`), true)
+  focusAddressStore.setState(browserPageKey(sessionId, pageId), true)
   return openPage(sessionId, 'browser', pageId)
 }
 
@@ -74,7 +71,7 @@ export function BrowserTab({ sessionId, tabKey = 'browser', active = false }: Ri
   return <BrowserPage key={`${sessionId ?? ''} ${tabKey}`} sessionId={sessionId} tabKey={tabKey} active={active} />
 }
 
-/** 工具栏的更多菜单：从浏览器导入登录状态（BR-23）。 */
+/** 工具栏的更多菜单：从浏览器导入登录状态。 */
 function BrowserMoreMenu() {
   const { t } = useI18n()
   const [importing, setImporting] = React.useState(false)
@@ -109,7 +106,6 @@ function BrowserPage({ sessionId, tabKey, active }: { sessionId: string | null; 
   const mounted = useStore(mountedPagesStore, (state) => (key === null ? null : (state[key]?.page ?? null)))
   const agentActive = useStore(agentActivePagesStore, (state) => key !== null && state.has(key))
   const webPage = React.useRef<WebPage | null>(null)
-  const titleKey = sessionId === null ? null : browserTitleKey(sessionId, tabKey)
   const [nav, setNav] = React.useState<Navigation>({ url: record?.url ?? '', title: record?.title ?? '', back: false, forward: false })
   const [loading, setLoading] = React.useState(false)
   const [failure, setFailure] = React.useState<Failure | null>(null)
@@ -124,12 +120,12 @@ function BrowserPage({ sessionId, tabKey, active }: { sessionId: string | null; 
   // 新开的网页：地址栏获得焦点。
   const focusRequest = useStore(focusAddressStore)
   React.useEffect(() => {
-    if (titleKey === null || focusRequest !== titleKey) return
+    if (key === null || focusRequest !== key) return
     focusAddressStore.setState(null, true)
     address.current?.focus()
-  }, [focusRequest, titleKey])
+  }, [focusRequest, key])
 
-  // 选中且显示在屏幕上：未加载的网页（重启后恢复的）请主进程加载（BR-11）；网页容器按占位区域覆盖定位。加载失败时显示失败页，不覆盖。
+  // 选中且显示在屏幕上：未加载的网页（重启后恢复的）请主进程加载；网页容器按占位区域覆盖定位。加载失败时显示失败页，不覆盖。
   const unloaded = record !== undefined && !record.loaded
   React.useEffect(() => {
     if (active && unloaded && sessionId !== null) activateBrowserPage(sessionId, pageId)
@@ -154,12 +150,11 @@ function BrowserPage({ sessionId, tabKey, active }: { sessionId: string | null; 
       try {
         // 认领前容器停在空白页（main/browser-guest.ts），不当作网页的网址显示。
         const blank = element.getURL() === 'about:blank'
-        setNav({
-          url: blank ? '' : element.getURL(),
-          title: blank ? '' : element.getTitle(),
-          back: element.canGoBack(),
-          forward: element.canGoForward(),
-        })
+        const next = { url: blank ? '' : element.getURL(), title: blank ? '' : element.getTitle() }
+        setNav({ ...next, back: element.canGoBack(), forward: element.canGoForward() })
+        // 右栏 tab 的标题随网页容器的事件写入；没有标题时右栏用主进程记录的标题。
+        const label = browserPageLabel(next.title, next.url)
+        if (key !== null && label !== null) browserTitleStore.setState({ [key]: label })
       } catch {
         /* 尚未 dom-ready。 */
       }
@@ -196,22 +191,17 @@ function BrowserPage({ sessionId, tabKey, active }: { sessionId: string | null; 
     return () => {
       for (const unsubscribe of subscriptions) unsubscribe()
     }
-  }, [mounted])
+  }, [mounted, key])
 
   // 容器还没有报告网址时（未加载或刚恢复的网页）显示主进程记录的网址。
   const url = nav.url || record?.url || ''
-  const label = browserPageLabel(nav.title, nav.url)
-  React.useEffect(() => {
-    if (titleKey === null || label === null) return
-    browserTitleStore.setState({ [titleKey]: label })
-  }, [titleKey, label])
   React.useEffect(
     () => () => {
-      if (titleKey === null) return
-      const { [titleKey]: _removed, ...rest } = browserTitleStore.getState()
+      if (key === null) return
+      const { [key]: _removed, ...rest } = browserTitleStore.getState()
       browserTitleStore.setState(rest, true)
     },
-    [titleKey],
+    [key],
   )
 
   // 方法在容器就绪前会抛错；loadURL 的失败由 did-fail-load 呈现，这里只吞掉拒绝。
@@ -302,7 +292,7 @@ function BrowserPage({ sessionId, tabKey, active }: { sessionId: string | null; 
             }}
           />
         </div>
-        {/* Agent 操作提示（BR-13）：工具栏里的一段状态，不覆盖控件与网页；窄宽度下地址栏保留最小宽度、提示截断，全文在 title 与可访问名称里。 */}
+        {/* Agent 操作提示：工具栏里的一段状态，不覆盖控件与网页；窄宽度下地址栏保留最小宽度、提示截断，全文在 title 与可访问名称里。 */}
         {agentActive && (
           <span
             role="status"
