@@ -66,6 +66,8 @@ const DIAGNOSTIC_KEYS: Record<string, MessageKey> = {
 
 /** 预设的本地化名称（按 id）；未知的预设用接口给出的 label。 */
 const PRESET_LABELS: Record<string, MessageKey> = { playwright: 'mcp.browser.presets.playwright' }
+/** 预设名称下方的说明（按 id）：Playwright 与内置浏览器的区别。 */
+const PRESET_NOTES: Record<string, MessageKey> = { playwright: 'mcp.browser.notes.playwright' }
 
 /** 名字按服务端的规则比较：不区分大小写，- 等于 _（serverNameKey）。 */
 const nameKey = (name: string) => name.toLowerCase().replaceAll('-', '_')
@@ -174,6 +176,7 @@ export function McpSection() {
 /** "添加浏览器"：列出预设的菜单；预设读取失败时菜单中显示提示。 */
 function BrowserPresetMenu({ disabled, onPick }: { disabled: boolean; onPick: (preset: McpPreset) => void }) {
   const { t } = useI18n()
+  const id = React.useId()
   const presets = usePresets()
   return (
     <DropdownMenu>
@@ -187,11 +190,26 @@ function BrowserPresetMenu({ disabled, onPick }: { disabled: boolean; onPick: (p
         {presets === 'error' ? (
           <DropdownMenuItem disabled>{t('mcp.browser.loadFailed')}</DropdownMenuItem>
         ) : (
-          (presets ?? []).map((preset) => (
-            <DropdownMenuItem key={preset.id} data-preset={preset.id} onSelect={() => onPick(preset)}>
-              {PRESET_LABELS[preset.id] ? t(PRESET_LABELS[preset.id]!) : preset.label}
-            </DropdownMenuItem>
-          ))
+          (presets ?? []).map((preset) => {
+            const note = PRESET_NOTES[preset.id]
+            return (
+              <DropdownMenuItem
+                key={preset.id}
+                data-preset={preset.id}
+                aria-labelledby={`${id}-${preset.id}`}
+                aria-describedby={note && `${id}-${preset.id}-note`}
+                className="h-auto min-h-12 max-w-[min(320px,calc(100vw-32px))] flex-col items-start justify-center gap-0.5 py-1.5"
+                onSelect={() => onPick(preset)}
+              >
+                <span id={`${id}-${preset.id}`}>{PRESET_LABELS[preset.id] ? t(PRESET_LABELS[preset.id]!) : preset.label}</span>
+                {note && (
+                  <span id={`${id}-${preset.id}-note`} className="text-ui-small text-muted-foreground">
+                    {t(note)}
+                  </span>
+                )}
+              </DropdownMenuItem>
+            )
+          })
         )}
       </DropdownMenuContent>
     </DropdownMenu>

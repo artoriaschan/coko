@@ -15,6 +15,8 @@ export interface ParsedSkill {
   allowedTools: string[]
   disableModelInvocation: boolean
   argumentHint: string | undefined
+  /** metadata 的 coko-load-tools（空格分隔）；是否生效由发现位置决定（只有内置 Skill）。 */
+  loadTools: string[]
   body: string
 }
 
@@ -76,6 +78,7 @@ export function parseSkillFile(text: string, path: string): SkillParseResult {
     allowedTools: tools,
     disableModelInvocation: disable === true,
     argumentHint: typeof hint === 'string' && hint.trim() !== '' ? hint.trim() : undefined,
+    loadTools: ((f.metadata as Record<string, string> | undefined)?.['coko-load-tools'] ?? '').split(/\s+/).filter(Boolean),
     body: result.body.trim(),
   }
 }

@@ -14,7 +14,8 @@ export { pathContains } from './rules.ts'
  * 停止后台任务）所有模式放行；plan-exit（提交计划）任何模式都询问，允许规则不能免掉，拒绝规则照常生效。M5：agent（派发子代理，
  * 规则组名 Agent，内容为子代理类型）所有模式放行，带 isolation 时只有 full-access 放行；automation（创建或修改定时任务，规则组名
  * Schedule）只在 full-access 放行。M6：lsp（语言服务器查询，规则组名 Lsp）按 file_path 与 read 同样判定（Read 的路径规则同样适用）；
- * team（团队消息与任务板，规则组名 Team）所有模式放行。
+ * team（团队消息与任务板，规则组名 Team）所有模式放行。内置浏览器：browser（规则组名 Browser，判定对象为站点即完整主机名）没有判定对象的调用
+ * （外层 browser 调用、没有站点的网页上的函数）所有模式放行，有站点的只在 full-access 放行；允许规则按主机名精确匹配。
  */
 export type PermissionClass =
   | 'read'
@@ -29,8 +30,9 @@ export type PermissionClass =
   | 'automation'
   | 'lsp'
   | 'team'
+  | 'browser'
 
-/** 判定分组；规则以组名（Read、Edit、Bash、Memory、Agent、Schedule、Lsp、Team）书写，skill 工具为 Skill，其余工具按原名。 */
+/** 判定分组；规则以组名（Read、Edit、Bash、Memory、Agent、Schedule、Lsp、Team、Browser）书写，skill 工具为 Skill，其余工具按原名。 */
 export type ToolCategory =
   | 'read'
   | 'write'
@@ -44,6 +46,7 @@ export type ToolCategory =
   | 'automation'
   | 'lsp'
   | 'team'
+  | 'browser'
   | 'other'
 
 const CATEGORY: Record<string, ToolCategory> = { read: 'read', grep: 'read', find: 'read', ls: 'read', write: 'write', edit: 'write', bash: 'command' }
@@ -60,6 +63,7 @@ const CLASS_CATEGORY: Record<PermissionClass, ToolCategory> = {
   automation: 'automation',
   lsp: 'lsp',
   team: 'team',
+  browser: 'browser',
 }
 const RULE_TOOL: Partial<Record<ToolCategory, string>> = {
   read: 'Read',
@@ -70,6 +74,7 @@ const RULE_TOOL: Partial<Record<ToolCategory, string>> = {
   automation: 'Schedule',
   lsp: 'Lsp',
   team: 'Team',
+  browser: 'Browser',
 }
 
 /** 按路径读取判定的分组：lsp 的 file_path 与 read 同样判定。 */
@@ -230,8 +235,15 @@ function restrictiveMatch(content: string, facts: Facts): boolean {
     const target = call.target
     return target !== undefined && [target.resolved, target.real].some((path) => pathMatches(content, path, context.workspace, facts.home))
   }
-  return call.subject === content
+  return subjectMatches(content, facts)
 }
+
+/**
+ * 规则内容与判定对象是否相同。browser 的对象是站点（小写主机名，不带末尾的点）：手写规则的主机名按同样方式规范化后比较，
+ * 否则 Browser(A.test) 一类规则会静默失效。
+ */
+const subjectMatches = (content: string, facts: Facts) =>
+  (facts.category === 'browser' ? content.toLowerCase().replace(/\.$/, '') : content) === facts.call.subject
 
 /** 一个子命令是否被某条带内容的允许规则覆盖。 */
 const commandAllowed = (command: string, allows: readonly PermissionRule[]) =>
@@ -249,7 +261,7 @@ function allowedByRules(allows: readonly PermissionRule[], facts: Facts): boolea
     const target = call.target
     return target !== undefined && allows.some((rule) => pathMatches(rule.content!, target.real, context.workspace, facts.home))
   }
-  return allows.some((rule) => rule.content === call.subject)
+  return allows.some((rule) => subjectMatches(rule.content!, facts))
 }
 
 /** 读取目标在 Workspace 或某个额外读取根之内。 */
@@ -262,6 +274,7 @@ function modeAllows(facts: Facts): boolean {
   if (category === 'plan-exit') return false
   if (category === 'agent') return call.isolation !== true || context.mode === 'full-access'
   if (category === 'automation') return context.mode === 'full-access'
+  if (category === 'browser') return call.subject === undefined || context.mode === 'full-access'
   const target = call.target
   const readInside = readsPath(category) && target !== undefined && readable(target.real, context)
   switch (context.mode) {
@@ -284,8 +297,8 @@ function suggest(facts: Facts, allows: readonly PermissionRule[]): PermissionRul
     const missing = [...new Set(command.subcommands.map((s) => s.command))].filter((s) => !commandAllowed(s, allows))
     return missing.map((content) => ({ behavior: 'allow', tool, content }))
   }
-  // 子代理的允许规则按类型建议（Agent(general)），不放行全部类型。
-  if (category === 'agent' && call.subject !== undefined) return [{ behavior: 'allow', tool, content: call.subject }]
+  // 子代理的允许规则按类型建议（Agent(general)），浏览器函数按站点（Browser(a.test)），不放行全部。
+  if ((category === 'agent' || category === 'browser') && call.subject !== undefined) return [{ behavior: 'allow', tool, content: call.subject }]
   if (!readsPath(category) && category !== 'write') return [{ behavior: 'allow', tool }]
   const target = call.target
   if (!target) return []

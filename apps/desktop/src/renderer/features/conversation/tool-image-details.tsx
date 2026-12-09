@@ -15,7 +15,7 @@ interface ToolImage {
 type Dimensions = { width: number; height: number }
 
 /** Keep the existing inline raster/base64 boundary; never fetch a tool-provided URL. */
-function imagesOf(content: unknown): ToolImage[] {
+export function imagesOf(content: unknown): ToolImage[] {
   if (!Array.isArray(content)) return []
   const occurrences = new Map<string, number>()
   return content.flatMap((block: unknown) => {
@@ -32,9 +32,12 @@ function imagesOf(content: unknown): ToolImage[] {
 
 /** Tool cards and the trajectory inspector share the same inline-result gallery. */
 export function ToolImages({ item }: { item: ToolItem }) {
-  const content = item.result !== null ? item.result.content : ((item.live?.result ?? item.live?.partialResult) as { content?: unknown } | undefined)?.content
-  return <ToolResultImages content={content} />
+  return <ToolResultImages content={toolResultContent(item)} />
 }
+
+/** 已提交的结果，或运行中的局部结果的内容块。 */
+export const toolResultContent = (item: ToolItem): unknown =>
+  item.result !== null ? item.result.content : ((item.live?.result ?? item.live?.partialResult) as { content?: unknown } | undefined)?.content
 
 /** Inline bytes already belong to the Session: data URLs need no Blob lifecycle. */
 export function ToolResultImages({ content }: { content: unknown }) {

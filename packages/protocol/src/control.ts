@@ -1,9 +1,19 @@
 import { Type, type Static } from 'typebox'
+import {
+  MainBrowserCallResult,
+  MainBrowserPages,
+  MainBrowserSessionsExist,
+  SidecarBrowserCall,
+  SidecarBrowserActivity,
+  SidecarBrowserCallCancel,
+  SidecarBrowserSessionsDeleted,
+  SidecarBrowserSessionsExistResult,
+} from './control-browser.ts'
 import { ErrorCode } from './errors.ts'
 import { ModelProtocol, Provider, ProviderFields, ProviderId, ProviderSaveMode } from './http.ts'
 import { SecretName } from './secrets.ts'
 
-// Sidecar 与 Electron main 之间经 Node IPC（结构化克隆）传递的控制消息：生命周期、inspect-quit、provider.save、provider.models、credential.* 与 secret.*；
+// Sidecar 与 Electron main 之间经 Node IPC（结构化克隆）传递的控制消息：生命周期、inspect-quit、provider.save、provider.models、credential.* 与 secret.*，内置浏览器的消息见 control-browser.ts；
 // 以及两端共用的按 requestId 挂起请求的工具（运行时无关，只用 setTimeout 与 AbortSignal）。
 
 const strict = { additionalProperties: false } as const
@@ -129,6 +139,12 @@ export const SidecarToMainMessage = Type.Union([
   SidecarSecretDecrypt,
   SidecarSecretStoreResult,
   SidecarNotify,
+  SidecarBrowserSessionsDeleted,
+  SidecarBrowserSessionsExistResult,
+  SidecarBrowserCall,
+  SidecarBrowserActivity,
+  SidecarBrowserCallCancel,
+  SidecarBrowserActivity,
 ])
 export type SidecarToMainMessage = Static<typeof SidecarToMainMessage>
 
@@ -200,6 +216,9 @@ export const MainToSidecarMessage = Type.Union([
   MainCredentialDecryptResult,
   MainSecretStore,
   MainSecretDecryptResult,
+  MainBrowserSessionsExist,
+  MainBrowserCallResult,
+  MainBrowserPages,
 ])
 export type MainToSidecarMessage = Static<typeof MainToSidecarMessage>
 

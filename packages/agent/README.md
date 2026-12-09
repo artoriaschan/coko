@@ -107,7 +107,7 @@ const result = await runtime.run('…') // RunResult { runId, status, error? }
 | `secrets` | 工具需要的密钥名；运行时每次调用经 `options.secrets`（`SecretProvider`）解析，只放进该次调用的执行上下文。缺失时调用失败（`Missing secret <NAME> declared by tool <name>`），不执行，也不提交 `tool_exec` |
 | `probeOutcome(args, cwd)` | 恢复时判断一个已开始（有 `tool_exec`）的 side-effect 调用是否已生效：`applied` / `not-applied` / `unknown`，只读当前状态。内置 write 比对内容、edit 检查新旧文本，bash 没有；缺省时交给用户确认，见 [启动恢复与结果确认](../../docs/subsystems/recovery.md#判定分类) |
 | `timeoutMs` | 单次调用的时限；`0` 关闭统一超时（工具自己管理，如 bash 的 `timeout` 参数）；缺省用运行时默认（10 分钟） |
-| `execute(toolCallId, params, signal, onUpdate, context)` | 第五个参数是执行上下文 `ToolExecutionContext`：`{ idempotencyKey, sandbox?, secrets?, readDenied? }`。`sandbox` 是该次调用的命令沙箱策略（有权限判定时总会给出）；`secrets` 只含该工具声明的密钥，工具只应交给自己的子进程；`readDenied(path)` 在有带内容的 Read 拒绝规则时给出，grep、find、ls 不列出它命中的路径。运行时总会传入；直接调用工具（测试）时可缺省 |
+| `execute(toolCallId, params, signal, onUpdate, context)` | 第五个参数是执行上下文 `ToolExecutionContext`：`{ idempotencyKey, sandbox?, secrets?, readDenied? }`。`sandbox` 是该次调用的命令沙箱策略（有权限判定时总会给出）；`secrets` 只含该工具声明的密钥，工具只应交给自己的子进程；`readDenied(path)` 在有带内容的 Read 拒绝规则时给出，grep、find、ls 不列出它命中的路径。运行时总会传入；直接调用工具（测试）时可缺省。运行时另给 `runNested(call, { signal, onJudging, label })`：让另一个已注册的工具以嵌套调用（id `<toolCallId>.<n>`）走本 Run 的判定、Hook、Reviewer、审批与 PostToolUse，不经调度器、不提交执行记录；`judge(name, subject)` 只做不询问、不跑 Hook 的预判（返回 allow、deny 或 ask）。内置浏览器的 `browser` 经它们执行浏览器函数，见 [权限判定与审批](../../docs/subsystems/permissions.md#嵌套调用) |
 
 ### 调度
 

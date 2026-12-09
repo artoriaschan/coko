@@ -119,6 +119,8 @@ export function createSkillLoader(options: SkillLoaderOptions = {}): SkillLoader
             allowedTools: parsed.allowedTools,
             disableModelInvocation: parsed.disableModelInvocation,
             ...(parsed.argumentHint === undefined ? {} : { argumentHint: parsed.argumentHint }),
+            // 随 Skill 加载的工具只认内置位置：其他来源写了同样的键不生效、不记诊断（与 allowed-tools 只记录不放行一致）。
+            ...(location.scope === 'builtin' && parsed.loadTools.length > 0 ? { loadTools: parsed.loadTools } : {}),
           }
           byName.set(skill.name, skill)
           skills.push(skill)

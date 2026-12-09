@@ -43,6 +43,7 @@ describe('工具调度与执行记录', () => {
       'permission_mode',
       'run_start',
       'state_update',
+      'state_update',
       'user',
       'model_request',
       'assistant',

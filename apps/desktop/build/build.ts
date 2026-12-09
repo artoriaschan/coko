@@ -1,4 +1,5 @@
-// 桌面构建编排：tsdown 构建 main / preload 与 sidecar（node-pty 复制到 sidecar 的 node_modules），Vite 构建或服务 renderer，复制随包 ripgrep。
+// 桌面构建编排：tsdown 构建 main / preload 与 sidecar（node-pty 复制到 sidecar 的 node_modules），Vite 构建或服务 renderer，复制随包 ripgrep，
+// 编译钥匙串读取模块。
 // Forge hooks、E2E globalSetup 与 `pnpm run build` 共用这里的函数；各任务只清理自己的输出目录。
 import { execFileSync } from 'node:child_process'
 import { chmod, copyFile, cp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -76,7 +77,12 @@ export const electronConfigs: InlineConfig[] = [
 export const sidecarConfig: InlineConfig = {
   config: false,
   cwd: desktopRoot,
-  entry: { index: '../server/src/index.ts', headless: '../server/src/headless/index.ts' },
+  // codemode-worker 是 browser 工具脚本虚拟机的工作线程入口（pi-codemode 打包后不能按自身位置找到它，Sidecar 显式传入）。
+  entry: {
+    index: '../server/src/index.ts',
+    headless: '../server/src/headless/index.ts',
+    'codemode-worker': '../../packages/agent/src/tools/browser/codemode-worker.ts',
+  },
   outDir: 'dist/sidecar',
   format: 'esm',
   fixedExtension: true,
@@ -97,6 +103,8 @@ export async function buildElectron(): Promise<void> {
 export async function buildSidecar(): Promise<void> {
   await tsdown({ ...sidecarConfig, define: testBuildDefine() })
   await copyNodePty()
+  await copyQuickJsWasm()
+  await copyBuiltinSkills()
 }
 
 /** 开发时的 watch 构建：首次构建成功后 ready 完成；之后每次成功重建调用 onRebuild。 */
@@ -171,7 +179,16 @@ export function watchElectron(onRebuild: () => void): DevWatcher {
 
 /** Sidecar 的 watch 构建：首次构建后复制 node-pty（重建只清理上一次的 chunk，不动 node_modules）；之后每次重建调用 onRebuild。 */
 export function watchSidecar(onRebuild: () => void): DevWatcher {
-  const sidecar = watchConfig({ ...sidecarConfig, define: testBuildDefine() }, () => copyNodePty().then(() => undefined), onRebuild)
+  const sidecar = watchConfig(
+    { ...sidecarConfig, define: testBuildDefine() },
+    async () => {
+      await copyNodePty()
+      await copyQuickJsWasm()
+      // ponytail: 只在首次构建后复制，开发时改了内置 Skill 需重启 dev；需要热更新时再监听 apps/server/builtin-skills。
+      await copyBuiltinSkills()
+    },
+    onRebuild,
+  )
   return { ready: sidecar.ready, close: () => closeBundles([sidecar.started]) }
 }
 
@@ -193,6 +210,26 @@ export async function writeSidecarReloadStamp(): Promise<void> {
  * dist/sidecar/node_modules/node-pty：sidecar 的 index.mjs 按 Node 的解析规则从相邻的 node_modules 加载它。spawn-helper 设为 0755
  * （npm 包会丢失可执行位）。sidecar 经 extraResource 放在 Resources/sidecar，不在 asar 内，不需要 asar 解包。
  */
+/**
+ * browser 工具脚本虚拟机（pi-codemode）的 QuickJS wasm：与产物同目录（dist/sidecar/quickjs.wasm），随 dist/sidecar 进入 Resources/sidecar，
+ * 在 asar 之外。Sidecar 找到它与 codemode-worker.mjs 时显式传给沙箱（apps/server/src/application/context/browser.ts）。
+ */
+export async function copyQuickJsWasm(): Promise<string> {
+  const target = join(desktopRoot, 'dist', 'sidecar', 'quickjs.wasm')
+  await copyFile(createRequire(join(desktopRoot, '..', '..', 'packages', 'agent', 'package.json')).resolve('quickjs-wasi/quickjs.wasm'), target)
+  return target
+}
+
+/**
+ * 内置 Skill（apps/server/builtin-skills）：复制到 dist/sidecar/builtin-skills，随 dist/sidecar 进入 Resources/sidecar（asar 之外）；
+ * Sidecar 在产物目录里找到它时作为 Skill 的内置位置（apps/server/src/application/context/skills.ts）。
+ */
+export async function copyBuiltinSkills(): Promise<string> {
+  const target = join(desktopRoot, 'dist', 'sidecar', 'builtin-skills')
+  await cp(join(desktopRoot, '..', 'server', 'builtin-skills'), target, { recursive: true })
+  return target
+}
+
 export async function copyNodePty(): Promise<string> {
   const serverRequire = createRequire(join(desktopRoot, '..', 'server', 'package.json'))
   const source = dirname(serverRequire.resolve('node-pty/package.json'))
@@ -221,6 +258,23 @@ export async function prepareRipgrep(): Promise<string> {
   return target
 }
 
+/**
+ * 钥匙串读取模块（native/keychain.c，内置浏览器 cookie 导入用）编译为 dist/native/keychain.node：开发时 main 从这里加载，打包时经
+ * extraResource 放到 Resources/native。只在 macOS 编译（需要 Xcode 命令行工具的 clang），其他平台只建空目录；不在 asar 内，可以 dlopen。
+ */
+export async function buildNative(): Promise<string> {
+  const outDir = join(desktopRoot, 'dist', 'native')
+  await rm(outDir, { recursive: true, force: true })
+  await mkdir(outDir, { recursive: true })
+  const target = join(outDir, 'keychain.node')
+  if (process.platform !== 'darwin') return outDir
+  const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64'
+  const flags = ['-bundle', '-undefined', 'dynamic_lookup', '-O2', '-Wall', '-Werror', '-mmacosx-version-min=12.0', '-arch', arch]
+  const frameworks = ['-framework', 'Security', '-framework', 'CoreFoundation']
+  execFileSync('clang', [...flags, ...frameworks, join(desktopRoot, 'native', 'keychain.c'), '-o', target])
+  return target
+}
+
 export async function buildRenderer(): Promise<void> {
   await viteBuild({ configFile: viteConfigFile, logLevel: 'warn', define: runtimeVersionsDefine() })
 }
@@ -232,6 +286,7 @@ export async function startRendererDevServer(): Promise<RendererDevServer> {
 
 if (import.meta.main) {
   await prepareRipgrep()
+  await buildNative()
   await buildSidecar()
   await buildElectron()
   await buildRenderer()

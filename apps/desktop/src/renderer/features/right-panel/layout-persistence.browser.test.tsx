@@ -1,5 +1,5 @@
 import '../../styles.css'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { render } from 'vitest-browser-react'
 import { App } from '../../app/app.tsx'
@@ -9,7 +9,8 @@ import { createPreferences } from '../../app/preferences.ts'
 import { createSettingsPageStore } from '../../app/settings-page-store.ts'
 import { createFixtureChat } from '../../testing/fixture-chat.ts'
 import { settingsRegion } from '../../testing/settings-page.ts'
-import { openPage } from './layout-store.ts'
+import { RIGHT_PANEL_MULTI_INSTANCE_KINDS } from './layout-persistence.ts'
+import { openPage, rightPanelLayoutStore, setMultiInstanceRightPanelPages } from './layout-store.ts'
 
 async function renderApp() {
   const fixture = createFixtureChat()
@@ -83,7 +84,8 @@ it('saves page changes and manual fullscreen in this Session key while keeping o
   openPage('s-1', 'jobs')
   await panel.getByRole('button', { name: 'Fullscreen', exact: true }).click()
   expect(JSON.parse(localStorage.getItem('coko.right-panel.v1.s-1')!)).toEqual({
-    tabs: ['browser', 'jobs'],
+    // 浏览器页是多实例页面，每个网页 tab 的标识为 browser:<实例>。
+    tabs: [expect.stringMatching(/^browser:.+/), 'jobs'],
     active: 'jobs',
     expanded: true,
     mode: 'fullscreen',
@@ -126,6 +128,48 @@ it('keeps automatic narrow fullscreen out of the saved manual mode and saves fit
   await userEvent.keyboard('{End}')
   await expect.element(page.getByRole('button', { name: 'Open sidebar', exact: true })).toBeVisible()
   expect(JSON.parse(localStorage.getItem('coko.right-panel.v1.s-1')!)).toMatchObject({ expanded: false })
+})
+
+it('keeps separate instances of a multi-instance page through select, reorder, close and restart', async () => {
+  await page.viewport(1280, 800)
+  // 用计划页验证通用的多实例布局（浏览器页的多实例见 browser-tabs.browser.test.tsx）；只在本用例声明，结束时恢复。
+  setMultiInstanceRightPanelPages(['plan'])
+  onTestFinished(() => setMultiInstanceRightPanelPages(RIGHT_PANEL_MULTI_INSTANCE_KINDS))
+  const saved = () => JSON.parse(localStorage.getItem('coko.right-panel.v1.s-1')!) as { tabs: string[]; active: string }
+  const first = await renderApp()
+  openPage('s-1', 'jobs')
+  openPage('s-1', 'plan')
+  openPage('s-1', 'plan')
+  const panel = page.getByRole('region', { name: 'Sidebar', exact: true })
+  const plans = panel.getByRole('tab', { name: 'Plan', exact: true })
+  await expect.poll(() => plans.elements().length).toBe(2)
+  const [, a, b] = saved().tabs
+  expect(saved().tabs).toEqual(['jobs', expect.stringMatching(/^plan:.+/), expect.stringMatching(/^plan:.+/)])
+  expect(a).not.toBe(b)
+  expect(saved().active).toBe(b)
+  await expect.element(plans.nth(1)).toHaveAttribute('aria-selected', 'true')
+
+  await plans.nth(0).click()
+  await expect.element(plans.nth(0)).toHaveAttribute('aria-selected', 'true')
+  await expect.element(plans.nth(1)).toHaveAttribute('aria-selected', 'false')
+  expect(saved().active).toBe(a)
+  await plans.nth(0).element().focus()
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}{ArrowLeft}{/Shift}{/ControlOrMeta}')
+  await expect.poll(() => saved().tabs).toEqual([a, 'jobs', b])
+  expect(saved().active).toBe(a)
+
+  await first.screen.unmount()
+  rightPanelLayoutStore.setState({ sessions: {}, attention: null })
+  await renderApp()
+  await expect.poll(() => [...panel.element().querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Plan', 'Tasks', 'Plan'])
+  await expect.element(plans.nth(0)).toHaveAttribute('aria-selected', 'true')
+
+  await panel.getByRole('button', { name: 'Close Plan', exact: true }).nth(0).click()
+  await expect.poll(() => plans.elements().length).toBe(1)
+  expect(saved()).toMatchObject({ tabs: ['jobs', b], active: 'jobs' })
+  await panel.getByRole('tab', { name: 'Tasks', exact: true }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Close tabs to the right', exact: true }).click()
+  expect(saved()).toMatchObject({ tabs: ['jobs'], active: 'jobs' })
 })
 
 it('keeps the current layout usable when real browser storage is full', async () => {

@@ -30,7 +30,63 @@ export const IPC = {
   getUpdateStatus: 'coko:get-update-status',
   checkForUpdates: 'coko:check-for-updates',
   installUpdate: 'coko:install-update',
+  /** main → renderer：内置浏览器拦下了某个网页容器的一次导航或下载；参数为该容器的 webContents id 与 BrowserBlockedKind。 */
+  browserBlocked: 'coko:browser-blocked',
+  /** renderer → main：内置浏览器的网页列表（权威数据在 main/browser/pages.ts）：读取全部、新建、关闭、加载、认领网页容器。 */
+  listBrowserPages: 'coko:list-browser-pages',
+  createBrowserPage: 'coko:create-browser-page',
+  closeBrowserPage: 'coko:close-browser-page',
+  activateBrowserPage: 'coko:activate-browser-page',
+  claimBrowserPage: 'coko:claim-browser-page',
+  /** renderer → main：某个 Session 右栏选中的网页（browser 工具的 page 缺省指向它）。 */
+  selectBrowserPage: 'coko:select-browser-page',
+  /** main → renderer：某个 Session 的网页列表变化；参数为 sessionId 与该 Session 的全部网页（BrowserPageView[]）。 */
+  browserPages: 'coko:browser-pages',
+  /** main → renderer：Agent 在某个 Session 第一次使用浏览器；参数为 sessionId 与首个被操作的网页 id。 */
+  browserReveal: 'coko:browser-reveal',
+  /** main → renderer：Agent 正在操作的网页的全量列表，每次变化推送；参数为 BrowserPageRef[]。 */
+  browserAgentActive: 'coko:browser-agent-active',
+  /** renderer → main：清除内置浏览器分区的全部数据并重新加载网页容器（设置 → 浏览器）。 */
+  clearBrowsingData: 'coko:clear-browsing-data',
+  /** renderer → main：从本机浏览器导入登录状态：列出来源、列出用户配置的域名、导入勾选的域名。 */
+  listImportSources: 'coko:list-import-sources',
+  listImportDomains: 'coko:list-import-domains',
+  importCookies: 'coko:import-cookies',
 } as const
+
+/** 内置浏览器的一个网页（右栏的一个浏览器 tab）。loaded 为 false 时渲染层不为它挂载网页容器，选中或 Agent 访问时才加载。 */
+export interface BrowserPageView {
+  readonly id: string
+  readonly url: string
+  readonly title: string
+  readonly loaded: boolean
+}
+
+/** 某个 Session 的一个网页。 */
+export interface BrowserPageRef {
+  readonly sessionId: string
+  readonly pageId: string
+}
+
+/** 按 (Session, 网页) 索引的表的键；main 与 renderer 共用。 */
+export const browserPageKey = (sessionId: string, pageId: string) => `${sessionId}\n${pageId}`
+
+/** 内置浏览器拦下的种类：导航到不能去的地址，或下载。 */
+export type BrowserBlockedKind = 'address' | 'download'
+
+/** 可导入登录状态的来源浏览器（v1 只有 Chrome）与它的用户配置。 */
+export interface BrowserImportSource {
+  readonly id: 'chrome'
+  readonly name: string
+  readonly profiles: readonly { readonly id: string; readonly name: string }[]
+}
+
+/** 导入失败的原因：denied 为钥匙串授权被拒；unreadable 为来源数据或密钥读不出。两者都不改动内置浏览器的数据。 */
+export type BrowserImportFailure = 'denied' | 'unreadable'
+export type BrowserImportDomains = { readonly ok: true; readonly domains: readonly string[] } | { readonly ok: false; readonly reason: 'unreadable' }
+export type BrowserImportResult =
+  | { readonly ok: true; readonly imported: number; readonly skipped: number }
+  | { readonly ok: false; readonly reason: BrowserImportFailure }
 
 /**
  * 自动更新的状态：disabled 带原因（not-packaged：源码或测试运行；no-feed：构建时没有更新源）；available / downloading / downloaded 带
@@ -177,6 +233,34 @@ export interface CokoBridge {
   checkForUpdates(): Promise<void>
   /** 已下载时经退出确认后重启并安装；其他状态不做任何事。 */
   installUpdate(): Promise<void>
+  /** 内置浏览器拦下网页容器的导航或下载时通知（参数为容器的 webContents id 与拦下的种类，不含网址）；返回取消订阅。 */
+  onBrowserBlocked(listener: (webContentsId: number, kind: BrowserBlockedKind) => void): () => void
+  /** 全部 Session 的网页列表（只含有网页的 Session）。 */
+  listBrowserPages(): Promise<Record<string, BrowserPageView[]>>
+  /** 在该 Session 新建一个空白网页（已加载）；返回网页。 */
+  createBrowserPage(sessionId: string): Promise<BrowserPageView>
+  /** 用户关闭网页 tab：销毁网页并删除记录。 */
+  closeBrowserPage(sessionId: string, pageId: string): Promise<void>
+  /** 用户选中未加载的网页：标为已加载，渲染层随后挂载容器并认领。 */
+  activateBrowserPage(sessionId: string, pageId: string): Promise<void>
+  /** 把刚附着的网页容器（<webview> 的 webContents id）认领为该网页；main 校验后加载网页记录的网址。返回是否认领成功。 */
+  claimBrowserPage(sessionId: string, pageId: string, webContentsId: number): Promise<boolean>
+  /** 该 Session 右栏当前选中的网页（没有选中网页 tab 时为 null）：browser 工具的 page 在 Agent 还没操作过网页时指向它。 */
+  selectBrowserPage(sessionId: string, pageId: string | null): Promise<void>
+  /** 订阅网页列表的变化（参数为 sessionId 与该 Session 的全部网页；删除的 Session 为空列表）；返回取消订阅。 */
+  onBrowserPages(listener: (sessionId: string, pages: BrowserPageView[]) => void): () => void
+  /** 订阅 Agent 在某个 Session 第一次使用浏览器（参数为 sessionId 与首个被操作的网页）；返回取消订阅。 */
+  onBrowserReveal(listener: (sessionId: string, pageId: string) => void): () => void
+  /** 订阅 Agent 正在操作的网页（每次变化给出全量列表）；返回取消订阅。 */
+  onBrowserAgentActive(listener: (pages: BrowserPageRef[]) => void): () => void
+  /** 清除内置浏览器的 cookie、站点存储和缓存，之后重新加载所有网页容器；返回是否全部清除成功。 */
+  clearBrowsingData(): Promise<boolean>
+  /** 本机可导入登录状态的来源；列出时不读密钥。 */
+  listImportSources(): Promise<BrowserImportSource[]>
+  /** 来源用户配置里有 cookie 的域名（子域名并入上级）；不读密钥。 */
+  listImportDomains(sourceId: BrowserImportSource['id'], profileId: string): Promise<BrowserImportDomains>
+  /** 导入勾选域名及其子域名的 cookie：此时才读来源的密钥（可能弹出钥匙串授权框）；返回导入与跳过的条数，或失败原因。不返回 cookie。 */
+  importCookies(sourceId: BrowserImportSource['id'], profileId: string, domains: readonly string[]): Promise<BrowserImportResult>
 }
 
 // 声明放在契约旁：renderer 与 E2E（经 page.evaluate 访问 window.coko）分属不同 tsconfig 项目，都导入本文件。

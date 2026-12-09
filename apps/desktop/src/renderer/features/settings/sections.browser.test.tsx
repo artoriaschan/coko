@@ -20,7 +20,7 @@ const ids = (groups: ReturnType<typeof navigationGroups>) => groups.map((g) => (
 it('菜单按个人、环境、插件、模型分组，关于不属于任何分类且在最后；未交付的外观不出现', () => {
   expect(ids(navigationGroups())).toEqual([
     { group: 'personal', sections: ['general', 'archived', 'memory', 'notifications'] },
-    { group: 'environment', sections: ['permissions', 'schedules'] },
+    { group: 'environment', sections: ['permissions', 'schedules', 'browser'] },
     { group: 'plugins', sections: ['plugins', 'skills', 'mcp', 'lsp', 'hooks', 'agents'] },
     { group: 'models', sections: ['models'] },
     { group: null, sections: ['about'] },
@@ -28,7 +28,7 @@ it('菜单按个人、环境、插件、模型分组，关于不属于任何分�
 })
 
 it('分类内没有可显示的菜单项时不显示该分类', () => {
-  const sections = SETTINGS_SECTIONS.map((s) => (s.id === 'permissions' || s.id === 'schedules' ? { ...s, available: false } : s))
+  const sections = SETTINGS_SECTIONS.map((s) => (['permissions', 'schedules', 'browser'].includes(s.id) ? { ...s, available: false } : s))
   expect(ids(navigationGroups(sections)).map((g) => g.group)).toEqual(['personal', 'plugins', 'models', null])
 })
 
@@ -77,7 +77,7 @@ it.each([
     'zh',
     [
       { title: '个人', items: ['常规', '已归档对话', '记忆', '通知'] },
-      { title: '环境', items: ['权限', '定时任务'] },
+      { title: '环境', items: ['权限', '定时任务', '浏览器'] },
       { title: '插件', items: ['插件', '技能', 'MCP', '代码智能', 'Hook', '子代理'] },
       { title: '模型', items: ['模型服务'] },
       { title: null, items: ['关于'] },
@@ -87,7 +87,7 @@ it.each([
     'en',
     [
       { title: 'Personal', items: ['General', 'Archived conversations', 'Memory', 'Notifications'] },
-      { title: 'Environment', items: ['Permissions', 'Scheduled tasks'] },
+      { title: 'Environment', items: ['Permissions', 'Scheduled tasks', 'Browser'] },
       { title: 'Plugins', items: ['Plugins', 'Skills', 'MCP', 'Code intelligence', 'Hooks', 'Agents'] },
       { title: 'Models', items: ['Model services'] },
       { title: null, items: ['About'] },
@@ -163,6 +163,7 @@ it('键盘按菜单顺序在菜单项间移动，焦点环可见，Enter 打开�
     'notifications',
     'permissions',
     'schedules',
+    'browser',
     'plugins',
     'skills',
     'mcp',

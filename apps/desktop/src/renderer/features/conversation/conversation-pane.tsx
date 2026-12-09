@@ -13,7 +13,7 @@ import { continueMode, conversationActivity, pendingApprovals, pendingConfirmati
 import { ConnectionFailure, ConnectionStatus } from '../connection/connection-status.tsx'
 import { ApiError } from '../../client/api.ts'
 import { useAgentsStoreApi } from './agents-button.tsx'
-import { ApprovalPanel, useChildApproval } from './approval-panel.tsx'
+import { ApprovalPanel, approvalCallId, useChildApproval } from './approval-panel.tsx'
 import { ConfirmationPanel } from './confirmation-panel.tsx'
 import { Composer, type ComposerHandle } from './composer.tsx'
 import { DestinationBar } from './destination-bar.tsx'
@@ -149,7 +149,7 @@ export function ConversationPane({ theme, rightOpen, onToggleRight, connection, 
   const pending = fromChild ? fromChild.entry : ownPending
   const ownCall = React.useMemo(() => {
     if (!ownPending) return undefined
-    const item = items.find((i) => i.kind === 'tool' && i.call.id === ownPending.payload.toolCallId)
+    const item = items.find((i) => i.kind === 'tool' && i.call.id === approvalCallId(ownPending.payload))
     return item?.kind === 'tool' ? item.call : undefined
   }, [items, ownPending])
   const pendingCall = fromChild ? fromChild.call : ownCall

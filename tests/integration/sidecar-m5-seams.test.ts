@@ -7,8 +7,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
-import { DEFAULT_SYSTEM_PROMPT } from '@coko/agent'
+import { BROWSER_CATALOG_BLOCK, DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
+import { BROWSER_SYSTEM_SENTENCE, DEFAULT_SYSTEM_PROMPT } from '@coko/agent'
 import { API_ROUTES, apiPaths, permissionPaths, type SessionEntryRecord } from '@coko/protocol'
 import { createGitWorkspace, GIT_FIXTURE_AUTHOR } from '../fixtures/git/index.ts'
 import { leaksIn, marker, persisted } from './secrets-gate-harness.ts'
@@ -84,10 +84,17 @@ describe('M5 装配接入点', () => {
       expect.objectContaining({
         role: 'system',
         // 记忆默认开启：没有条目也有 Memory 段。
-        sections: { 'coko.base': DEFAULT_SYSTEM_PROMPT, environment: expect.stringContaining('<environment>'), memory: expect.stringMatching(/^<memory>\n/) },
+        sections: {
+          'coko.base': DEFAULT_SYSTEM_PROMPT,
+          environment: expect.stringContaining('<environment>'),
+          memory: expect.stringMatching(/^<memory>\n/),
+          browser: BROWSER_SYSTEM_SENTENCE,
+          // 随应用分发的内置 Skill browser。
+          skills: expect.stringContaining('<name>browser</name>'),
+        },
       }),
     )
-    expect(texts(messages![1]!.content)).toEqual([dateBlock, 'hello'])
+    expect(texts(messages![1]!.content)).toEqual([dateBlock, BROWSER_CATALOG_BLOCK, 'hello'])
     expect(stream.entries(sessionId).find((e) => e.kind === 'run_start')?.payload).toEqual({ trigger: 'submit' })
     expect(await sidecar.stop()).toEqual({ code: 0, signal: null })
   })
@@ -105,10 +112,17 @@ describe('M5 装配接入点', () => {
 
     expect((await api.post(apiPaths.sessionMessages(sessionId), { text: 'note [m5:context]' })).status).toBe(202)
     await runEnds(sessionId, 1)
-    expect(users(stream.entries(sessionId))).toEqual([[dateBlock, 'note [m5:context]', '<hook-context>\nContext from the M5 test seam\n</hook-context>']])
+    expect(users(stream.entries(sessionId))).toEqual([
+      [dateBlock, BROWSER_CATALOG_BLOCK, 'note [m5:context]', '<hook-context>\nContext from the M5 test seam\n</hook-context>'],
+    ])
     const logged = await requests(requestLog)
     expect(logged).toHaveLength(1)
-    expect(texts(logged[0]!.at(-1)!.content)).toEqual([dateBlock, 'note [m5:context]', '<hook-context>\nContext from the M5 test seam\n</hook-context>'])
+    expect(texts(logged[0]!.at(-1)!.content)).toEqual([
+      dateBlock,
+      BROWSER_CATALOG_BLOCK,
+      'note [m5:context]',
+      '<hook-context>\nContext from the M5 test seam\n</hook-context>',
+    ])
     expect(await sidecar.stop()).toEqual({ code: 0, signal: null })
   })
 
@@ -122,7 +136,7 @@ describe('M5 装配接入点', () => {
     await api.post(apiPaths.sessionMessages(sessionId), { text: 'go [m5:continue]' })
     await runEnds(sessionId, 1)
     const entries = stream.entries(sessionId)
-    expect(users(entries)).toEqual([[dateBlock, 'go [m5:continue]'], ['Continue from the M5 test seam']])
+    expect(users(entries)).toEqual([[dateBlock, BROWSER_CATALOG_BLOCK, 'go [m5:continue]'], ['Continue from the M5 test seam']])
     expect(new Set(entries.filter((e) => e.kind === 'message').map((e) => e.runId)).size).toBe(1)
     expect(entries.find((e) => e.kind === 'run_end')?.payload).toEqual({ status: 'completed' })
     expect(await requests(requestLog)).toHaveLength(2)

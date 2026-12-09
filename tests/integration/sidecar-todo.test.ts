@@ -128,6 +128,8 @@ describe('Todo List', () => {
       expect(stream.entries(sessionId).map((e) => e.kind)).toEqual([
         'permission_mode',
         'run_start',
+        // 日期与按需目录（browser 是按需工具）。
+        'state_update',
         'state_update',
         'message',
         'model_request',

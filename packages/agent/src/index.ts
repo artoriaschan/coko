@@ -95,6 +95,7 @@ export * from './extensions/mcp/index.ts'
 // M6 领域（类型与 seam；各领域的实现在其目录中补全）：插件、语言服务器、Agent Teams、观测。
 export * from './extensions/plugins/index.ts'
 export * from './tools/lsp/index.ts'
+export * from './tools/browser/index.ts'
 export * from './agents/teams/index.ts'
 export * from './observability/index.ts'
 

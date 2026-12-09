@@ -15,6 +15,7 @@ import { StartupScreen, STARTUP_AVATAR_URL } from './app/startup-screen.tsx'
 import { createApiClient } from './client/api.ts'
 import { connect } from './client/connection.ts'
 import { createChatStore } from './stores/chat-store.ts'
+import { connectBrowserPages } from './features/browser/browser-pages.ts'
 import { contextStore, trackCompaction } from './stores/context-store.ts'
 import { createSettingsStore } from './stores/settings-store.ts'
 import type { FetchProviderModelsInput, SaveProviderInput } from '../shared/bridge.ts'
@@ -58,6 +59,8 @@ trackCompaction(contextStore, stream, (failure) =>
   ),
 )
 const bridge = window.coko
+// 内置浏览器的网页列表：主进程是权威数据（main/browser/pages.ts），这里保持镜像并对齐右栏布局。
+connectBrowserPages(bridge, { displayedSessionId: () => chat.getState().activeSessionId })
 const settings = createSettingsStore({
   api,
   ...(bridge

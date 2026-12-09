@@ -87,7 +87,7 @@ renderer 唯一可以导入的 agent 代码是 `@coko/agent/entries`：有效条
 
 renderer 通过 HTTP 提交命令、通过 WebSocket 订阅业务事件。server 校验 protocol schema，通过 application 入口调用 agent 框架及 session 查询接口，再输出可序列化的业务结果；HTTP 路由只校验与调用 application 的服务（如 `SessionService`、`ContextService`、`MemoryService`、`McpAdmin`），不直接访问存储或上下文贡献。执行、权限、Goal 和恢复策略集中在 agent；server 提供生命周期、唤醒和资源适配。协议事件携带关联标识和顺序信息，重连时由 server 根据持久化状态重新同步。
 
-Electron main 以 `ELECTRON_RUN_AS_NODE=1` 启动自身可执行文件运行 sidecar，经 Node IPC 等待就绪。renderer 通过 `coko-app://` 协议加载，HTTP 与 WebSocket 由 main 代为附加认证凭据，preload 不暴露令牌或 cookie。窗口、原生对话框、更新和日志转发使用受控 IPC；业务会话与 Agent 执行通过服务协议处理。
+Electron main 以 `ELECTRON_RUN_AS_NODE=1` 启动自身可执行文件运行 sidecar，经 Node IPC 等待就绪。renderer 通过 `coko-app://` 协议加载，HTTP 与 WebSocket 由 main 代为附加认证凭据，preload 不暴露令牌或 cookie。窗口、原生对话框、更新和日志转发使用受控 IPC；业务会话与 Agent 执行通过服务协议处理。主窗口自身只能停留在 `coko-app://app`，但允许右栏浏览器页创建 `<webview>` 网页容器：附着时 main 只放行使用内置浏览器持久分区的容器，并强制关闭 Node 集成、开启上下文隔离与沙箱、去掉预加载脚本；网页容器只能访问 http(s)，指向 sidecar 监听端口的本机地址在导航与请求两层拦截（[内置浏览器](../subsystems/builtin-browser.md#地址限制)）。网页列表的权威数据在 main，经控制通道把每个 Session 的网页镜像推给 sidecar（`browser.pages`）；Agent 的 `browser` 工具在 sidecar 里执行脚本，每个浏览器函数经按站点的权限判定后以控制消息 `browser.call` 交给 main 执行（带判定所用的站点，main 发现网页已不在该站点时以 `site-changed` 回答、不执行）、`browser.call.result` 回答，放弃时 `browser.call.cancel`；外层调用的开始与结束以 `browser.activity` 告诉 main，用于工具栏的 Agent 操作提示。renderer 与 sidecar 之间没有浏览器专用的通道（[内置浏览器](../subsystems/builtin-browser.md#agent-的浏览器脚本工具)）。
 
 sidecar 的 HTTP 路由都在 `/api` 下，renderer 以同源相对路径请求，由 `coko-app://app` 转发；令牌交换入口只供 main 调用，代理对 renderer 返回 404。renderer 经 preload 的 boot IPC 取得 WebSocket 基址（`ws://127.0.0.1:<port>`）、平台与 locale，boot 在 sidecar 就绪并完成令牌交换后返回。Provider 草稿与 Credential 经 preload 的 saveProvider IPC 交给 main，由 safeStorage 加密 Key 后经一条控制消息 provider.save 一次存入 sidecar，不经 HTTP；获取可用模型经 preload 的 fetchProviderModels IPC 交给 main，再经控制消息 provider.models 由 sidecar 请求供应商，表单中的 Key 只用于这一次请求（[ADR 0004](../adr/0004-model-credentials-safe-storage.md)、[ADR 0010](../adr/0010-provider-one-shot-save.md)）。退出前 main 经控制 IPC 的 inspect-quit 询问活动 Run 数，2 秒内未回答按"可能有活动 Run"弹确认框，确认后再进入分级退出。
 
@@ -113,7 +113,7 @@ sidecar 产物由 apps/desktop 构建：`build/build.ts` 以 tsdown 把 apps/ser
 
 ## 服务装配与存储边界
 
-设置、Session 与相关业务状态保存在 sidecar 独占的单个 SQLite 库，入库范围、提交、迁移、租约与损坏处理见 [ADR 0003](../adr/0003-settings-and-sessions-in-sqlite.md)。记录封装、schema 版本与事务边界由 session 定义；agent 定义业务状态恢复规则。不调用 pi-durable 的 JSONL 或 lease 实现。
+设置、Session 与相关业务状态保存在 sidecar 独占的单个 SQLite 库，入库范围、提交、迁移、租约与损坏处理见 [ADR 0003](../adr/0003-settings-and-sessions-in-sqlite.md)。例外：内置浏览器的网页列表（含 Agent 是否已使用过浏览器）由 main 写在 `COKO_HOME/data/browser/pages.json`，理由与代价见 [ADR 0030](../adr/0030-builtin-browser-host-tool.md#理由与备选方案)。记录封装、schema 版本与事务边界由 session 定义；agent 定义业务状态恢复规则。不调用 pi-durable 的 JSONL 或 lease 实现。
 
 M5 的应用服务（Hook、子代理、定时任务、worktree、Handoff、桌面通知）与时钟在 `runtime/layers.ts` 中和其余服务一起装配。M6 的服务（插件、语言服务器、Agent Teams、追踪）同样在这里装配，每个领域在 `layers.ts` 中有一个以 `// ── <domain> ──` 与 `// ── end <domain> ──` 注释界定的块；插件经 `PluginContributionsPort` 向 Skills、命令、子代理定义、Hook 与 MCP 的加载提供贡献快照。无界面运行的入口是 `apps/server/src/headless/`，构建为 `dist/sidecar/headless.mjs`，以 `headlessLayer`（与 Sidecar 相同的应用层，去掉 HTTP，控制通道不输出）装配，见 [无界面运行](../subsystems/headless.md)。有序关闭的顺序：停止 HTTP → 停止定时器 → 中断并等待 Run（含子 Run）→ 关闭 Job → 关闭上下文贡献 → 关闭语言服务器进程 → 终止登记进程 → 关闭存储。
 

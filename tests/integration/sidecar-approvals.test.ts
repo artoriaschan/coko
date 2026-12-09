@@ -53,6 +53,8 @@ describe('审批闭环', () => {
     expect(entries.map(kindOf)).toEqual([
       'permission_mode',
       'run_start',
+      // 日期与按需目录（内置浏览器的 browser）。
+      'state_update',
       'state_update',
       'user',
       'model_request',

@@ -235,7 +235,18 @@ describe('MCP 提示模板', () => {
       expect((await api.post(apiPaths.sessionMessages(sessionId), { text: '/mcp__srv__greet Alice' })).status).toBe(202)
       await waitRunEnds(stream, sessionId, 1)
       const entries = stream.entries(sessionId)
-      expect(entries.map(kindOf)).toEqual(['permission_mode', 'run_start', 'state_update', 'command', 'user', 'model_request', 'assistant', 'run_end'])
+      // 两条 State Update：日期与按需目录（内置浏览器的 browser）。
+      expect(entries.map(kindOf)).toEqual([
+        'permission_mode',
+        'run_start',
+        'state_update',
+        'state_update',
+        'command',
+        'user',
+        'model_request',
+        'assistant',
+        'run_end',
+      ])
       expect(entries.find((entry) => entry.kind === 'command')!.payload).toEqual({ name: 'mcp__srv__greet', args: 'Alice', source: 'mcp' })
       const expanded = 'Say hello to Alice.\n\n<resource uri="fixture://style">\nKeep it to one sentence.\n</resource>'
       const user = entries.find((entry) => kindOf(entry) === 'user')!.payload as { content: { type: string; text: string }[] }

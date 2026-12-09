@@ -220,12 +220,32 @@ packages/agent 自带、只依赖纯 JS 的工具实现。
 _Avoid_: native tool、plugin tool
 
 **On-demand Tool**：
-定义起初不提供给模型、经 Tool Search 加载后才能直接调用的 MCP Server 工具；中文称“按需工具”。
+定义起初不提供给模型、经 Tool Search 加载后才能直接调用的工具：未设为始终加载的 MCP Server 工具，以及宿主贡献时声明为按需的 Host Tool；中文称“按需工具”。
 _Avoid_: deferred tool、lazy tool
 
 **Tool Search**：
 模型按关键词或确切名称，从当前可用的 On-demand Tool 中找到并加载所需工具的操作；中文称“工具搜索”。
 _Avoid_: tool discovery、tool lookup、ToolSearch
+
+**Nested Call**：
+一个工具在执行中让另一个工具走与模型直接调用相同的判定、Hook、审批与执行步骤的调用；中文称“嵌套调用”。
+_Avoid_: sub-call、inner tool call
+
+**Built-in Browser**：
+桌面应用右栏里用户与 Agent 共用的浏览器，网页带用户的登录态；Agent 经 `browser` 工具执行脚本操作它；中文称“内置浏览器”。
+_Avoid_: webview（指实现）、Playwright 浏览器
+
+**Web Page**：
+内置浏览器里的一个网页，即右栏的一个浏览器 tab，属于打开它的 Session；中文称“网页”。
+_Avoid_: tab（泛指右栏 tab 时）、page（指脚本里的 `page` 指针时）
+
+**Site**：
+网页网址的完整主机名（不含端口），是对网页判定权限的对象；非 http(s) 的网页没有站点；中文称“站点”。
+_Avoid_: domain、origin
+
+**Site Permission**：
+允许 Agent 在某个站点上读取和操作网页的许可，未被允许时 Agent 第一次在该站点上执行浏览器函数会询问用户；中文称“站点许可”。
+_Avoid_: domain permission、page approval
 
 ## 上下文与指令
 
@@ -234,7 +254,7 @@ _Avoid_: tool discovery、tool lookup、ToolSearch
 _Avoid_: rules file、memory file、system prompt
 
 **Skill**：
-一个含 SKILL.md 的目录，按 Agent Skills 规范提供某类任务的做法与资源，按需加载。
+一个含 SKILL.md 的目录，按 Agent Skills 规范提供某类任务的做法与资源，按需加载；来源为项目、用户或随应用分发的内置（优先级最低，可停用不可编辑，例如 `browser`）。
 _Avoid_: plugin、tool
 
 **Command**：

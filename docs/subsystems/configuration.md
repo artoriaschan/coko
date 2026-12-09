@@ -69,7 +69,7 @@ Electron 的 userData、Cache、Cookies、IndexedDB 和 Local Storage 不随业�
 | `project-cannot-grant` | 值为 true 的开关、`permissions.allow`、`permissions.defaultMode`、`plugins` 键、`lsp` 中 `enabled` 以外的键 | 忽略该键 |
 | `read-failed` | 文件存在但无法读取 | 按空文件处理，记 warn `project settings unreadable` |
 
-规则文本按 `parsePermissionRule` 的语法校验（`Tool` 或 `Tool(content)`）；工具名在判定与显示时归一为规范名（`bash` → `Bash`），不检查是否为已注册的工具。
+规则文本按 `parsePermissionRule` 的语法校验（`Tool` 或 `Tool(content)`）；工具名在判定与显示时归一为规范名（`bash` → `Bash`），不检查是否为已注册的工具。内置浏览器的站点规则同样只能收紧：`permissions.deny` / `permissions.ask` 里的 `Browser(<主机名>)` 生效，`permissions.allow` 里的 `Browser(...)` 与其他允许规则一起被忽略并诊断 `project-cannot-grant`（[站点许可](builtin-browser.md#站点许可)）。
 
 ## 协议
 
@@ -83,7 +83,7 @@ MCP Server 的配置另有可选布尔值 `alwaysLoad`（缺省 false），适�
 ## 界面
 
 - **General 分区的项目设置行**：当前会话（或草稿）所在 Workspace 的项目文件路径、"未创建" / "没有问题" / 诊断数；诊断数是一个按钮，展开后按 code 显示本地化标题与原始说明。没有 Workspace 时提示先打开会话。
-- **能力开关**：每个开关写全局值；有效值被项目设置关闭时注明"已被项目设置关闭"。General 分区的"上下文"组：`instructions.enabled`、`context.autoCompact`、`context.trimOldToolResults`；MCP 分区顶部的「工具搜索」组：`mcp.toolSearch`（「按需加载 MCP 工具」），其后为 `mcp.enabled`；Skills & Commands 分区：`skills.enabled`、`commands.enabled`；Memory 分区：`memory.enabled`。共用组件 `features/settings/capability-toggle.tsx` 与 `stores/config-store.ts` 的 `setSwitch`（Skills 与 Memory 的开关各有自己的 store，行为相同）。`mcp.toolSearch` 在下一次 Run（含 retry、continue）生效，进行中的 Run 与等待审批时的工具目录沿用开始时的值。
+- **能力开关**：每个开关写全局值；有效值被项目设置关闭时注明"已被项目设置关闭"。General 分区的"上下文"组：`instructions.enabled`、`context.autoCompact`、`context.trimOldToolResults`；MCP 分区顶部的「工具搜索」组：`mcp.toolSearch`（「按需加载工具」），其后为 `mcp.enabled`；Skills & Commands 分区：`skills.enabled`、`commands.enabled`；Memory 分区：`memory.enabled`。共用组件 `features/settings/capability-toggle.tsx` 与 `stores/config-store.ts` 的 `setSwitch`（Skills 与 Memory 的开关各有自己的 store，行为相同）。`mcp.toolSearch` 在下一次 Run（含 retry、continue）生效，进行中的 Run 与等待审批时的工具目录沿用开始时的值。
 - **Permissions 分区的项目规则**：只读列表，标出来源文件，没有删除入口与输入框，见 [权限判定与审批](permissions.md#界面)。
 
 ## 验证

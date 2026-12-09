@@ -105,7 +105,15 @@ async function modelServer(protocol: ModelProtocol, replies: Reply[], zeroUsage 
 async function setup(
   protocol: ModelProtocol,
   incrementalTools?: boolean,
-  options: { search?: boolean; mcp?: boolean; replies?: Reply[]; contextWindow?: number; zeroUsage?: boolean; inputTokens?: readonly number[] } = {},
+  options: {
+    search?: boolean
+    mcp?: boolean
+    replies?: Reply[]
+    contextWindow?: number
+    zeroUsage?: boolean
+    inputTokens?: readonly number[]
+    env?: Record<string, string>
+  } = {},
 ) {
   const fake = await modelServer(
     protocol,
@@ -118,7 +126,7 @@ async function setup(
     options.inputTokens,
   )
   const dirs = await sidecarDirs()
-  const sidecar = await startSidecar({ dirs })
+  const sidecar = await startSidecar({ dirs, ...(options.env ? { env: options.env } : {}) })
   answerDecrypts(sidecar)
   const provider = {
     ...customProvider('local', fake.baseUrl, [catalogModel('search', options.contextWindow ? { contextWindow: options.contextWindow } : {})], protocol),
@@ -366,19 +374,35 @@ describe('Provider native incremental tools', () => {
       expect(await h.sidecar.stop()).toEqual({ code: 0, signal: null })
     },
   )
-  it.each(['anthropic-messages', 'openai-responses'] as const)('requires an enabled, nonempty root catalog (%s)', async (protocol) => {
+  // 有 main 的 Sidecar 的根目录总有内置浏览器的 browser，空目录只出现在没有 main 时（自定义 Provider 的密钥解密要经 main，这里不覆盖）；
+  // 目录为空时不注册 tool_search 见 sidecar-tool-search.test.ts。
+  it.each(['anthropic-messages', 'openai-responses'] as const)('requires an enabled root catalog (%s)', async (protocol) => {
     const disabled = await setup(protocol, true, { search: false, replies: ['done'] })
     await disabled.run()
     expect(wireTools(disabled.requests[0]!.body)).toContain('mcp__demo__echo')
     expect(JSON.stringify(disabled.requests[0]!.body)).not.toContain('additional_tools')
     expect(JSON.stringify(disabled.requests[0]!.body)).not.toContain('tool_addition')
     await disabled.sidecar.stop()
-    const empty = await setup(protocol, true, { mcp: false, replies: ['done'] })
-    await empty.run()
-    expect(wireTools(empty.requests[0]!.body)).not.toContain('tool_search')
-    expect(JSON.stringify(empty.requests[0]!.body)).not.toContain('additional_tools')
-    expect(JSON.stringify(empty.requests[0]!.body)).not.toContain('tool_addition')
-    await empty.sidecar.stop()
+  })
+  it.each(['anthropic-messages', 'openai-responses'] as const)('a catalog with only an on-demand host tool uses native additions (%s)', async (protocol) => {
+    const h = await setup(protocol, true, {
+      mcp: false,
+      env: { COKO_TEST_ON_DEMAND_TOOL: '1' },
+      replies: [{ name: 'tool_search', args: { query: 'select:test_host_lookup' } }, { name: 'test_host_lookup', args: { key: 'native' } }, 'done'],
+    })
+    await h.run()
+    const [first, second] = h.requests.map((request) => request.body)
+    expect(wireTools(first)).not.toContain('test_host_lookup')
+    const added =
+      protocol === 'anthropic-messages'
+        ? second.messages
+            .flatMap((message: any) => (Array.isArray(message.content) ? message.content : []))
+            .filter((block: any) => block.type === 'tool_addition')
+            .map((block: any) => block.tool.definition.name)
+        : second.input.filter((item: any) => item.type === 'additional_tools').flatMap((item: any) => item.tools.map((tool: any) => tool.name))
+    expect(added).toContain('test_host_lookup')
+    expect(JSON.stringify(h.stream.entries(h.sessionId))).toContain('record:native')
+    expect(await h.sidecar.stop()).toEqual({ code: 0, signal: null })
   })
   it.each(['anthropic-messages', 'openai-responses'] as const)('child requests provide all allowed schemas without native additions (%s)', async (protocol) => {
     const h = await setup(protocol, true, {

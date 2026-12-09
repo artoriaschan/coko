@@ -44,6 +44,7 @@ import { schedulesContribution } from './schedules.ts'
 import { skillsContribution } from './skills.ts'
 import { subagentsContribution } from './subagents.ts'
 import { teamsContribution } from './teams.ts'
+import { browserContribution } from './browser.ts'
 import { todoContribution } from './todo.ts'
 import type {
   ContextAction,
@@ -66,8 +67,8 @@ export type * from './types.ts'
 const log = getLogger(['application', 'context'])
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-/** system section 的顺序：环境 → 指令 → Skills 索引 → Memory → plan → goal → 子代理（子 Session 的 <subagent>）→ 团队（teammate 的 <team>）。 */
-const SECTION_ORDER = ['environment', 'instructions', 'skills', 'memory', 'plan', 'goal', 'subagents', 'teams']
+/** system section 的顺序：环境 → 指令 → Skills 索引 → Memory → plan → goal → 子代理（子 Session 的 <subagent>）→ 团队（teammate 的 <team>）→ 内置浏览器。 */
+const SECTION_ORDER = ['environment', 'instructions', 'skills', 'memory', 'plan', 'goal', 'subagents', 'teams', 'browser']
 /** 输入展开的顺序：命令 → File Reference。 */
 const EXPAND_ORDER = ['commands', 'references']
 
@@ -95,6 +96,7 @@ export function createContributions(options: ContextContributionOptions): Contex
     handoffContribution(options),
     lspContribution(options),
     teamsContribution(options),
+    browserContribution(options),
     ...(options.extra ?? []),
   ]
   return contributions
@@ -340,14 +342,18 @@ export function availableTools(
 export function onDemandCatalog(contributed: readonly ContributedTool[], available: readonly CokoTool[], scope: ContextScope): OnDemandTool[] {
   if (!scope.config.mcp.toolSearch || scope.parentSessionId) return []
   const availableByName = new Map(available.map((tool) => [tool.name, tool]))
-  const origins = new Map(
-    contributed
-      .filter((item) => item.mcpServer && !item.mcpAlwaysLoad && availableByName.get(item.tool.name) === item.tool)
-      .map((item) => [item.tool.name, item.mcpServer!]),
+  const groups = new Map(
+    contributed.filter((item) => item.onDemandGroup && availableByName.get(item.tool.name) === item.tool).map((item) => [item.tool.name, item.onDemandGroup!]),
   )
   return available.flatMap((tool) =>
-    origins.has(tool.name) ? [{ name: tool.name, server: origins.get(tool.name)!, description: tool.description, parameters: tool.parameters }] : [],
+    groups.has(tool.name) ? [{ name: tool.name, group: groups.get(tool.name)!, description: tool.description, parameters: tool.parameters }] : [],
   )
+}
+
+/** 只供嵌套调用的工具（nestedOnly）：留在注册表里供判定与 runNested，不提供给模型，也不列进工具搜索的常驻名单。 */
+export function withoutNestedOnly(tools: readonly CokoTool[], contributed: readonly ContributedTool[]): CokoTool[] {
+  const nested = new Set(contributed.filter((item) => item.nestedOnly).map((item) => item.tool))
+  return tools.filter((tool) => !nested.has(tool))
 }
 
 /** Model execution/schema list and accounting share this selection; the registry stays complete. */
@@ -358,7 +364,7 @@ export function providedTools(
   scope: ContextScope,
   entries: readonly EntryLike[] = [],
 ): CokoTool[] {
-  const available = availableTools(base, contributed, context, scope)
+  const available = withoutNestedOnly(availableTools(base, contributed, context, scope), contributed)
   const catalog = onDemandCatalog(contributed, available, scope)
   if (!catalog.length) return available
   const deferred = new Set(catalog.map((tool) => tool.name))

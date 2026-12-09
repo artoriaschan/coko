@@ -1,0 +1,9 @@
+[state] Demo | https://a.test/form
+## Book a trip
+Pick a city and a date.
+[10] textbox "City" = "Bern"
+[11] checkbox "Flexible" checked
+[12] select "Country" = "Austria" collapsed  options: Austria | Canada | Chile | Denmark | Estonia | … 2 more
+[13] button "Unavailable" disabled
+[14] link "Next page"
+[/state]

@@ -31,6 +31,7 @@ Sidecar 是运行 Hono 服务与 Agent 的 Node 进程：由 Electron main 以 `
 | `COKO_SANDBOX_EXEC` | 仅测试：覆盖 sandbox-exec 的绝对路径（默认 `/usr/bin/sandbox-exec`），用于验证不可用时的 fail-closed |
 | `COKO_TEST_TOOLS` | 仅测试：为 `1` 时注册测试宿主工具 `secret_probe`（`src/adapters/test-tools.ts`，声明 Secret `COKO_TEST_SECRET`） |
 | `COKO_SECRET_<NAME>` | 仅独立运行模式读取的 Secret（ADR 0007），见下文。IPC 模式不读 |
+| `COKO_TEST_ON_DEMAND_TOOL` | 仅测试：为 `1` 时注册声明为按需的测试宿主工具 `test_host_lookup`（分组 `Test host tools`，权限类 external，`src/adapters/test-tools.ts`），用于宿主按需工具的集成测试 |
 | `COKO_TEST_HOLD_AFTER_TOOL` | 仅测试，需 `COKO_TEST_TOOLS=1`：该工具执行完后挂起、toolResult 不提交，直到 Run 被中止（`src/runtime/layers.ts`），用于在"已执行、未记录结果"处强杀 |
 | `COKO_TEST_HOLD_BEFORE_CHECKPOINT` | 仅测试，与上一项同用：为 `1` 时挂起点移到 checkpoint 的 afterToolCall 之前（`file_change` 也不提交） |
 | `COKO_TEST_CLOCK` | 仅测试：为 `1` 时定时任务使用可控时钟，并挂载 `POST /api/test/clock { advanceMs } \| { setMs }`（`--packaged` 时不挂载，404）|

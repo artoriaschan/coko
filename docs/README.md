@@ -26,14 +26,15 @@ lifecycle: active
 ## 当前行为
 
 - [桌面工作台](subsystems/workbench.md)：三栏外壳与拖动宽度记忆、侧栏导航、内容区历史、设置返回与开发者开关、对话搜索、消息与思考、可调阅读宽度与左侧轮次指示器、专用工具详情与文件语法、详细过程与工具分组、三级折叠与阅读位置、历史与只读检查、主输入框、会话状态栏与 Token 用量、新对话归属与首次发送、模型生成标题、单份草稿、模型与推理档位、文件与图片附件、Artifacts 交付文件树，以及跨功能 Electron 验证。
+- [内置浏览器](subsystems/builtin-browser.md)：右栏浏览器页的工具栏、地址栏规则、加载与失败状态、tab 标题，网页归属 Session、切走后保持加载与重启后恢复，持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制及主进程对网页容器的收紧，Agent 的 browser 脚本工具（注册条件、按需加载与内置 Skill `/browser`、脚本环境、函数与 page 指针、页面状态文本与按 id 点击输入的回执、页面内 JS、坐标与按键、截图、console 与对话框回执、调试会话、嵌套调用、时限、结果格式、站点许可（Browser 规则与各模式、跨站跳转、tabs.list 的遮蔽）与站点复核），Agent 操作时的工具栏提示、首次使用时展开右栏与 browser 工具卡，以及已知限制与风险（窗口关闭后不可用、full-access 加已登录站点、密码框限制的范围）。
 - [项目与会话列表](subsystems/projects.md)：项目模型、Workspace 迁移、多文件夹及空白项目创建与主要目录、删除项目保留对话、根会话归属、列表交互与恢复、会话详情、长标题、置顶、菜单、重命名、移入移出项目、归档恢复、永久删除与空目录清理。
 
-- [权限判定与审批](subsystems/permissions.md)：五档模式与工具调用的判定顺序、自动审查的 Reviewer、审批请求的状态与条目、回答路由和审批卡。
+- [权限判定与审批](subsystems/permissions.md)：五档模式与工具调用的判定顺序、嵌套调用（含父调用作用域的单次允许）、权限类 browser 的站点许可与 Browser(<主机名>) 规则、自动审查的 Reviewer、审批请求的状态与条目、回答路由和审批卡。
 - [启动恢复与结果确认](subsystems/recovery.md)：崩溃后被中断 Run 的判定、结果探测、待确认与继续。
 - [分层配置](subsystems/configuration.md)：主数据根与只读存储路径、默认/全局/项目设置的合并（项目只收紧）、诊断与配置接口。
 - [指令文件](subsystems/instructions.md)：AGENTS.md / CLAUDE.md 的发现顺序、@import、预算、注入格式与嵌套按需加载。
 - [命令](subsystems/commands.md)：提示模板的发现与展开、同名优先级与诊断、命令目录接口、/ 命令菜单与命令 chip。
-- [Skills](subsystems/skills.md)：Skill 的发现位置与校验、<available_skills> 索引与预算、skill 工具与读取根、/<skill-name> 展开、开关与 Skills & Commands 分区。
+- [Skills](subsystems/skills.md)：Skill 的发现位置（含随应用分发的内置位置）与校验、随内置 Skill 加载的工具、<available_skills> 索引与预算、skill 工具与读取根、/<skill-name> 展开、开关与 Skills & Commands 分区。
 - [会话数据诊断](subsystems/session-diagnostics.md)：开发者开关下的已加载条目、Run 与主时间线分组、实时增量、类型筛选、虚拟表格、跟随与锚定、JSON/运行时对象详情、引用与主时间线定位和瞄准。
 - [上下文管理](subsystems/context.md)：系统消息的组成与环境信息、日期与会话状态的 State Update、@ File Reference 的语法、展开与上限、Session Reference 的语法、展开、上限（与 File Reference 共用额度）与范围、引用块在回退、分叉、压缩、自动审查输入与标题中的处理、文件候选接口、@ 菜单与引用 chip、输入区草稿的持久化、上下文用量的五类统计、Run 工具快照与原生声明估算及上下文环、时间裁剪、压缩、State Update 的分叉来源与 system 用量、忽略规则。
 - [命令执行与子进程登记](subsystems/execution.md)：bash 的进程组执行与生命周期回调、截断工具结果落盘、子进程登记表、启动时的孤儿清理与有序关闭、已知限制。

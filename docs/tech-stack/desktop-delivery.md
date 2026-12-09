@@ -64,6 +64,10 @@ PTY 后台任务（[命令执行与子进程登记](../subsystems/execution.md#p
 
 `dist/sidecar` 经 `extraResource` 原样放在 `Resources/sidecar`，不在 asar 内，因此不需要 asar 解包（`asar.unpack`）或 auto-unpack-natives 插件：`spawn-helper` 是从文件系统直接 exec 的可执行文件，node-pty 自己的 `app.asar` → `app.asar.unpacked` 路径替换也不会触发。`pty.node` 基于 N-API，sidecar 与 main 共用 Electron 的 Node，不需要按 Electron ABI 重新编译。Sidecar 启动时探测 node-pty，日志 `pty backend selected` 带实际加载的路径；产物 smoke 断言 `Resources/sidecar/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper` 可执行、该路径被加载，并在打包应用中运行一个 tty 后台任务读到 `ok`。只打当前平台的预编译产物；扩展到其他平台时按目标平台复制。
 
+### 随包钥匙串读取模块
+
+内置浏览器从 Chrome 导入登录状态时读钥匙串（[内置浏览器](../subsystems/builtin-browser.md#从-chrome-导入登录状态)）。源码是 `apps/desktop/native/keychain.c`：只声明用到的 Node-API C 函数，不依赖 node 头文件或 node-gyp。`buildNative`（`pnpm run build`、Forge 的 `preStart` 与 `prePackage`）在 macOS 上用系统 clang（Xcode 命令行工具）按当前架构编译为 `dist/native/keychain.node`，链接 Security 与 CoreFoundation，缺少 clang 时构建失败；其他平台只建空目录。它经 `extraResource` 放在 `Resources/native`，不在 asar 内，main 进程以 `process.dlopen` 直接加载；Node-API 的 ABI 稳定，不需要按 Electron 版本重新编译。
+
 ### 自动更新
 
 `electron-forge make` 生成 ZIP（`MakerZIP`，仅 darwin，自动更新下载的格式）与 DMG（`MakerDMG`，ULFO，首次安装）；`COKO_FORGE_OUT_DIR` 改变产物目录（缺省 `out`）。客户端使用 Electron `autoUpdater`（macOS 为 Squirrel.Mac），由 main 的 `UpdateCoordinator` 接线：更新源只来自构建期的 `COKO_UPDATE_FEED_URL`（`build.ts` 定义为 `__COKO_UPDATE_FEED__`，缺省空），不是用户设置；未打包或更新源为空时 disabled（`not-packaged` / `no-feed`），否则启动 30 秒后与每 6 小时检查一次，状态经 preload 推给设置 → 关于，已下载时经退出确认后 `quitAndInstall`。测试构建另读 `COKO_TEST_UPDATE_FEED_URL`，发布构建忽略。当前做法、状态映射与验证入口见 [安装包、自动更新与发布构建](../subsystems/delivery.md)。[Forge 自动更新说明](https://www.electronforge.io/advanced/auto-update)

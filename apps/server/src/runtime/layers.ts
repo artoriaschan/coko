@@ -17,7 +17,7 @@ import { probeNodePty } from '../adapters/pty.ts'
 import { createWorkspaceTools, probeRipgrep, type WorkspaceToolsOptions } from '../adapters/ripgrep.ts'
 import { createSeatbeltSandbox, DEFAULT_SANDBOX_EXEC, probeSeatbelt } from '../adapters/seatbelt.ts'
 import { join } from 'node:path'
-import { createSecretProbeTool, createTestSeamContribution } from '../adapters/test-tools.ts'
+import { createSecretProbeTool, createTestOnDemandContribution, createTestSeamContribution } from '../adapters/test-tools.ts'
 import { createTestClock, systemClock, type ClockPort, type TestClock } from '../adapters/clock.ts'
 import { createM5SeamContribution } from '../adapters/m5-test-seams.ts'
 import { createGitRunner } from '../adapters/git.ts'
@@ -58,6 +58,7 @@ import { ProjectService } from '../application/projects.ts'
 import { WorkspaceService } from '../application/workspaces.ts'
 import type { SidecarConfig } from '../config.ts'
 import type { ControlChannel } from '../control/channel.ts'
+import { serveBrowserPort, serveBrowserSessions } from '../adapters/browser-ipc.ts'
 import { startHttpServer, type HttpServer } from '../http/server.ts'
 
 /** 启动失败；code 经 fatal 控制消息交给 main。 */
@@ -380,8 +381,11 @@ const AssemblyLive = Layer.effect(
       goals,
       ...(sidecar.testScheduleHold ? { holdAfterRecord: true } : {}),
     })
-    // 测试工具另带 M5 seam 的测试贡献（beforeSubmit、onStop 等，按消息中的标记触发）。
-    const extra = sidecar.testTools ? [createTestSeamContribution(), createM5SeamContribution()] : []
+    // 测试工具另带 M5 seam 的测试贡献（beforeSubmit、onStop 等，按消息中的标记触发）；COKO_TEST_ON_DEMAND_TOOL 另注册一个按需的测试宿主工具。
+    const extra = [
+      ...(sidecar.testTools ? [createTestSeamContribution(), createM5SeamContribution()] : []),
+      ...(sidecar.testOnDemandTool ? [createTestOnDemandContribution()] : []),
+    ]
     // 领域自己的条目（todo_list 等）：与运行时条目相同的脱敏（toNewEntry）后入库，再推送。
     const entries: SessionEntryAccess = {
       list: (sessionId) => store.sessions.listEntries(sessionId),
@@ -413,6 +417,8 @@ const AssemblyLive = Layer.effect(
       subagents,
       handoff,
       lsp,
+      // 内置浏览器：只有 IPC 模式（有 main）才有端口；无界面运行的通道是 standalone。
+      ...(control.mode === 'ipc' && !headless ? { browser: serveBrowserPort(control)! } : {}),
       extra,
     })
     const context = createContextAssembly({ contributions, config, cokoHome: sidecar.cokoHome, plugins })
@@ -602,6 +608,8 @@ const AppLive = Layer.effect(
       ...(headless ? { unattendedApprovals: headless } : {}),
     })
     const titles = new SessionTitles({ store, sessions, registry, clock })
+    // 内置浏览器：网页列表在 main，永久删除 Session 时通知 main 销毁它们的网页；回答 main 的启动对账。
+    const browserSessions = serveBrowserSessions({ control, exists: async (id) => (await store.sessions.getSession(id)) !== undefined })
     yield* Effect.addFinalizer(() => Effect.promise(() => titles.close()))
     sessions.useLifecycle({
       retainProjectWorktrees: (id) => subagents.retainProjectWorktrees(id),
@@ -617,6 +625,7 @@ const AppLive = Layer.effect(
         jobs.forgetSessions(ids)
         subagents.forgetSessions(ids)
         goals.forgetSessions(ids)
+        browserSessions.forget(ids)
       },
     })
     // 项目 .coko/settings.json 的 deny / ask 规则作为只读的 project 作用域参与判定（ADR 0008）。

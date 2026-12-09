@@ -40,7 +40,7 @@ ELECTRON_RUN_AS_NODE=1 <electron> <sidecar>/headless.mjs --data-dir <dir> (--wor
 
 ## 装配
 
-`headlessLayer` 与 `sidecarLayer` 共用 Logging → Tools → Store → Processes → Assembly → Runs → App 各层，没有 HTTP；控制通道为 standalone 且不写 stdout，因此 Secret 只读 `COKO_SECRET_<NAME>`、Credential 只读 `COKO_CREDENTIAL_<ID>`（[ADR 0007](../adr/0007-secrets-from-registered-entries.md)、[ADR 0010](../adr/0010-provider-one-shot-save.md)）。启动恢复、上下文贡献（Skills、命令、MCP、Hook、Memory、子代理等）与有序关闭都和 Sidecar 相同，唯一的差别是记忆只读：记忆开启时注入 Memory 段并注册 `memory_list`，不注册 `memory_write` 与 `memory_delete`（见 [Memory](memory.md#工具与权限)）。提交走 `SessionService.submit`（trigger submit，命令照常展开），输出经 hub 订阅根 Session。
+`headlessLayer` 与 `sidecarLayer` 共用 Logging → Tools → Store → Processes → Assembly → Runs → App 各层，没有 HTTP；控制通道为 standalone 且不写 stdout，因此 Secret 只读 `COKO_SECRET_<NAME>`、Credential 只读 `COKO_CREDENTIAL_<ID>`（[ADR 0007](../adr/0007-secrets-from-registered-entries.md)、[ADR 0010](../adr/0010-provider-one-shot-save.md)）。启动恢复、上下文贡献（Skills、命令、MCP、Hook、Memory、子代理等）与有序关闭都和 Sidecar 相同，差别有两处：记忆只读，记忆开启时注入 Memory 段并注册 `memory_list`，不注册 `memory_write` 与 `memory_delete`（见 [Memory](memory.md#工具与权限)）；没有主进程，内置浏览器的 `browser` 工具、它的系统提示句与内置 Skill `browser`（`/browser`）都不注册，模型请求与目录里没有它们（见 [内置浏览器](builtin-browser.md#agent-的浏览器脚本工具)）。提交走 `SessionService.submit`（trigger submit，命令照常展开），输出经 hub 订阅根 Session。
 
 ## 输出
 

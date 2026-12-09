@@ -10,6 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   buildElectron,
+  buildNative,
   buildRenderer,
   buildSidecar,
   prepareRipgrep,
@@ -45,7 +46,7 @@ const closeDevSession = async () => {
   await Promise.all([...watchers.map((watcher) => watcher.close()), server?.close()])
 }
 
-/** 应用文件只含 package.json 与 main / preload / renderer 产物；sidecar 与 rg 经 extraResource 放在 Resources/sidecar、Resources/ripgrep。 */
+/** 应用文件只含 package.json 与 main / preload / renderer 产物；sidecar、rg 与钥匙串模块经 extraResource 放在 Resources/sidecar、Resources/ripgrep、Resources/native。 */
 const KEEP = ['/package.json', '/dist', '/dist/electron', '/dist/renderer']
 const ignore = (file: string): boolean => {
   if (file === '') return false
@@ -65,7 +66,7 @@ const config = {
     // 不会在 main 切换激活策略之前短暂出现在 Dock；可见模式由 main 切回 regular（e2e-background.ts 的 activationPolicy）。
     // 发布构建不带。extendInfo 只作用于 macOS 的 Info.plist。
     extendInfo: process.env.COKO_TEST_BUILD === '1' ? { LSUIElement: true } : undefined,
-    extraResource: ['dist/sidecar', 'dist/ripgrep', fileURLToPath(new URL('../../THIRD_PARTY_NOTICES.md', import.meta.url))],
+    extraResource: ['dist/sidecar', 'dist/ripgrep', 'dist/native', fileURLToPath(new URL('../../THIRD_PARTY_NOTICES.md', import.meta.url))],
     ignore,
     // electron-packager 默认在系统临时目录的固定子目录里组装应用；多个 worktree 同时打包会互相删除对方的文件。
     // 每个检出按自身路径使用独立的临时目录。它不能位于应用目录内，否则 packager 会把目录复制进自身。
@@ -98,6 +99,7 @@ const config = {
       // 首次构建与 watch：main / preload 重建后重启 Electron，Sidecar 重建后由 main 重启 Sidecar。首次构建都成功且
       // 开发服务器就绪后 Forge 才启动 Electron；构建失败时 tsdown 报告错误并继续监听，修复后继续启动。
       await prepareRipgrep()
+      await buildNative()
       const sidecar = watchSidecar(reloadSidecar)
       const electron = watchElectron(restartElectron)
       devWatchers = [sidecar, electron]
@@ -116,6 +118,7 @@ const config = {
     },
     prePackage: async () => {
       await prepareRipgrep()
+      await buildNative()
       await buildSidecar()
       await buildElectron()
       await buildRenderer()

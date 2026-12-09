@@ -127,7 +127,13 @@ export function commandsContribution(options: CommandsContributionOptions): Comm
         kind: 'input',
         input: {
           text,
-          before: [...(input.before ?? []), { kind: 'command', payload: { name: command.name, args: invocation.args, source: command.source } }],
+          before: [
+            ...(input.before ?? []),
+            { kind: 'command', payload: { name: command.name, args: invocation.args, source: command.source } },
+            ...('loadTools' in command && command.loadTools?.length
+              ? [{ kind: 'tool_load' as const, payload: { names: [...command.loadTools], source: 'skill' as const, skill: command.name } }]
+              : []),
+          ],
         },
       }
     },

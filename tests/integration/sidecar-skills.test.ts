@@ -4,11 +4,13 @@ import { cp, mkdir, readFile, realpath, symlink, utimes, writeFile } from 'node:
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
+import { BROWSER_CATALOG_BLOCK, DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
 import { API_ROUTES, apiPaths, commandPaths, configPaths, permissionPaths, skillPaths, type SessionEntryRecord } from '@coko/protocol'
 import { client, connect, exchange, fauxScript, sidecarDirs, startSidecar, tempDir, waitApproval, type Stream } from './sidecar-harness.ts'
 
 const fixtures = fileURLToPath(new URL('../fixtures/skills/', import.meta.url))
+/** 随应用分发的内置 Skill（源码运行的 Sidecar 读 apps/server/builtin-skills）；IPC 模式的根 Session 都有它，优先级最低。 */
+const BUILTIN_BROWSER = fileURLToPath(new URL('../../apps/server/builtin-skills/browser/SKILL.md', import.meta.url))
 
 type LoggedMessage = {
   role: string
@@ -129,17 +131,17 @@ describe('Skill 调用', () => {
         })
       }
 
-      // 发给模型的索引：项目 > 用户 > 用户 .agents；disable-model-invocation 的 deploy、不合规的与被遮蔽的不列。
+      // 发给模型的索引：项目 > 用户 > 用户 .agents > 内置；disable-model-invocation 的 deploy、不合规的与被遮蔽的不列。
       const first = replay((await requests())[0]!)
       expect(first.tools.has('skill')).toBe(true)
       const index = first.sections.skills!
       expect(index.startsWith('<available_skills>\n')).toBe(true)
-      expect([...index.matchAll(/<name>([^<]+)<\/name>/g)].map((m) => m[1])).toEqual(['pdf', 'notes', 'lint'])
+      expect([...index.matchAll(/<name>([^<]+)<\/name>/g)].map((m) => m[1])).toEqual(['pdf', 'notes', 'lint', 'browser'])
       expect(index).toContain(`<location>${join(workspaceDir, '.coko/skills/pdf/SKILL.md')}</location>`)
       expect(index).toContain(`<location>${join(agentsHome, 'skills/lint/SKILL.md')}</location>`)
       for (const absent of ['deploy', 'right-name', 'User-level pdf']) expect(index).not.toContain(absent)
       // 指令之后、Memory 之前（Memory 没有条目也注入）。
-      expect(Object.keys(first.sections)).toEqual(['coko.base', 'environment', 'skills', 'memory'])
+      expect(Object.keys(first.sections)).toEqual(['coko.base', 'environment', 'skills', 'memory', 'browser'])
 
       // default：读 Skill 目录（Workspace 之外）内的参考文件不审批；bash 运行其脚本审批（拒绝后 Run 结束），项目 Skill 的 Bash(*) 也不放行。
       const sessionId = await newSession()
@@ -208,6 +210,8 @@ describe('Skill 调用', () => {
     expect(entries.map(kindOf)).toEqual([
       'permission_mode',
       'run_start',
+      // 日期与按需目录（browser 是按需工具）。
+      'state_update',
       'state_update',
       'command',
       'user',
@@ -222,13 +226,16 @@ describe('Skill 调用', () => {
       'run_end',
     ])
     expect(entries[2]!.payload).toEqual({ name: 'date', value: { date: '2026-11-05', weekday: 'Thursday' } })
+    expect(entries[3]!.payload).toEqual({ name: 'on_demand_tools', value: ['browser'] })
     expect(entries.filter((e) => e.kind === 'command').map((e) => e.payload)).toEqual([
       { name: 'pdf', args: 'report.pdf', source: 'skill' },
       { name: 'deploy', args: 'staging', source: 'skill' },
     ])
     const pdfDir = join(workspaceDir, '.coko/skills/pdf')
     const [pdf, deploy] = userTexts(entries)
-    expect(pdf!.startsWith(`${dateBlock}<skill name="pdf" location="${pdfDir}/SKILL.md">\nBase directory for this skill: ${pdfDir}\n`)).toBe(true)
+    expect(
+      pdf!.startsWith(`${dateBlock}${BROWSER_CATALOG_BLOCK}<skill name="pdf" location="${pdfDir}/SKILL.md">\nBase directory for this skill: ${pdfDir}\n`),
+    ).toBe(true)
     expect(pdf).toContain('PDF-SKILL-BODY')
     expect(pdf).toContain('<skill_files>\nscripts/extract.sh\n</skill_files>')
     expect(pdf!.endsWith('</skill>\n\nreport.pdf')).toBe(true)
@@ -258,7 +265,7 @@ describe('Skill 调用', () => {
     await send(api, stream, sessionId, 'lint please')
     await send(api, stream, sessionId, '/notes now')
     const index = replay((await requests())[0]!).sections.skills!
-    expect([...index.matchAll(/<name>([^<]+)<\/name>/g)].map((m) => m[1])).toEqual(['pdf'])
+    expect([...index.matchAll(/<name>([^<]+)<\/name>/g)].map((m) => m[1])).toEqual(['pdf', 'browser'])
     const results = toolResults(stream, sessionId)
     expect(results.map((r) => [r.toolCallId, r.isError])).toEqual([
       ['s1', true],
@@ -274,6 +281,7 @@ describe('Skill 调用', () => {
       ['pdf', true],
       ['notes', false],
       ['lint', false],
+      ['browser', true],
     ])
 
     expect((await api.put(configPaths.config, { values: { skills: { enabled: false, disabled: ['notes'] } }, expectedRevision: 1 })).status).toBe(200)
@@ -360,6 +368,16 @@ describe('GET /api/skills', () => {
           allowedTools: [],
           disableModelInvocation: false,
         },
+        {
+          name: 'browser',
+          description:
+            "Use the built-in browser in the app's right panel, with the user's sign-ins, to open web pages, read them, click, type and check the result. Use it when the task needs a real web page or a site the user is signed in to.",
+          path: BUILTIN_BROWSER,
+          scope: 'builtin',
+          enabled: true,
+          allowedTools: [],
+          disableModelInvocation: false,
+        },
       ])
       expect(res.body.diagnostics).toEqual([
         expect.objectContaining({ source: 'skills', code: 'name-mismatch', path: join(workspaceDir, '.agents/skills/wrong-name/SKILL.md') }),
@@ -371,6 +389,7 @@ describe('GET /api/skills', () => {
         argumentHint?: string
       }[]
       expect(commands.filter((c) => c.source === 'skill').map((c) => [c.name, c.argumentHint])).toEqual([
+        ['browser', '<task>'],
         ['deploy', undefined],
         ['lint', undefined],
         ['notes', undefined],

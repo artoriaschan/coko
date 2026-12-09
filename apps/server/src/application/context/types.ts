@@ -34,8 +34,8 @@ export interface ContextScope {
   cwd: string
   /** Managed Standalone Session root; cwd is its work/ directory. Omitted for Project and legacy Sessions. */
   sessionDirectory?: string
-  /** Current model; draft scopes use the default model. */
-  model?: { providerId: string; modelId: string; contextWindow?: number }
+  /** Current model; draft scopes use the default model. images: the model accepts image input. */
+  model?: { providerId: string; modelId: string; contextWindow?: number; images?: boolean }
   /**
    * 项目记忆 Workspace（ADR 0027）：根 Session（草稿为所选项目）当前所属项目的主要 Workspace，与 Workspace 根同时取值；
    * 不属于项目时省略，此时只有用户级记忆。
@@ -71,8 +71,13 @@ export interface ContributedTool {
   permissionClass?: PermissionClass
   /** MCP tool origin captured with this Run; resource Host Tools do not carry it. */
   mcpServer?: string
-  /** The MCP server opts out of on-demand loading for this Run. */
-  mcpAlwaysLoad?: boolean
+  /**
+   * 声明为按需工具（On-demand Tool）时的目录分组名：开关打开的根 Run 中起初不提供给模型，目录里列在该分组下，经 tool_search 加载。
+   * MCP 工具以 Server 名为分组（始终加载的 Server 不设）；未设置的 Host Tool 照旧直接提供。
+   */
+  onDemandGroup?: string
+  /** 只供其他工具经 ToolExecutionContext.runNested 调用：登记在本 Run 的注册表里（判定取权限类与判定对象），不提供给模型。 */
+  nestedOnly?: boolean
 }
 
 /**
@@ -94,6 +99,8 @@ export type ExpandResult = { kind: 'input'; input: RunInput } | { kind: 'action'
 export interface SourcedCommand extends CommandDefinition {
   source: 'skill' | 'mcp'
   expand(args: string, scope: ContextScope): Promise<string>
+  /** 内置 Skill 声明随它加载的工具：展开时在 command 之后附一条 tool_load（source skill），开始 Run 时只保留本 Run 尚未加载的按需工具。 */
+  loadTools?: readonly string[]
 }
 
 /** 命令目录的一个来源（Skill 与 MCP 提示模板向命令目录登记）。 */
@@ -250,6 +257,8 @@ export interface ContextContributionOptions {
   handoff?: import('../handoff.ts').HandoffService
   /** 语言服务器（application/lsp.ts）；省略时 lsp 贡献只有规则工具名。 */
   lsp?: import('../lsp.ts').LspService
+  /** 内置浏览器的端口（adapters/browser-ipc.ts）；只在有 main 的 Sidecar 存在，省略时 browser 贡献为空。 */
+  browser?: import('@coko/agent').BrowserPort
   /** 仅测试：额外的贡献，排在全部领域之后（集成测试驱动 seam）。 */
   extra?: readonly ContextContribution[]
 }

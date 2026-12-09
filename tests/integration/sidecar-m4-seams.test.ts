@@ -5,8 +5,8 @@ import { spawn } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
-import { DEFAULT_SYSTEM_PROMPT } from '@coko/agent'
+import { BROWSER_CATALOG_BLOCK, DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
+import { BROWSER_SYSTEM_SENTENCE, DEFAULT_SYSTEM_PROMPT } from '@coko/agent'
 import { API_ROUTES, apiPaths, permissionPaths, type SessionEntryRecord } from '@coko/protocol'
 import { jobLogDir, leaksIn, marker, persisted } from './secrets-gate-harness.ts'
 import {
@@ -66,10 +66,18 @@ describe('M4 装配接入点', () => {
       expect.objectContaining({
         role: 'system',
         // 记忆默认开启：没有条目也有 Memory 段。
-        sections: { 'coko.base': DEFAULT_SYSTEM_PROMPT, environment: expect.stringContaining('<environment>'), memory: expect.stringMatching(/^<memory>\n/) },
+        sections: {
+          'coko.base': DEFAULT_SYSTEM_PROMPT,
+          environment: expect.stringContaining('<environment>'),
+          memory: expect.stringMatching(/^<memory>\n/),
+          browser: BROWSER_SYSTEM_SENTENCE,
+          // 随应用分发的内置 Skill browser。
+          skills: expect.stringContaining('<name>browser</name>'),
+        },
       }),
     )
-    expect(texts(messages![1]!.content)).toEqual([dateBlock, 'hello'])
+    // 第一条 user message：日期与按需目录（browser 是按需工具）两个状态块在原文之前。
+    expect(texts(messages![1]!.content)).toEqual([dateBlock, BROWSER_CATALOG_BLOCK, 'hello'])
     expect(stream.entries(sessionId).find((e) => e.kind === 'run_start')?.payload).toEqual({ trigger: 'submit' })
     expect(await sidecar.stop()).toEqual({ code: 0, signal: null })
   })
@@ -96,7 +104,7 @@ describe('M4 装配接入点', () => {
     await api.post(apiPaths.sessionMessages(sessionId), { text: 'third' })
     await runEnds(3)
 
-    expect(users(stream.entries(sessionId))).toEqual([[dateBlock, 'queue something'], ['<note>queued</note>', 'second'], ['third']])
+    expect(users(stream.entries(sessionId))).toEqual([[dateBlock, BROWSER_CATALOG_BLOCK, 'queue something'], ['<note>queued</note>', 'second'], ['third']])
     const logged = await requests(requestLog)
     expect(logged).toHaveLength(4)
     expect(texts(logged[2]!.at(-1)!.content)).toEqual(['<note>queued</note>', 'second'])

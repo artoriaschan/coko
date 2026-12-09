@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SYSTEM_PROMPT } from '@coko/agent'
+import { BROWSER_SYSTEM_SENTENCE, DEFAULT_SYSTEM_PROMPT } from '@coko/agent'
 import { DATE_TEST_BLOCK as dateBlock, DATE_TEST_ENV } from './date-state-fixture.ts'
 import {
   API_ROUTES,
@@ -157,6 +157,9 @@ describe('插件消费 seam（COKO_TEST_PLUGINS）', { timeout: 90_000 }, () => 
       'coko.base': DEFAULT_SYSTEM_PROMPT,
       environment: expect.stringContaining('<environment>'),
       memory: expect.stringMatching(/^<memory>\n/),
+      browser: BROWSER_SYSTEM_SENTENCE,
+      // 没有插件 Skill 时只有随应用分发的内置 Skill browser。
+      skills: expect.stringContaining('<name>browser</name>'),
     })
     expect(h.stream.entries(sessionId).some((e) => e.kind === 'hook_run')).toBe(false)
     expect((await h.mcp()).servers).toEqual([])
@@ -184,6 +187,8 @@ describe('M6 装配接入点', { timeout: 60_000 }, () => {
     const kinds = h.stream.entries(sessionId).map((e) => (e.kind === 'message' ? (e.payload as { role: string }).role : e.kind))
     expect(kinds.slice(kinds.indexOf('run_start'))).toEqual([
       'run_start',
+      // 日期与按需目录（browser）。
+      'state_update',
       'state_update',
       'user',
       'model_request',

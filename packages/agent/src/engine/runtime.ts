@@ -1,7 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { Agent, type AgentEvent, type AgentMessage, type AgentState, type AgentTool } from '@earendil-works/pi-agent-core'
+import {
+  Agent,
+  runToolCall,
+  type AgentEvent,
+  type AgentLoopConfig,
+  type AgentMessage,
+  type AgentState,
+  type AgentTool,
+  type AgentToolCall,
+} from '@earendil-works/pi-agent-core'
 import { usesIncrementalTools } from '../models/registry.ts'
-import type { ToolResultMessage } from '@earendil-works/pi-ai'
+import type { AssistantMessage, ToolResultMessage } from '@earendil-works/pi-ai'
+import type { ToolExecutionContext } from '../tools/types.ts'
 import { composeAfterToolCall, composeBeforeToolCall, type HostBlock } from '../extensions/hooks/index.ts'
 import { createLocalExecPort } from '../ports/local-exec.ts'
 import { createBuiltinToolRegistry } from '../tools/builtin/index.ts'
@@ -13,7 +23,7 @@ import { createApprovalBroker } from '../policy/broker.ts'
 import { createCompactionDriver, requestUsage, type CompactionDriver, type CompactionRun } from './compaction-driver.ts'
 import { createSystemMessage, DEFAULT_SYSTEM_PROMPT } from './system-message.ts'
 import { createPermissionWiring, type PermissionRun } from './permission-wiring.ts'
-import type { ModelRequestPurpose, RunStartPayload, RunTrigger, ToolExecPayload } from '../session-entries/index.ts'
+import type { ApprovalNested, ModelRequestPurpose, RunStartPayload, RunTrigger, ToolExecPayload } from '../session-entries/index.ts'
 import { NoActiveRunError, NothingToContinueError, NothingToRetryError, REQUEST_WITHHELD_TEXT, RuntimeBusyError } from './errors.ts'
 import type { AgentRuntime, AgentRuntimeOptions, ProgressEvent, RunEntry, RunError, RunInput, RunResult, RunStatus, RuntimeEvent } from './types.ts'
 
@@ -124,6 +134,8 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       .filter((tool) => selectedNames === undefined || selectedNames.has(tool.name))
       .map((tool) => withScheduling(withTimeout(wiring.observeSandbox(tool), options.timeouts), scheduling) as AgentTool<any>)
 
+  /** 进行中的嵌套调用：id → 外层调用与操作。 */
+  const nestedCalls = new Map<string, ApprovalNested>()
   const broker = createApprovalBroker((entry) => commit({ ...entry, ...(current ? { runId: current.runId } : {}) }))
   const wiring = createPermissionWiring({
     cwd: options.cwd,
@@ -134,6 +146,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     current: () => current,
     abortAgent: () => agent.abort(),
     reviewStarted: (toolCallId, toolName) => current && progress({ type: 'review_start', runId: current.runId, toolCallId, toolName }),
+    nested: (toolCallId) => nestedCalls.get(toolCallId),
   })
   const scheduling: SchedulingOptions = {
     scheduler: createToolScheduler(options.toolConcurrency),
@@ -142,11 +155,67 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     ...(options.toolResultsDirectory ? { outputDirectory: options.toolResultsDirectory } : {}),
     ...(options.toolOutputRedaction ? { outputRedaction: options.toolOutputRedaction } : {}),
     prepare: wiring.prepare,
+    nested: (toolCallId) => {
+      const judge = wiring.judge
+      return {
+        runNested: nestedRunner(toolCallId),
+        ...(judge ? { judge: (name: string, subject: string | undefined) => judge(name, subject, toolCallId) } : {}),
+      }
+    },
+  }
+
+  /**
+   * 嵌套调用（ToolExecutionContext.runNested）：经 pi 的 runToolCall 走本 Run 的 hook 链，id 为 `<外层 id>.<序号>`。不经调度器：外层
+   * side-effect 调用已独占执行槽，嵌套调用再排队会互相等待；也没有 tool_exec 与输出落盘，崩溃恢复以外层调用为单位。
+   */
+  const nestedRunner = (parentId: string): NonNullable<ToolExecutionContext['runNested']> => {
+    let sequence = 0
+    return async (call, { signal, onJudging, label }) => {
+      const tool = registry.get(call.name)
+      if (!tool) return { content: [{ type: 'text', text: `Tool ${call.name} not found` }], details: undefined, isError: true }
+      const assistantMessage = agent.state.messages.findLast((message) => message.role === 'assistant')
+      const id = `${parentId}.${++sequence}`
+      // 判定与执行期间登记外层调用与操作：审批请求带 nested，“允许一次”记在外层调用的作用域里。
+      nestedCalls.set(id, { parentToolCallId: parentId, label: label ?? call.name })
+      try {
+        const outcome = await runToolCall(
+          { type: 'toolCall', id, name: call.name, arguments: call.args as AgentToolCall['arguments'] },
+          {
+            tools: [tool as AgentTool<any>],
+            beforeToolCall: async (context, hookSignal) => {
+              onJudging?.(true)
+              try {
+                return await beforeToolCall(context, hookSignal)
+              } finally {
+                onJudging?.(false)
+              }
+            },
+            afterToolCall: (context, hookSignal) => after(context, hookSignal),
+            assistantMessage: assistantMessage as AssistantMessage,
+            context: { messages: agent.state.messages, tools: agent.state.tools },
+            ...(signal ? { signal } : {}),
+          },
+        )
+        return { content: outcome.result.content, details: outcome.result.details, isError: outcome.isError }
+      } finally {
+        nestedCalls.delete(id)
+      }
+    }
   }
 
   // 权限判定位于 hook 链首：被拒绝或等待中的调用不经过其后的 hook（例如 checkpoint 备份）。
   const before = composeBeforeToolCall(wiring.beforeToolCall ? [{ beforeToolCall: wiring.beforeToolCall }, ...hooks] : hooks)
   const after = composeAfterToolCall(hooks)
+  const beforeToolCall: NonNullable<AgentLoopConfig['beforeToolCall']> = async (context, signal) => {
+    if (current?.commitError) return { block: true, reason: 'Run stopped: the record could not be saved' }
+    // 摘要模式不注册工具：模型仍然给出的调用不经权限判定，直接拦下（该轮结束后 Run 以错误结束）。
+    if (current?.summary) return { block: true, reason: SUMMARY_TOOL_CALL_TEXT }
+    const result = await before(context, signal)
+    if (!result?.block) return result
+    const { hostBlock, ...block } = result
+    if (hostBlock) current?.hostBlocks.set(context.toolCall.id, hostBlock)
+    return block
+  }
 
   const context = options.context
   // 对话请求与摘要请求共用：同样的重试策略与 retry 进度；每次请求（含重试）由 meter 测量，结束后提交 model_request。
@@ -202,16 +271,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     streamFn: (model, request, streamOptions) => (current?.summary ? summaryStream : stream)(model, request, streamOptions),
     identity: { attribution: null },
     ...(options.sessionId ? { sessionId: options.sessionId } : {}),
-    beforeToolCall: async (context, signal) => {
-      if (current?.commitError) return { block: true, reason: 'Run stopped: the record could not be saved' }
-      // 摘要模式不注册工具：模型仍然给出的调用不经权限判定，直接拦下（该轮结束后 Run 以错误结束）。
-      if (current?.summary) return { block: true, reason: SUMMARY_TOOL_CALL_TEXT }
-      const result = await before(context, signal)
-      if (!result?.block) return result
-      const { hostBlock, ...block } = result
-      if (hostBlock) current?.hostBlocks.set(context.toolCall.id, hostBlock)
-      return block
-    },
+    beforeToolCall: (context, signal) => beforeToolCall(context, signal),
     afterToolCall: (context, signal) => after(context, signal),
     ...(context?.transformMessages ? { transformContext: async (messages: AgentMessage[]) => context.transformMessages!(messages) } : {}),
     prepareRequest: async ({ context: request, model }, signal) => {
@@ -317,7 +377,12 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         try {
           const delivered = run.steering.findIndex((s) => s.message === event.message)
           // 追加指令的 before 条目（例如 command）紧接在其 user message 之前提交。
-          if (delivered >= 0) for (const entry of run.steering[delivered]!.before) await commit({ ...entry, runId: run.runId } as RunEntry)
+          if (delivered >= 0)
+            for (const entry of run.steering[delivered]!.before) {
+              await commit({ ...entry, runId: run.runId } as RunEntry)
+              // 追加指令里 /<内置 Skill> 附带的加载：工具组成在下一轮生效。
+              if (entry.kind === 'tool_load') toolsDirty = true
+            }
           const message = event.message
           const unavailableTool = message.role === 'toolResult' && message.isError && !agent.state.tools.some((tool) => tool.name === message.toolName)
           const load = message.role === 'toolResult' ? context?.takeToolLoad?.(message.toolCallId, unavailableTool ? message.toolName : undefined) : undefined
@@ -524,10 +589,6 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       }
       try {
         if (!run.commitError) {
-          if (context?.toolNames) {
-            selectedNames = new Set(await context.toolNames())
-            agent.state.tools = effectiveTools()
-          }
           if (context?.systemSections) systemMessage.apply(await context.systemSections())
           const updates = input && context?.stateUpdates ? await context.stateUpdates() : undefined
           if (updates && input) input.content = [...updates.blocks, ...(input.content ?? [{ type: 'text' as const, text: input.text }])]
@@ -538,6 +599,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
               run.commitError = error instanceof Error ? error : new Error(String(error))
               break
             }
+          }
+          // 工具组成在 before 条目之后取值：/<内置 Skill> 附带的 tool_load 让该工具在这个 Run 的第一次请求就提供。
+          if (!run.commitError && context?.toolNames) {
+            selectedNames = new Set(await context.toolNames())
+            agent.state.tools = effectiveTools()
           }
         }
         if (!run.commitError) await drive()

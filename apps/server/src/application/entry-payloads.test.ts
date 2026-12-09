@@ -36,6 +36,10 @@ describe('条目 payload 的两份 schema', () => {
           { names: ['mcp__demo__echo'], source: 'search', toolCallId: 's' },
           { names: [], source: 'search', toolCallId: 's' },
           { names: ['a'], source: 'fake', toolCallId: 's' },
+          { names: ['browser'], source: 'skill', skill: 'browser' },
+          { names: ['browser'], source: 'skill', skill: 'browser', toolCallId: 'k1' },
+          { names: ['browser'], source: 'skill' },
+          { names: ['browser'], source: 'search' },
         ],
       ],
       [

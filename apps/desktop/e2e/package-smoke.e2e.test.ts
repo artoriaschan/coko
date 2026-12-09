@@ -7,11 +7,14 @@
 // 插件的语言服务器出现在 GET /api/plugins 的 executables 中；另一用例中批准后的插件语言服务器在产物中被 lsp 调用启动并登记为 kind lsp。
 // 无界面运行：以产物中的可执行文件（ELECTRON_RUN_AS_NODE=1）运行 Resources/sidecar/headless.mjs --output stream-json，最后一行 result 为
 // completed、退出 0，grep 使用随包 ripgrep（headless.jsonl）。不开窗口。
+// 内置浏览器：随包的内置 Skill browser（Resources/sidecar/builtin-skills）出现在 faux 对话的 <available_skills> 中。
+// 另一用例中 /browser 在产物中展开内置 Skill 并加载 browser，脚本在随包 QuickJS 沙箱里执行，网页容器加载本机静态页并读到状态。
 // 打包产物关闭了 Node 调试参数（Fuses），Playwright 的 _electron.launch 不可用：直接启动可执行文件并经 CDP 连接窗口。
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -394,12 +397,58 @@ describe('打包产物 smoke', { timeout: 180_000 }, () => {
       .map((line) => JSON.parse(line) as { role: string; sections?: Record<string, string> }[])
     const runSystem = requests.flat().find((message) => message.role === 'system' && message.sections?.instructions !== undefined)
     expect(runSystem?.sections?.instructions).toContain('SMOKE-USER-RULE: answer briefly.')
+    // 内置 Skill 随包分发：Resources/sidecar/builtin-skills 中的 browser 出现在 <available_skills>（打包产物同样发现内置位置）。
+    expect(runSystem?.sections?.skills).toContain(`<location>${join(resources, 'sidecar', 'builtin-skills', 'browser', 'SKILL.md')}</location>`)
     for (const file of ['desktop.jsonl', 'sidecar.jsonl']) {
       const text = await readFile(join(logs, file), 'utf8')
       expect(text).not.toContain('plain-secret')
       expect(text).not.toContain('sk-smokeSecretValue1')
       expect(text).not.toMatch(TOKEN_SHAPED)
     }
+  })
+
+  it('内置浏览器：/browser 在产物中加载 browser，脚本执行、网页加载并读到状态', async () => {
+    const site = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<title>Smoke page</title><h1>Packaged</h1>'))
+    await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve))
+    onTestFinished(() => new Promise<void>((resolve) => site.close(() => resolve())))
+    const url = `http://127.0.0.1:${(site.address() as { port: number }).port}/smoke`
+    const root = await mkdtemp(join(tmpdir(), 'coko-packaged-browser-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const workspace = join(root, 'workspace')
+    await mkdir(workspace)
+    const script = join(root, 'faux.json')
+    const code = `await tabs.open('${url}')\nreturn await bu.state()`
+    await writeFile(
+      script,
+      JSON.stringify({ responses: [{ content: [{ type: 'toolCall', name: 'browser', id: 'w1', arguments: { code } }] }, { content: 'done' }] }),
+    )
+    const app = await launchPackaged({ COKO_USER_DATA_DIR: join(root, 'user-data'), COKO_FAUX_SCRIPT: script, COKO_HOME: join(root, 'coko-home') })
+    const { page } = app
+    await waitConnected(page)
+    // 按需加载开关保持缺省（打开）：/browser 展开随包的内置 Skill，browser 随之计为已加载。
+    const sessionId = await page.evaluate(async (path) => {
+      const post = (url: string, body: unknown, method: 'POST' | 'PUT' = 'POST') =>
+        fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json().catch(() => null))
+      const workspaceId = ((await post('/api/workspaces', { path })) as { id: string }).id
+      const id = ((await post('/api/sessions', { workspaceId, title: 'Browser smoke' })) as { id: string }).id
+      await post(`/api/sessions/${id}/permission-mode`, { mode: 'full-access' }, 'PUT')
+      await post(`/api/sessions/${id}/messages`, { text: '/browser read the smoke page' })
+      return id
+    }, workspace)
+    type Entry = { kind: string; payload: Record<string, unknown> }
+    const entries = () => page.evaluate(async (id) => ((await (await fetch(`/api/sessions/${id}`)).json()) as { entries: Entry[] }).entries, sessionId)
+    await expect.poll(async () => (await entries()).some((entry) => entry.kind === 'run_end'), { timeout: 60_000 }).toBe(true)
+    const all = await entries()
+    expect(all.find((entry) => entry.kind === 'command')?.payload).toMatchObject({ name: 'browser', source: 'skill' })
+    expect(all.find((entry) => entry.kind === 'tool_load')?.payload).toMatchObject({ names: ['browser'], source: 'skill' })
+    const result = all.find((entry) => entry.kind === 'message' && entry.payload.toolCallId === 'w1')?.payload as {
+      isError: boolean
+      content: { text?: string }[]
+    }
+    const text = result.content.map((block) => block.text ?? '').join('\n')
+    expect(result.isError).toBe(false)
+    expect(text).toContain(`[state] Smoke page | ${url}`)
+    expect(text).toContain('## Packaged')
   })
 
   // 插件声明的语言服务器：安装、批准仓库夹具插件后，lsp 调用在打包产物中启动它（接收侧：假服务器的记录），进程登记为 kind lsp；应用退出后

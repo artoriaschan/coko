@@ -7,6 +7,8 @@ import { bootAgents, call, of, runEnds, texts } from './sidecar-subagents-harnes
 const clockEnv = { TZ: 'Asia/Shanghai', COKO_TEST_CLOCK: '1', COKO_TEST_CLOCK_START: String(Date.parse('2026-11-05T15:59:00Z')) }
 const dateValue = { date: '2026-11-05', weekday: 'Thursday' }
 const nextDateValue = { date: '2026-11-06', weekday: 'Friday' }
+/** 根 Session 第一次送达的按需目录（只有内置浏览器的 browser），与日期并列。 */
+const catalog = { name: 'on_demand_tools', value: ['browser'] }
 
 it('first Run receives local date/weekday; next midnight delivers date before Todo and same-day Runs deduplicate', async () => {
   const env = await bootAgents(
@@ -26,7 +28,7 @@ it('first Run receives local date/weekday; next midnight delivers date before To
   await send('DATE-FIRST', 1)
   const first = (await env.requests())[0]!
   expect(first.find((m) => m.role === 'system')!.sections!.environment).toContain('Timezone: Asia/Shanghai')
-  expect(of(env.stream, id, 'state_update').map((e) => e.payload)).toEqual([{ name: 'date', value: dateValue }])
+  expect(of(env.stream, id, 'state_update').map((e) => e.payload)).toEqual([{ name: 'date', value: dateValue }, catalog])
   const firstInput = texts(first.filter((m) => m.role === 'user').at(-1)!.content)
   expect(firstInput[0]).toBe('<state_update name="date">\n{\n  "date": "2026-11-05",\n  "weekday": "Thursday"\n}\n</state_update>')
   await setClock(env.api, Date.parse('2026-11-05T16:00:00Z'))
@@ -67,11 +69,12 @@ it('midnight during a Run waits until the next Run rather than changing a later 
   expect(requests).toHaveLength(2)
   expect(JSON.stringify(requests[1])).toContain('2026-11-05')
   expect(JSON.stringify(requests[1])).not.toContain('2026-11-06')
-  expect(of(env.stream, id, 'state_update').map((e) => e.payload)).toEqual([{ name: 'date', value: dateValue }])
+  expect(of(env.stream, id, 'state_update').map((e) => e.payload)).toEqual([{ name: 'date', value: dateValue }, catalog])
   await env.submit(id, 'DATE-AFTER-MIDNIGHT')
   await env.stream.waitFor(() => runEnds(env.stream, id).length === 2)
   expect(of(env.stream, id, 'state_update').map((e) => e.payload)).toEqual([
     { name: 'date', value: dateValue },
+    catalog,
     { name: 'date', value: nextDateValue },
   ])
 })

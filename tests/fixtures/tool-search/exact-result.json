@@ -1,10 +1,10 @@
 {
   "query": "select:mcp__demo__echo",
-  "totalOnDemand": 7,
+  "totalOnDemand": 8,
   "matches": [
     {
       "name": "mcp__demo__echo",
-      "server": "demo",
+      "group": "demo",
       "description": "Echo the text back",
       "alreadyAvailable": false,
       "parameters": {

@@ -179,7 +179,8 @@ describe('durable on-demand tool lifecycle', () => {
     await run(h, 'disconnected snapshot')
     const absent = toolsOf((await jsonl(h.requestLog)).at(-1))
     for (const name of names) expect(absent.has(name)).toBe(false)
-    expect(absent.has('tool_search')).toBe(false)
+    // 目录里仍有内置浏览器的 browser，tool_search 照常提供。
+    expect(absent.has('tool_search')).toBe(true)
     await writeFile(
       catalog,
       JSON.stringify([

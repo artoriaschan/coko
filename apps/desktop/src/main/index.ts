@@ -41,11 +41,21 @@ import { SidecarSupervisor } from './sidecar-supervisor.ts'
 import { decideWebSocketHeaders } from './websocket-headers.ts'
 import { activationPolicy, e2eBackgroundEnabled } from './e2e-background.ts'
 import { createMainWindow, hardenWebContents, revealMainWindow, type MainWindowMode } from './window.ts'
+import { clearBrowsingData, guardBrowserRequests, hardenBrowserGuest, refuseBrowserFeatures } from './browser-guest.ts'
+import { importCookies, listImportDomains, listImportSources, resolveChromeSource, type KeychainLookup } from './cookie-import.ts'
+import { BROWSER_PARTITION } from '../shared/browser-address.ts'
+import { createBrowserPages } from './browser/pages.ts'
+import { serveBrowserSurface } from './browser/surface.ts'
 
 // 必须在 ready 之前：standard 让 coko-app://app 拥有正常的 origin，secure 让其视为安全上下文。
 protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } },
 ])
+
+// 按来源（而不是按 eTLD+1）分配渲染进程，必须在 ready 之前：内置浏览器的站点是完整主机名，同一 eTLD+1 下另一个主机名的 iframe
+// （如 a.example.com 里的 login.example.com）因此在另一个进程里，网页的调试会话（page.cdp、页面感知）够不到它的 DOM 与执行上下文
+// （docs/subsystems/builtin-browser.md#原始-cdp）。
+app.commandLine.appendSwitch('enable-features', 'StrictOriginIsolation')
 
 // 测试与多实例开发用独立的 userData；必须在单实例锁之前设置，锁按 userData 区分。
 const userDataOverride = process.env.COKO_USER_DATA_DIR
@@ -225,6 +235,7 @@ function run(): void {
       } else if (state.phase === 'ready') {
         log.info('sidecar restarted', { port: state.port, pid: supervisor.pid ?? null })
         notify({ phase: 'ready', wsBaseUrl: wsBaseUrl(state.port) })
+        browserSurface.reconcile()
       } else if (state.phase === 'failed') {
         log.error('sidecar restart failed', { code: state.error.code, message: state.error.message })
         logDiagnostic(state.diagnostic)
@@ -277,6 +288,48 @@ function run(): void {
   ipcMain.handle(IPC.openLogs, async (event) => {
     assertMainFrame(event)
     return openLogsFolder()
+  })
+  ipcMain.handle(IPC.clearBrowsingData, async (event) => {
+    assertMainFrame(event)
+    return clearBrowsingData()
+  })
+
+  // 从本机浏览器导入登录状态。来源只在测试构建中可由 COKO_TEST_CHROME_* 钩子替换（cookie-import.ts）。
+  const chromeSource = resolveChromeSource(process.env, { testBuild: TEST_BUILD, home: homedir() })
+  // 钥匙串读取模块（native/keychain.c）在 main 进程内加载：授权框里的请求方是 Coko 自身。首次导入时才加载。
+  const keychainModule = development ? join(appRoot, 'dist', 'native', 'keychain.node') : join(process.resourcesPath, 'native', 'keychain.node')
+  let keychainLookup: KeychainLookup | undefined
+  const keychain: KeychainLookup = (service, account) => {
+    if (keychainLookup === undefined) {
+      const loaded = { exports: {} as { findGenericPassword?: KeychainLookup } }
+      process.dlopen(loaded, keychainModule)
+      if (typeof loaded.exports.findGenericPassword !== 'function') throw new Error('keychain module has no findGenericPassword')
+      keychainLookup = loaded.exports.findGenericPassword
+    }
+    return keychainLookup(service, account)
+  }
+  /** 只接受当前列出的用户配置：profileId 会拼进来源目录的路径。 */
+  const knownProfile = async (sourceId: unknown, profileId: unknown) =>
+    sourceId === 'chrome' &&
+    typeof profileId === 'string' &&
+    (await listImportSources(chromeSource)).some((source) => source.profiles.some((profile) => profile.id === profileId))
+  ipcMain.handle(IPC.listImportSources, async (event) => {
+    assertMainFrame(event)
+    return listImportSources(chromeSource)
+  })
+  ipcMain.handle(IPC.listImportDomains, async (event, sourceId: unknown, profileId: unknown) => {
+    assertMainFrame(event)
+    if (!(await knownProfile(sourceId, profileId))) return { ok: false, reason: 'unreadable' }
+    return listImportDomains(chromeSource, profileId as string)
+  })
+  ipcMain.handle(IPC.importCookies, async (event, sourceId: unknown, profileId: unknown, domains: unknown) => {
+    assertMainFrame(event)
+    const valid = Array.isArray(domains) && domains.length <= 10_000 && domains.every((domain) => typeof domain === 'string' && domain !== '')
+    if (!valid || !(await knownProfile(sourceId, profileId))) return { ok: false, reason: 'unreadable' }
+    const cookies = session.fromPartition(BROWSER_PARTITION).cookies
+    const result = await importCookies(chromeSource, profileId as string, domains as string[], { keychain, setCookie: (cookie) => cookies.set(cookie) })
+    if (result.ok) await cookies.flushStore()
+    return result
   })
 
   // 自动更新：状态推给主窗口；检查与安装只接受主窗口的请求。安装经与普通退出相同的确认，收尾之后 quitAndInstall。
@@ -419,6 +472,25 @@ function run(): void {
     if (message.type !== 'notify') return
     notifier.notify(message)
   })
+  // 内置浏览器的地址规则拒绝指向 Sidecar 端口的网址。只按当前就绪的端口：重启换端口后旧端口已无人监听；
+  // Sidecar 开始监听到主进程收到就绪之间无法按端口拦截（已知限制，Sidecar 自己校验 Host 与 cookie）。
+  const sidecarPort = () => (supervisor.state.phase === 'ready' ? supervisor.state.port : undefined)
+  // 内置浏览器的网页列表（main/browser/pages.ts）与渲染层网页容器的认领（main/browser/surface.ts）。
+  const browserPages = createBrowserPages({ file: join(dataDir, 'browser', 'pages.json') })
+  const browserSurface = serveBrowserSurface({
+    pages: browserPages,
+    ready: logging.then(
+      () => browserPages.load(),
+      () => browserPages.load(),
+    ),
+    assertMainFrame,
+    mainContents: () => (mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow.webContents : undefined),
+    channel,
+    sidecarPort,
+  })
+  void startup.then((result) => {
+    if (result.ok) browserSurface.reconcile()
+  })
   const credentials = createCredentialBridge({ encryption, channel })
   ipcMain.handle(IPC.saveProvider, async (event, input: unknown) => {
     assertMainFrame(event)
@@ -473,6 +545,7 @@ function run(): void {
     updates.dispose()
     for (const window of BrowserWindow.getAllWindows()) window.hide()
     await supervisor.stop().catch((error: unknown) => console.error('[coko] sidecar stop failed', error))
+    await browserPages.flush()
     log.info('app quitting', { sidecar: supervisor.state.phase })
     await logging.then((handle) => handle.dispose()).catch(() => undefined)
     readyToExit = true
@@ -497,7 +570,12 @@ function run(): void {
     revealMainWindow(mainWindow, windowMode)
   })
 
-  app.on('web-contents-created', (_event, contents) => hardenWebContents(contents))
+  // 网页容器（<webview>）不受主窗口的应用协议限制，改用内置浏览器的地址规则。
+  app.on('web-contents-created', (_event, contents) => {
+    if (contents.getType() !== 'webview') return hardenWebContents(contents)
+    hardenBrowserGuest(contents, sidecarPort, (opener, url) => browserSurface.openWindow(opener, url))
+    browserSurface.trackGuest(contents)
+  })
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
@@ -519,6 +597,8 @@ function run(): void {
         }),
       ),
     )
+    guardBrowserRequests(sidecarPort)
+    refuseBrowserFeatures()
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*'] }, (details, callback) => {
       callback(
         decideWebSocketHeaders({

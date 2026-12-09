@@ -1,4 +1,4 @@
-import { chmod, mkdir, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createTempWorkspace, type TempWorkspace } from '../../testing/workspace.ts'
@@ -37,6 +37,59 @@ describe('Skill 的位置', () => {
     ])
     // COKO_HOME 为空时只有项目级。
     expect(skillLocations({ cwd: '/w', cokoHome: '' }).map((l) => l.scope)).toEqual(['project', 'project'])
+  })
+
+  it('内置位置排在最后（插件之后，优先级最低），scope 为 builtin', () => {
+    const plugins = [{ plugin: 'p', path: '/plugins/p/skills' }]
+    expect(skillLocations({ cwd: '/w', cokoHome: '/Users/me/.coko', plugins, builtin: '/app/builtin-skills' }).map((l) => [l.dir, l.scope])).toEqual([
+      ['/w/.coko/skills', 'project'],
+      ['/w/.agents/skills', 'project'],
+      ['/Users/me/.coko/skills', 'user'],
+      ['/Users/me/.agents/skills', 'user'],
+      ['/plugins/p/skills', 'user'],
+      ['/app/builtin-skills', 'builtin'],
+    ])
+    expect(skillLocations({ cwd: '/w', cokoHome: '', builtin: '/app/builtin-skills' }).map((l) => l.scope)).toEqual(['project', 'project', 'builtin'])
+  })
+})
+
+describe('内置 Skill', () => {
+  const builtinLocations = (): SkillLocation[] =>
+    skillLocations({ cwd: ws.path('workspace'), cokoHome: ws.path('home/.coko'), builtin: ws.path('app/builtin-skills') })
+  const loading = 'metadata:\n  coko-load-tools: "browser other"\n'
+
+  it('同名时用户的 Skill 遮蔽内置的，内置的记 shadowed；没有同名时内置的生效，scope 为 builtin', async () => {
+    await ws.write('app/builtin-skills/browser/SKILL.md', skillMd('browser', 'Built-in browser skill', loading))
+    await ws.write('home/.coko/skills/browser/SKILL.md', skillMd('browser', 'User browser skill'))
+    const shadowed = await createSkillLoader().discover(builtinLocations())
+    expect(brief(shadowed.skills)).toEqual([['browser', 'user', ws.path('home/.coko/skills/browser/SKILL.md')]])
+    expect(shadowed.diagnostics.map((d) => [d.code, d.path])).toEqual([['shadowed', ws.path('app/builtin-skills/browser/SKILL.md')]])
+
+    await rm(ws.path('home/.coko/skills/browser'), { recursive: true })
+    const builtin = await createSkillLoader().discover(builtinLocations())
+    expect(brief(builtin.skills)).toEqual([['browser', 'builtin', ws.path('app/builtin-skills/browser/SKILL.md')]])
+    expect(builtin.diagnostics).toEqual([])
+  })
+
+  it('metadata 的 coko-load-tools（空格分隔）只对内置 Skill 生效；项目、用户与插件的 Skill 写了同样的键被忽略、不记诊断', async () => {
+    await ws.write('app/builtin-skills/browser/SKILL.md', skillMd('browser', 'Built-in', loading))
+    await ws.write('workspace/.coko/skills/web/SKILL.md', skillMd('web', 'Project', loading))
+    await ws.write('home/.coko/skills/net/SKILL.md', skillMd('net', 'User', loading))
+    await ws.write('plugins/p/skills/surf/SKILL.md', skillMd('surf', 'Plugin', loading))
+    const locations = skillLocations({
+      cwd: ws.path('workspace'),
+      cokoHome: ws.path('home/.coko'),
+      plugins: [{ plugin: 'p', path: ws.path('plugins/p/skills') }],
+      builtin: ws.path('app/builtin-skills'),
+    })
+    const { skills, diagnostics } = await createSkillLoader().discover(locations)
+    expect(skills.map((s) => [s.name, s.loadTools])).toEqual([
+      ['web', undefined],
+      ['net', undefined],
+      ['p:surf', undefined],
+      ['browser', ['browser', 'other']],
+    ])
+    expect(diagnostics).toEqual([])
   })
 })
 
