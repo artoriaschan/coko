@@ -103,7 +103,7 @@ it('Electron: 脚本的 page 指向右栏选中的网页；脚本新开的网页
   const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent browser' })
   const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Agent' })
   await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
-  // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
+  // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它。
   await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
   await page.reload()
   await waitConnected(page)
@@ -142,99 +142,95 @@ it('Electron: 脚本的 page 指向右栏选中的网页；脚本新开的网页
   ])
 })
 
-it(
-  'Electron: 脚本读状态、按 id 输入并点击提交，服务端收到表单；密码框被拒；调试会话分离或网页崩溃后下一次调用重新附着（AC-30 的页面操作）',
-  { timeout: 120_000 },
-  async () => {
-    const site = await staticSite()
-    const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-form-'))
-    onTestFinished(() => rm(root, { recursive: true, force: true }))
-    const workspace = join(root, 'workspace')
-    await mkdir(workspace)
-    const browser = (id: string, code: string) => ({ content: [{ type: 'toolCall', name: 'browser', id, arguments: { code } }] })
-    // 脚本从状态文本里按行尾找控件的 id。
-    const fill = [
-      `await tabs.open('${site.origin}/form')`,
-      'const state = await bu.state()',
-      'text(state)',
-      "const id = (label) => Number(state.split('\\n').find((line) => line.endsWith(label)).match(/\\d+/)[0])",
-      "try { await bu.type(id('textbox \"Secret\"'), 'test-only-value') } catch (error) { text('refused: ' + error.message) }",
-      "text(await bu.type(id('textbox \"Name\"'), 'Ada Lovelace'))",
-      'return await bu.click(id(\'button "Send"\'))',
-    ].join('\n')
-    const script = join(root, 'faux.json')
-    await writeFile(
-      script,
-      JSON.stringify({
-        responses: [
-          { match: 'FILL', ...browser('f1', fill) },
-          { match: 'FILL', content: 'filled' },
-          { match: 'AFTER-DETACH', ...browser('f2', 'text(await bu.state())') },
-          { match: 'AFTER-DETACH', content: 'read' },
-          { match: 'AFTER-CRASH', ...browser('f3', `await page.goto('${site.origin}/form')\ntext(await bu.state())`) },
-          { match: 'AFTER-CRASH', content: 'reloaded' },
-        ],
-      }),
-    )
-    const launched = await launchApp({ COKO_FAUX_SCRIPT: script }, { dir: root })
-    onTestFinished(() => launched.dispose())
-    const page = launched.window
-    await waitConnected(page)
-    const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent form' })
-    const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Form' })
-    await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
-    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
-    await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
-    await page.reload()
-    await waitConnected(page)
-    await page.locator(`[data-session-id="${sessionId}"]`).first().click()
-    const runEnds = async () =>
-      (await api<{ entries: Entry[] }>(page, 'GET', `/api/sessions/${sessionId}`)).entries.filter((entry) => entry.kind === 'run_end').length
+it('Electron: 脚本读状态、按 id 输入并点击提交，服务端收到表单；密码框被拒；调试会话分离或网页崩溃后下一次调用重新附着', { timeout: 120_000 }, async () => {
+  const site = await staticSite()
+  const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-form-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const workspace = join(root, 'workspace')
+  await mkdir(workspace)
+  const browser = (id: string, code: string) => ({ content: [{ type: 'toolCall', name: 'browser', id, arguments: { code } }] })
+  // 脚本从状态文本里按行尾找控件的 id。
+  const fill = [
+    `await tabs.open('${site.origin}/form')`,
+    'const state = await bu.state()',
+    'text(state)',
+    "const id = (label) => Number(state.split('\\n').find((line) => line.endsWith(label)).match(/\\d+/)[0])",
+    "try { await bu.type(id('textbox \"Secret\"'), 'test-only-value') } catch (error) { text('refused: ' + error.message) }",
+    "text(await bu.type(id('textbox \"Name\"'), 'Ada Lovelace'))",
+    'return await bu.click(id(\'button "Send"\'))',
+  ].join('\n')
+  const script = join(root, 'faux.json')
+  await writeFile(
+    script,
+    JSON.stringify({
+      responses: [
+        { match: 'FILL', ...browser('f1', fill) },
+        { match: 'FILL', content: 'filled' },
+        { match: 'AFTER-DETACH', ...browser('f2', 'text(await bu.state())') },
+        { match: 'AFTER-DETACH', content: 'read' },
+        { match: 'AFTER-CRASH', ...browser('f3', `await page.goto('${site.origin}/form')\ntext(await bu.state())`) },
+        { match: 'AFTER-CRASH', content: 'reloaded' },
+      ],
+    }),
+  )
+  const launched = await launchApp({ COKO_FAUX_SCRIPT: script }, { dir: root })
+  onTestFinished(() => launched.dispose())
+  const page = launched.window
+  await waitConnected(page)
+  const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent form' })
+  const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Form' })
+  await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
+  // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它。
+  await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
+  await page.reload()
+  await waitConnected(page)
+  await page.locator(`[data-session-id="${sessionId}"]`).first().click()
+  const runEnds = async () =>
+    (await api<{ entries: Entry[] }>(page, 'GET', `/api/sessions/${sessionId}`)).entries.filter((entry) => entry.kind === 'run_end').length
 
-    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'FILL' })
-    await expect.poll(runEnds, { timeout: 30_000 }).toBe(1)
-    const filled = (await toolResult(page, sessionId, 'f1')) ?? ''
-    const lines = filled.split('\n')
-    expect(lines).toContain(`[state] Form | ${site.origin}/form`)
-    expect(lines).toContain('## Sign up')
-    expect(lines.some((line) => /^\[\d+\] textbox "Name"$/.test(line))).toBe(true)
-    expect(lines).toContain('refused: This field is a password input. Ask the user to type it in the browser panel.')
-    expect(lines.some((line) => /^\[ok\] type \[\d+\] textbox "Name" = "Ada Lovelace" -> page changed$/.test(line))).toBe(true)
-    // 跳转的回执只有新网址，没有新页面的内容。
-    const ended = lines.find((line) => line.startsWith('[return] '))
-    expect(JSON.parse(ended!.slice('[return] '.length))).toMatch(new RegExp(`^\\[ok\\] click \\[\\d+\\] button "Send" -> navigated to ${site.origin}/submit$`))
-    expect(filled).not.toContain('Thanks')
-    // 服务端收到的表单：名字是脚本输入的，密码框是空的。
-    expect(site.submissions).toEqual(['name=Ada+Lovelace&secret='])
+  await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'FILL' })
+  await expect.poll(runEnds, { timeout: 30_000 }).toBe(1)
+  const filled = (await toolResult(page, sessionId, 'f1')) ?? ''
+  const lines = filled.split('\n')
+  expect(lines).toContain(`[state] Form | ${site.origin}/form`)
+  expect(lines).toContain('## Sign up')
+  expect(lines.some((line) => /^\[\d+\] textbox "Name"$/.test(line))).toBe(true)
+  expect(lines).toContain('refused: This field is a password input. Ask the user to type it in the browser panel.')
+  expect(lines.some((line) => /^\[ok\] type \[\d+\] textbox "Name" = "Ada Lovelace" -> page changed$/.test(line))).toBe(true)
+  // 跳转的回执只有新网址，没有新页面的内容。
+  const ended = lines.find((line) => line.startsWith('[return] '))
+  expect(JSON.parse(ended!.slice('[return] '.length))).toMatch(new RegExp(`^\\[ok\\] click \\[\\d+\\] button "Send" -> navigated to ${site.origin}/submit$`))
+  expect(filled).not.toContain('Thanks')
+  // 服务端收到的表单：名字是脚本输入的，密码框是空的。
+  expect(site.submissions).toEqual(['name=Ada+Lovelace&secret='])
 
-    // 调试会话被分离（不是网页关闭）后，下一次调用重新附着。
-    await launched.app.evaluate(({ webContents }) => {
-      for (const guest of webContents.getAllWebContents()) if (guest.getType() === 'webview') guest.debugger.detach()
-    })
-    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'AFTER-DETACH' })
-    await expect.poll(runEnds, { timeout: 30_000 }).toBe(2)
-    const afterDetach = (await toolResult(page, sessionId, 'f2')) ?? ''
-    expect(afterDetach).toContain(`[state] Thanks | ${site.origin}/submit\nThanks Ada Lovelace\n[/state]`)
+  // 调试会话被分离（不是网页关闭）后，下一次调用重新附着。
+  await launched.app.evaluate(({ webContents }) => {
+    for (const guest of webContents.getAllWebContents()) if (guest.getType() === 'webview') guest.debugger.detach()
+  })
+  await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'AFTER-DETACH' })
+  await expect.poll(runEnds, { timeout: 30_000 }).toBe(2)
+  const afterDetach = (await toolResult(page, sessionId, 'f2')) ?? ''
+  expect(afterDetach).toContain(`[state] Thanks | ${site.origin}/submit\nThanks Ada Lovelace\n[/state]`)
 
-    // 网页的渲染进程崩溃后，导航重建网页进程，之后的读取照常。
-    await launched.app.evaluate(({ webContents }) => {
-      for (const guest of webContents.getAllWebContents()) if (guest.getType() === 'webview') guest.forcefullyCrashRenderer()
-    })
-    await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'AFTER-CRASH' })
-    await expect.poll(runEnds, { timeout: 30_000 }).toBe(3)
-    const afterCrash = (await toolResult(page, sessionId, 'f3')) ?? ''
-    expect(afterCrash.split('\n').some((line) => /^\[\d+\] textbox "Name"$/.test(line))).toBe(true)
+  // 网页的渲染进程崩溃后，导航重建网页进程，之后的读取照常。
+  await launched.app.evaluate(({ webContents }) => {
+    for (const guest of webContents.getAllWebContents()) if (guest.getType() === 'webview') guest.forcefullyCrashRenderer()
+  })
+  await api(page, 'POST', `/api/sessions/${sessionId}/messages`, { text: 'AFTER-CRASH' })
+  await expect.poll(runEnds, { timeout: 30_000 }).toBe(3)
+  const afterCrash = (await toolResult(page, sessionId, 'f3')) ?? ''
+  expect(afterCrash.split('\n').some((line) => /^\[\d+\] textbox "Name"$/.test(line))).toBe(true)
 
-    // 主动分离之后在下一条命令前重新附着一次；渲染进程崩溃不使会话分离，重建网页进程后原会话照常可用（实测）。桌面日志在退出时刷新。
-    await launched.dispose()
-    const log = await readFile(desktopLogPath(root), 'utf8')
-    expect(log.match(/"debugger detached"/g)).toHaveLength(1)
-    expect(log.match(/"debugger reattach"/g)).toHaveLength(1)
-  },
-)
+  // 主动分离之后在下一条命令前重新附着一次；渲染进程崩溃不使会话分离，重建网页进程后原会话照常可用（实测）。桌面日志在退出时刷新。
+  await launched.dispose()
+  const log = await readFile(desktopLogPath(root), 'utf8')
+  expect(log.match(/"debugger detached"/g)).toHaveLength(1)
+  expect(log.match(/"debugger reattach"/g)).toHaveLength(1)
+})
 
 it(
-  'Electron: 默认模式下重复表单脚本——第一次访问站点时出现站点审批卡，点击允许一次后脚本继续，同一次调用的读状态、输入与点击不再询问（AC-31）',
+  'Electron: 默认模式下重复表单脚本——第一次访问站点时出现站点审批卡，点击允许一次后脚本继续，同一次调用的读状态、输入与点击不再询问',
   { timeout: 120_000 },
   async () => {
     const site = await staticSite()
@@ -263,7 +259,7 @@ it(
     const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Site approval' })
     const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Approval' })
     await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'default' })
-    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
+    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它。
     await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
     await page.reload()
     await waitConnected(page)
@@ -294,7 +290,7 @@ it(
 )
 
 it(
-  'Electron: page.evaluate 与 page.console 读真实页面；函数对象被拒、同步死循环 5 秒后抛错且网页仍可用；坐标点击触发的 confirm 进入回执；密码框拒绝 typeText；未选中的网页、右栏收起且 Session 不在主区时的网页都能截图（AC-39、AC-44、AC-36 的对话框回执、AC-16 的截图、BR-10）',
+  'Electron: page.evaluate 与 page.console 读真实页面；函数对象被拒、同步死循环 5 秒后抛错且网页仍可用；坐标点击触发的 confirm 进入回执；密码框拒绝 typeText；未选中的网页、右栏收起且 Session 不在主区时的网页都能截图',
   { timeout: 120_000 },
   async () => {
     const site = await staticSite()
@@ -327,7 +323,7 @@ it(
       'await page.scroll(300, 300, 800)',
       "await page.waitFor('scrollY > 0', { timeoutMs: 3000 })",
       "text('snapshot has button: ' + (await page.snapshot()).some((node) => node.role === 'button' && node.name === 'Delete'))",
-      // 第一次使用时右栏展开并选中第一个网页（BR-14）；再开的网页不被选中，对它截图：未选中的网页照常截图。
+      // 第一次使用时右栏展开并选中第一个网页；再开的网页不被选中，对它截图：未选中的网页照常截图。
       `await tabs.open('${site.origin}/agent')`,
       'return await page.screenshot()',
     ].join('\n')
@@ -352,7 +348,7 @@ it(
     const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Play' })
     const { id: otherId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Other' })
     await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
-    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
+    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它。
     await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
     await page.reload()
     await waitConnected(page)
@@ -428,7 +424,7 @@ it(
 )
 
 it(
-  'Electron: Agent 第一次使用浏览器时右栏展开并选中该网页，之后不改选中项；操作期间工具栏有提示，中断 Run 后消失；工具卡的站点跳到网页，网页关闭后不可点击（AC-34、BR-13、AC-30 的工具卡）',
+  'Electron: Agent 第一次使用浏览器时右栏展开并选中该网页，之后不改选中项；操作期间工具栏有提示，中断 Run 后消失；工具卡的站点跳到网页，网页关闭后不可点击',
   { timeout: 120_000 },
   async () => {
     const site = await staticSite()
@@ -475,7 +471,7 @@ it(
     const { id: workspaceId } = await api<{ id: string }>(page, 'POST', '/api/workspaces', { path: workspace, name: 'Agent reveal' })
     const { id: sessionId } = await api<{ id: string }>(page, 'POST', '/api/sessions', { workspaceId, title: 'Reveal' })
     await api(page, 'PUT', `/api/sessions/${sessionId}/permission-mode`, { mode: 'full-access' })
-    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它（BR-55）。
+    // browser 是按需工具：关闭按需加载，faux 模型第一轮直接调用它。
     await api(page, 'PUT', '/api/config', { values: { mcp: { toolSearch: false } }, expectedRevision: 0 })
     await page.reload()
     await waitConnected(page)

@@ -1,4 +1,4 @@
-// 浏览器请求的应答方（接缝 1 的替身）：接在真实 Sidecar 的控制通道上扮演 main，按 Session 维护网页、应答 browser.call、
+// 浏览器请求的应答方（控制通道上 main 一侧的替身）：接在真实 Sidecar 的控制通道上扮演 main，按 Session 维护网页、应答 browser.call、
 // 记录收到的请求与取消，并能推送 browser.pages。缺省应答模拟 main 的执行端（含 expectedSite 的站点复核）；hang 让某种函数的请求挂起不答；
 // moveSilently 改变网页地址而不推送镜像，使 Sidecar 判定时看到的站点落后于真实站点。
 import { browserSite, type SidecarBrowserCall } from '@coko/protocol'

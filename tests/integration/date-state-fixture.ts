@@ -7,7 +7,7 @@ export const DATE_TEST_ENV = {
 export const DATE_TEST_BLOCK = '<state_update name="date">\n{\n  "date": "2026-11-05",\n  "weekday": "Thursday"\n}\n</state_update>'
 
 /**
- * 有 main 的 Sidecar（IPC 模式）的根 Session 在按需加载开关打开（缺省）时，第一条 user message 里的按需目录：只有内置浏览器的 browser（BR-53）。
+ * 有 main 的 Sidecar（IPC 模式）的根 Session 在按需加载开关打开（缺省）时，第一条 user message 里的按需目录：只有内置浏览器的 browser。
  * 独立写出的期望，供断言整条消息的用例使用。
  */
 export const BROWSER_CATALOG_BLOCK =

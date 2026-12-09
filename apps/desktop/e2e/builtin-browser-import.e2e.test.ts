@@ -1,4 +1,4 @@
-// 从浏览器导入登录状态（docs/subsystems/builtin-browser.md，AC-38）：真实 Electron。来源是测试准备的 Chrome 数据目录与口令文件，
+// 从浏览器导入登录状态（docs/subsystems/builtin-browser.md#从-chrome-导入登录状态）：真实 Electron。来源是测试准备的 Chrome 数据目录与口令文件，
 // 经只在测试构建生效的 COKO_TEST_CHROME_DATA_DIR / COKO_TEST_CHROME_KEY_FILE 指向它，不读用户真实的浏览器数据和钥匙串。
 // 两个本机站点 localhost 与 127.0.0.1（cookie 不区分端口）代替规格里的 a.test 与 b.test；请求从内置浏览器分区发出，由本机服务记录 Cookie 头。
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -45,7 +45,7 @@ async function writeSource(dir: string, cookies: FixtureCookie[]) {
   await writeChromeDataDir(dir, { password: PASSWORD, profiles: [{ dir: 'Default', name: 'Person 1', cookies }] })
 }
 
-it('Electron: 只导入勾选的域名，显示导入与跳过的条数；再次导入以新值覆盖；钥匙串被拒时提示且分区不变（AC-38）', async () => {
+it('Electron: 只导入勾选的域名，显示导入与跳过的条数；再次导入以新值覆盖；钥匙串被拒时提示且分区不变', async () => {
   const server = await cookieServer()
   const root = await mkdtemp(join(tmpdir(), 'coko-browser-import-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))

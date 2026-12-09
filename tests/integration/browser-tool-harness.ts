@@ -34,7 +34,7 @@ export async function setupBrowserSidecar(
   const api = client(sidecar, cookie)
   const stream = await connect(sidecar, cookie)
   const workspaceId = (await api.post(API_ROUTES.workspaces, { path: root })).body.id as string
-  // 按需加载开关缺省关闭：browser 直接提供（BR-55），脚本用例的模型第一轮就能调用它；按需加载的用例显式打开。
+  // 按需加载开关缺省关闭：browser 直接提供，脚本用例的模型第一轮就能调用它；按需加载的用例显式打开。
   expect((await api.put(configPaths.config, { values: { mcp: { toolSearch: options.toolSearch ?? false } }, expectedRevision: 0 })).status).toBe(200)
   const open = async (mode = options.mode ?? 'full-access') => {
     const sessionId = (await api.post(API_ROUTES.sessions, { workspaceId })).body.id as string

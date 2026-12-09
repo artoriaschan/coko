@@ -50,7 +50,7 @@ export const mcp = defineDomain(
     browser: {
       add: '添加浏览器',
       presets: { playwright: '浏览器（Playwright）' },
-      /** 与内置浏览器的区别（BR-03），显示在预设名称下方。 */
+      /** 与内置浏览器的区别，显示在预设名称下方。 */
       notes: { playwright: '这是一个独立的浏览器，不使用内置浏览器的登录状态；无界面运行时可用。' },
       dialogTitle: '添加浏览器',
       dialogDescription: 'Agent 可以经 Playwright MCP 打开网页、操作并截图，每次调用同样需要审批。首次连接时经 npx 下载，需要 Node.js',

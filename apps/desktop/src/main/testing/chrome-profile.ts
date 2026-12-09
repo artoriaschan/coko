@@ -1,4 +1,4 @@
-// 测试用的 Chrome 来源数据目录：Local State 与各用户配置的 Cookies 库，格式同 macOS Chrome（02 号证据），密钥为测试口令。
+// 测试用的 Chrome 来源数据目录：Local State 与各用户配置的 Cookies 库，格式同 macOS Chrome（实测），密钥为测试口令。
 // 只供单元测试与 E2E 准备数据，不进入产物。
 import { createCipheriv, createHash, pbkdf2Sync } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
