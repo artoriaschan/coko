@@ -228,7 +228,7 @@ _Avoid_: deferred tool、lazy tool
 _Avoid_: tool discovery、tool lookup、ToolSearch
 
 **Nested Call**：
-一个工具在执行中让另一个工具走与模型直接调用相同的判定、Hook、审批与执行步骤的调用；不占执行槽，崩溃恢复以外层调用为单位；中文称“嵌套调用”。
+一个工具在执行中让另一个工具走与模型直接调用相同的判定、Hook、审批与执行步骤的调用；中文称“嵌套调用”。
 _Avoid_: sub-call、inner tool call
 
 **Built-in Browser**：
@@ -244,7 +244,7 @@ _Avoid_: tab（泛指右栏 tab 时）、page（指脚本里的 `page` 指针时
 _Avoid_: domain、origin
 
 **Site Permission**：
-允许 Agent 在某个站点上读取和操作网页的许可：Agent 第一次在未被允许的站点上执行浏览器函数时询问用户，以权限类 `browser` 与规则 `Browser(<主机名>)` 表达；中文称“站点许可”。
+允许 Agent 在某个站点上读取和操作网页的许可，未被允许时 Agent 第一次在该站点上执行浏览器函数会询问用户；中文称“站点许可”。
 _Avoid_: domain permission、page approval
 
 ## 上下文与指令

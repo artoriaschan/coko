@@ -412,7 +412,7 @@ Sidecar 不重复检查地址：指向 Sidecar 端口的 `tabs.open` 会先按 `
 
 ### 7 跨进程 iframe 的评估
 
-**事实。** 01 号证据：页面级会话的 `Target.setAutoAttach({ autoAttach: true, flatten: true })` 收到跨进程 iframe 的子会话，带子会话 id 的 `Accessibility.getFullAXTree` 与 `Runtime.evaluate` 能读到 iframe 内的内容。Chromium 的站点隔离下，跨进程 iframe 就是跨站 iframe；同进程 iframe 是同站 iframe，`ax.ts` 已把它并入状态文本。
+**事实。** 01 号证据：页面级会话的 `Target.setAutoAttach({ autoAttach: true, flatten: true })` 收到跨进程 iframe 的子会话，带子会话 id 的 `Accessibility.getFullAXTree` 与 `Runtime.evaluate` 能读到 iframe 内的内容。Chromium 的站点隔离按 eTLD+1 分进程，而本规格的站点是完整主机名（BR-41）：同一 eTLD+1 下另一个主机名的 iframe 与顶层网页同进程，却是另一个站点。（2026-12-09 更正，原文“同进程即同站点”不成立。）按用户裁定，只有与顶层网页主机名相同的 iframe 并入状态文本，其他 iframe 只写一行 `[iframe <主机名>]`；main 启用 `StrictOriginIsolation` 按来源分进程，主机名不同的 iframe 因此不在网页的调试会话里，原始 CDP 够不到它，指定其 `frameId` 的命令另由执行端拒绝。
 
 **纳入 v1 的代价。**
 
@@ -420,7 +420,7 @@ Sidecar 不重复检查地址：指向 Sidecar 端口的 `tabs.open` 会先按 `
 - 工作量：`ax.ts` 跳过跨进程 iframe（`ax.ts:344`），纳入需要新写跨会话的 id 映射（`(子会话, backendNodeId)`）、iframe 在父页面中的坐标偏移、子会话的附着与清理，且不在搬来的代码与其测试覆盖之内。
 - 安全：`Target.setAutoAttach` 只能由主进程内部使用，脚本的 `page.cdp` 仍须拒绝它。
 
-**推荐：v1 不纳入**，保留为已知限制，写进子系统文档：跨站 iframe 的内容不出现在 `bu.state()` 与 `page.snapshot()` 中，`page.evaluate` 受同源策略限制读不到；截图能看到它，`page.clickAt` 按坐标能点到它。用户需要时另立规格，先决定站点语义。列入 [待用户裁决](#待用户裁决)。
+**推荐：v1 不纳入**，保留为已知限制，写进子系统文档：主机名与顶层网页不同的 iframe（含同一 eTLD+1 的子域名）在 `bu.state()` 里只有一行 `[iframe <主机名>]`，不出现在 `page.snapshot()` 中，`page.evaluate` 受同源策略限制读不到，`page.cdp` 够不到；截图能看到它，`page.clickAt` 按坐标能点到它。用户需要时另立规格，先决定站点语义。列入 [待用户裁决](#待用户裁决)。
 
 ### 8 按需目录、内置 Skill 与随 Skill 加载的工具
 

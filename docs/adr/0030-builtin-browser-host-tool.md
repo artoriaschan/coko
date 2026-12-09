@@ -43,6 +43,8 @@ category: architecture
 - **离散工具（十几个浏览器工具）。** 用户决定与 browser-use 1.0 一致改为脚本：一次调用可以完成多步操作与条件判断，工具定义只有一个、可以按需加载。
 - **浏览器子代理。** 主循环会失去对任务的控制，审批与上下文也要跨 Session 传递；DeepSeek Harness 同样否决了把浏览器任务委托出去。
 - **远程调试端口。** 会把应用主窗口一起暴露给本机任何进程；进程内调试会话足够。
+- **网页列表存进 Sidecar 的 SQLite（ADR 0003 的默认）。** 网页列表（每个 Session 的网页、网址、标题，以及 Agent 是否已在该 Session 使用过浏览器）属于 Session 相关状态，按 [ADR 0003](0003-settings-and-sessions-in-sqlite.md) 本应进 Sidecar 独占的库。改为由 main 写 `COKO_HOME/data/browser/pages.json`：网址与标题的变化来自 main 里的网页容器，网页容器的认领与销毁也在 main；Sidecar 重启、未就绪或在无界面运行中时，右栏的网页仍要能列出、恢复与浏览，存在 Sidecar 会让这些都依赖控制通道。代价是两份存储之间的一致性：Session 永久删除经控制通道通知 main，通知丢失时由 Sidecar 每次就绪后的 `browser.sessions-exist` 对账补上；Session 的回退与分叉不涉及网页列表。ADR 0003 的其余约束（设置、Session 与运行记录入库）不变。
+- **嵌套调用走调度器与统一超时（统一接入链的默认）。** 浏览器函数作为嵌套调用经同一条判定、Hook、Reviewer 与审批链，但不经调度器、不提交 `tool_exec`、不落盘输出：外层 `browser` 是 side-effect 调用，已独占执行槽，嵌套调用再排队会与外层互相等待；外层调用照常提交执行记录，Outcome Confirmation 以外层为单位。外层用 `timeoutMs: 0` 自管时限：统一超时会把等待审批的时间算进脚本时限。两项都记为 [Agent 运行时约定](../tech-stack/agent-runtime.md#工具扩展与覆盖) 中统一接入链的豁免。
 
 ## 后果与验证
 
@@ -60,7 +62,9 @@ category: architecture
 
 验证方式：真实 Sidecar 的集成测试由 harness 扮演主进程应答浏览器请求，覆盖注册条件、脚本隔离与限额、站点判定与执行中途审批、按需加载；主进程执行端以假调试会话做单元测试，覆盖页面感知、可操作性、地址限制与 CDP 拒绝名单；Electron E2E 用本机静态页覆盖真实网页上的操作、后台 Session、跨重启与受限行为。
 
-**实施证据（2026-12-09）。** 决定中的五项均已落地，行为见 [内置浏览器](../subsystems/builtin-browser.md)：`browser` 是按需加载的宿主工具，只在有主进程的根 Session 注册，内置 Skill `/browser` 随应用分发（`tests/integration/sidecar-browser-on-demand.test.ts`、`sidecar-browser-skill.test.ts`、`sidecar-browser-tool.test.ts` 的注册条件）；脚本在 pi-codemode 的 QuickJS 虚拟机中执行，打包产物里同样可用（`sidecar-browser-tool.test.ts`、`apps/desktop/e2e/package-smoke.e2e.test.ts`）；浏览器函数经控制通道回主进程，以进程内调试会话执行，页面感知搬自 browser-use 官方 TypeScript 版并保留许可（`apps/desktop/src/main/browser/executor.test.ts`、`perception/ax.test.ts`、`apps/desktop/e2e/builtin-browser-agent.e2e.test.ts`）；网页是右栏的 `<webview>`，持久分区、归属 Session、主进程权威列表（`builtin-browser.e2e.test.ts`、`builtin-browser-sessions.e2e.test.ts`）；站点许可在每次函数执行前经嵌套调用判定，原始 CDP 拒绝名单不受模式与规则影响（`sidecar-browser-approvals.test.ts`、`sidecar-browser-site-rules.test.ts`、`builtin-browser-cdp.e2e.test.ts`）。跨功能的联合场景见 `apps/desktop/e2e/builtin-browser-acceptance.e2e.test.ts`。未自动验证：真实模型的使用效果、真实钥匙串授权框与真实 Chrome 数据（后两项有手动验证）。实现中留下的限制（读取类函数完成后不再比较站点、拒绝名单之外的命令放行等）记在子系统文档的已知限制与风险，不改变本页的决定。implementation 改为 implemented。
+**实施证据（2026-12-09）。** 决定中的五项均已落地，行为见 [内置浏览器](../subsystems/builtin-browser.md)：`browser` 是按需加载的宿主工具，只在有主进程的根 Session 注册，内置 Skill `/browser` 随应用分发（`tests/integration/sidecar-browser-on-demand.test.ts`、`sidecar-browser-skill.test.ts`、`sidecar-browser-tool.test.ts` 的注册条件）；脚本在 pi-codemode 的 QuickJS 虚拟机中执行，打包产物里同样可用（`sidecar-browser-tool.test.ts`、`apps/desktop/e2e/package-smoke.e2e.test.ts`）；浏览器函数经控制通道回主进程，以进程内调试会话执行，页面感知搬自 browser-use 官方 TypeScript 版并保留许可（`apps/desktop/src/main/browser/executor.test.ts`、`perception/ax.test.ts`、`apps/desktop/e2e/builtin-browser-agent.e2e.test.ts`）；网页是右栏的 `<webview>`，持久分区、归属 Session、主进程权威列表（`builtin-browser.e2e.test.ts`、`builtin-browser-sessions.e2e.test.ts`）；站点许可在每次函数执行前经嵌套调用判定，原始 CDP 拒绝名单不受模式与规则影响（`sidecar-browser-approvals.test.ts`、`sidecar-browser-site-rules.test.ts`、`builtin-browser-cdp.e2e.test.ts`）。跨功能的联合场景见 `apps/desktop/e2e/builtin-browser-acceptance.e2e.test.ts`。未自动验证：真实模型的使用效果、真实钥匙串授权框与真实 Chrome 数据（后两项有手动验证）。实现中留下的限制记在子系统文档的已知限制与风险，不改变本页的决定。implementation 改为 implemented。
+
+**审查后的收紧（2026-12-09）。** 集成分支的代码审查之后：站点按完整主机名的定义同样用于 iframe——主机名与顶层网页不同的 iframe（包括同一 eTLD+1 下的其他主机名）只在状态文本里写一行，原始 CDP 够不到它的框架与节点，为此 main 启用 Chromium 的按来源进程隔离；原始 CDP 改为只放行已审阅的域；读取类函数完成时再复核站点，`page.waitFor` 每次求值前复核；没有站点的网页不能加载子框架。行为与测试见子系统文档。
 
 ## 来源与后继
 
