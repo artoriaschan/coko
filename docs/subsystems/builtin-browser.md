@@ -1,6 +1,6 @@
 ---
 kind: reference
-description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、按需加载与内置 Skill /browser、pi-codemode 脚本环境、tabs / page 函数与 page 指针、bu.state / bu.click / bu.type 的状态文本、id、可操作性校验与回执、page.evaluate / waitFor / snapshot / 坐标与按键动作 / 截图 / console 与 JS 对话框回执、调试会话的生命周期与其他主机名 iframe 的已知限制、嵌套调用与控制通道上的浏览器请求、时限、结果格式、page.cdp 与原始 CDP 拒绝名单、站点许可（Browser 规则、各模式、跨站跳转、tabs.list 的遮蔽）与站点复核、恢复与分发），Agent 操作时的工具栏提示、首次使用时展开右栏与 browser 工具卡，以及已知限制与风险。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
+description: "当前的内置浏览器：右栏浏览器页的工具栏、地址栏规则、加载中与加载失败、多个网页 tab 与标题、页面请求的新窗口，网页归属 Session、切走后保持加载、网页列表的持久化与恢复，网页容器的持久分区与登录态、从 Chrome 导入登录状态、设置里的清除浏览数据，地址限制（只允许 http(s)、拒绝 Sidecar 端口）及其在主进程的实施，Agent 的 browser 工具（注册条件、按需加载与内置 Skill /browser、pi-codemode 脚本环境、tabs / page 函数与 page 指针、bu.state / bu.click / bu.type 的状态文本、id、可操作性校验与回执、page.evaluate / waitFor / snapshot / 坐标与按键动作 / 截图 / console 与 JS 对话框回执、调试会话的生命周期与其他主机名 iframe 的已知限制、嵌套调用与控制通道上的浏览器请求、时限、结果格式、page.cdp 与原始 CDP 命令名单、站点许可（Browser 规则、各模式、跨站跳转、tabs.list 的遮蔽）与站点复核、恢复与分发），Agent 操作时的工具栏提示、首次使用时展开右栏与 browser 工具卡，以及已知限制与风险。修改浏览器页、网页容器的收紧、地址规则或 browser 工具前查阅。"
 lifecycle: active
 ---
 
@@ -147,7 +147,7 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 | `page.scroll(x, y, dy, dx?)` | 在视口坐标处滚动鼠标滚轮（向下为正） | 回执文本 |
 | `page.screenshot()` | 截取网页的可见区域，图片进工具结果（不经脚本） | `{ image, width, height, dropped? }` |
 | `page.console()` | 该网页自上次读取以来的 console 输出，读后清空 | `[{ level, text }]` |
-| `page.cdp(method, params?)` | 向当前网页的调试会话发一条原始 CDP 命令，受[拒绝名单](#原始-cdp)约束 | 命令的应答 |
+| `page.cdp(method, params?)` | 向当前网页的调试会话发一条原始 CDP 命令，受[命令名单](#原始-cdp)约束 | 命令的应答 |
 
 `page` 指向 Agent 上一次操作的网页（每个 Session 一个指针，Sidecar 内存态，重启后为空）；还没有操作过或那个网页已关闭时，指向右栏当前选中的网页（渲染层经 `coko:select-browser-page` 报给主进程，随网页镜像推给 Sidecar）；一个网页都没有时，除 `tabs.open` 与 `tabs.list` 外的函数抛 “No page is open in this session. Call tabs.open(url) first.”。站点是网址的主机名（小写，去掉末尾的点，不含端口），非 http(s) 网页没有站点。加载等待至多 30 秒或剩余时限，未完成时结果带 `loading: true`；加载失败时带 Chromium 的错误名（`error`）。
 
@@ -193,7 +193,7 @@ JS 对话框经网页容器的调试会话接管：附着时主进程为容器�
 
 `page.cdp(method, params?)` 把一条命令发到当前网页的调试会话（与页面感知同一个会话），返回协议的应答对象；用于高层函数覆盖不到的场景。站点判定与其他函数相同：判定对象是当前网页的站点，`Page.navigate` 与 `page.goto` 一样按 `params.url` 的站点判定，经主进程的地址限制。主进程按顺序检查：`method` 须为 `域.方法`、`params` 须为对象且 JSON 不超过 256 KB（否则 `invalid-argument`）；命令名单；`Page.navigate` 的地址限制；站点复核；参数带 `frameId` 时，它须是框架树里与顶层网页同主机名（或没有自己主机名）的框架，否则以 `cdp-denied` 失败（“page.cdp: <method> can only target frames on <站点>.”）；发出。单条命令 10 秒没有应答时以 `timeout` 失败（“page.cdp: <method> did not answer within 10 s.”），应答 JSON 超过 1 MB 时以 `invalid-argument` 失败；超时的命令不阻塞同一 Session 后续的请求。不带 `urls` 的 `Network.getCookies` 由主进程改为只取当前网页网址（`urls: [当前网址]`）：Chromium 缺省会带上页面里所有框架的网址，嵌入的跨站 iframe 的 cookie 也会返回（E2E 实测）。
 
-拒绝名单在主进程执行端（`main/browser/cdp-policy.ts`），在任何 Permission Mode 与 Permission Rule 下都生效，full-access 与 `Browser(<主机名>)` 允许规则都不能放行；名单上的命令不到达调试会话，函数以错误码 `cdp-denied` 失败，消息 “page.cdp: <method> is not available in the built-in browser.”，主进程日志 `browser cdp denied`（方法名）。域须是已审阅放行的域（`cdp-policy.ts` 的 `REVIEWED_DOMAINS`），其余域一律拒绝，包括协议定义里没有的 Electron 独有域；放行的域里再按方法、按参数拒绝，方法名不分大小写。整体拒绝的域与单独拒绝的方法：
+命令名单在主进程执行端（`main/browser/cdp-policy.ts`），在任何 Permission Mode 与 Permission Rule 下都生效，full-access 与 `Browser(<主机名>)` 允许规则都不能放行；名单上的命令不到达调试会话，函数以错误码 `cdp-denied` 失败，消息 “page.cdp: <method> is not available in the built-in browser.”，主进程日志 `browser cdp denied`（方法名）。域须是已审阅放行的域（`cdp-policy.ts` 的 `REVIEWED_DOMAINS`），其余域一律拒绝，包括协议定义里没有的 Electron 独有域；放行的域里再按方法、按参数拒绝，方法名不分大小写。整体拒绝的域与单独拒绝的方法：
 
 | 类 | 条目 | 理由 |
 | --- | --- | --- |
