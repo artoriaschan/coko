@@ -35,6 +35,12 @@ export function browserSite(url: string): string | null {
   return parsed.hostname.toLowerCase().replace(/\.$/, '') || null
 }
 
+/** 网页 id 的格式：主进程按 Session 递增分配的正整数，至多 16 位（网页列表、渲染层 IPC 与 browser.call 共用）。 */
+export const BROWSER_PAGE_ID_PATTERN = '^[1-9][0-9]{0,15}$'
+
+/** 应用窗口已关闭时浏览器函数给模型的说明：主进程的执行端与 Sidecar 在控制通道断开时共用。 */
+export const BROWSER_WINDOW_CLOSED_TEXT = 'The app window is closed, so the built-in browser is unavailable.'
+
 /** 经主进程执行的浏览器函数；tabs.list 与 tabs.get 只读 Sidecar 的网页镜像，不发请求。 */
 export const BrowserFunction = Type.Union([
   Type.Literal('tabs.open'),
@@ -88,7 +94,7 @@ export const SidecarBrowserCall = Type.Object(
     sessionId: Type.String({ minLength: 1 }),
     callId: Type.String({ minLength: 1 }),
     fn: BrowserFunction,
-    pageId: Type.Optional(Type.String({ pattern: '^[1-9][0-9]{0,15}$' })),
+    pageId: Type.Optional(Type.String({ pattern: BROWSER_PAGE_ID_PATTERN })),
     expectedSite: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     args: Type.Record(Type.String(), Type.Unknown()),
     deadlineMs: Type.Integer({ minimum: 0 }),
@@ -98,7 +104,7 @@ export const SidecarBrowserCall = Type.Object(
 export type SidecarBrowserCall = Static<typeof SidecarBrowserCall>
 /**
  * 一次外层 browser 调用开始（active: true）与结束（active: false，含超时、出错与 Run 中断）：main 在其间给本次调用收到过请求的网页的工具栏
- * 显示 Agent 操作提示（BR-13）。
+ * 显示 Agent 操作提示。
  */
 export const SidecarBrowserActivity = Type.Object(
   { type: Type.Literal('browser.activity'), sessionId: Type.String({ minLength: 1 }), callId: Type.String({ minLength: 1 }), active: Type.Boolean() },
@@ -115,7 +121,7 @@ export const BrowserImage = Type.Object(
   strict,
 )
 export type BrowserImage = Static<typeof BrowserImage>
-/** 函数执行期间网页弹出、已自动接受的 JS 对话框（BR-19）；prompt 带默认值（即填入的回答）。 */
+/** 函数执行期间网页弹出、已自动接受的 JS 对话框；prompt 带默认值（即填入的回答）。 */
 export const BrowserDialog = Type.Object({ type: Type.String(), message: Type.String(), defaultPrompt: Type.Optional(Type.String()) }, strict)
 export type BrowserDialog = Static<typeof BrowserDialog>
 

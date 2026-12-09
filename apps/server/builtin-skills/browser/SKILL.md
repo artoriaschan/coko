@@ -57,5 +57,5 @@ If you know the browser-use helpers, two things differ here:
 
 - A call runs at most 60 s by default; pass `timeout_ms` (up to 120000) for longer work. Time spent waiting for the user's approval does not count. A timeout stops the script; browser actions already done are not undone.
 - Text output over 2000 lines or 50 KB is truncated, and the full output path is given at the end.
-- Content inside cross-site iframes does not appear in `bu.state()` or `page.snapshot()`, and `page.evaluate` cannot read it; a screenshot shows it and `page.clickAt` can click it.
+- An iframe from another host name (subdomains included) shows in `bu.state()` only as one line `[iframe <host>]`; its content is not in `page.snapshot()`, and `page.evaluate` and `page.cdp` cannot read it. A screenshot shows it and `page.clickAt` can click it.
 - The browser cannot download files or pick local files for upload.

@@ -1,4 +1,4 @@
-// 假调试会话（接缝 2 的替身）：实现 DebugSession，按 CDP 方法应答页面感知用到的命令，记录发出的命令。网页由可访问性树、可见文本与
+// 假调试会话（DebugSession 接口的替身）：实现 DebugSession，按 CDP 方法应答页面感知用到的命令，记录发出的命令。网页由可访问性树、可见文本与
 // 每个元素的可操作性描述组成；点击或输入之后按 effect 模拟跳转、DOM 变化或没有变化。用例形状参照 browser-use-pi 的 test/ax-state.test.mjs。
 import type { DebugSession } from '../debug-session.ts'
 
@@ -27,6 +27,14 @@ export interface FakeElement {
 
 export type FakeEffect = 'navigate' | 'mutate' | 'none'
 
+/** 子框架：网址、可访问性树与它里面嵌套的框架。 */
+export interface FakeFrame {
+  id: string
+  url: string
+  nodes: FakeAXNode[]
+  children?: FakeFrame[]
+}
+
 /** 可访问性节点的简写：id 为 nodeId，backend 为 backendDOMNodeId。 */
 export const axNode = (id: number, role: string, name: string, extra: Partial<FakeAXNode> = {}): FakeAXNode => ({
   nodeId: String(id),
@@ -44,8 +52,8 @@ export function createFakeDebugSession(page: {
   /** 页面可见的文本（小写、空白合并），对应 visibleText。 */
   visible?: string
   elements?: Record<number, FakeElement>
-  /** 同进程子框架：网址与其可访问性树。 */
-  frames?: { id: string; url: string; nodes: FakeAXNode[] }[]
+  /** 子框架：网址与其可访问性树。 */
+  frames?: FakeFrame[]
   /** 已不在页面上的 backendNodeId：DOM.resolveNode 失败。 */
   gone?: number[]
   /** 遮挡者的可访问性树（Accessibility.getPartialAXTree 的应答）。 */
@@ -70,6 +78,8 @@ export function createFakeDebugSession(page: {
       doc++
     } else if (page.effect === 'mutate') mutations++
   }
+  const allFrames = (frames: FakeFrame[] = page.frames ?? []): FakeFrame[] => frames.flatMap((frame) => [frame, ...allFrames(frame.children ?? [])])
+  const tree = (frame: FakeFrame): unknown => ({ frame: { id: frame.id, url: frame.url }, childFrames: frame.children?.map(tree) })
   const element = (objectId: unknown) => page.elements?.[Number(String(objectId).replace('obj-', ''))] ?? {}
   const callFunctionOn = (params: Record<string, unknown>) => {
     const fn = String(params.functionDeclaration)
@@ -92,9 +102,9 @@ export function createFakeDebugSession(page: {
   const answer = (method: string, params: Record<string, unknown> = {}): unknown => {
     switch (method) {
       case 'Accessibility.getFullAXTree':
-        return { nodes: params.frameId ? (page.frames?.find((frame) => frame.id === params.frameId)?.nodes ?? []) : page.nodes }
+        return { nodes: params.frameId ? (allFrames().find((frame) => frame.id === params.frameId)?.nodes ?? []) : page.nodes }
       case 'Page.getFrameTree':
-        return { frameTree: { frame: { id: 'main', url }, childFrames: page.frames?.map((frame) => ({ frame: { id: frame.id, url: frame.url } })) } }
+        return { frameTree: { frame: { id: 'main', url }, childFrames: page.frames?.map(tree) } }
       case 'Runtime.evaluate': {
         const expression = String(params.expression)
         if (expression.includes('__buObs')) return { result: { value: { idle: 1e6, ready: 'complete', url, title: page.title ?? 'T', n: mutations, doc } } }

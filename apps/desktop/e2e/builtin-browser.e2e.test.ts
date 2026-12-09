@@ -1,8 +1,8 @@
 // 内置浏览器的浏览器页（docs/subsystems/builtin-browser.md）：真实 Electron、真实 <webview>，网页由测试启动的本机 HTTP 服务提供，只访问本机。
-// AC-32：地址栏加载、tab 标题、后退/前进/刷新的可用状态、非网址的提示；AC-29 的地址校验：地址栏输入与页面自身跳转到 file:、应用协议、
-// Sidecar 端口的本机写法都被拦截，本机其他端口可以访问；主进程对网页容器的收紧；AC-35：cookie 在应用重启后仍随请求发送；
-// AC-37：设置里清除浏览数据后 cookie 与站点存储不再存在，已打开的网页重新加载。
-// BR-04、BR-16：同一 Session 的多个网页 tab，页面请求的新窗口成为新 tab，切换与右栏布局变化不重新加载网页。
+// 浏览器页：地址栏加载、tab 标题、后退/前进/刷新的可用状态、非网址的提示；地址校验：地址栏输入与页面自身跳转到 file:、应用协议、
+// Sidecar 端口的本机写法都被拦截，本机其他端口可以访问；主进程对网页容器的收紧；登录态：cookie 在应用重启后仍随请求发送；
+// 清除浏览数据：设置里清除浏览数据后 cookie 与站点存储不再存在，已打开的网页重新加载。
+// 多个网页：同一 Session 的多个网页 tab，页面请求的新窗口成为新 tab，切换与右栏布局变化不重新加载网页。
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -121,7 +121,7 @@ it('Electron: 地址栏浏览本机网页，按钮跟随历史；非网址、fil
   const back = button(/^(后退|Back)$/)
   const forward = button(/^(前进|Forward)$/)
 
-  // AC-32：加载、tab 标题、按钮可用状态。
+  // 加载、tab 标题、按钮可用状态。
   await address.fill(`${site.origin}/a`)
   await address.press('Enter')
   await panel.getByRole('tab', { name: 'Page A' }).waitFor()
@@ -230,7 +230,7 @@ const pageRuns = (launched: LaunchedApp, code: string, userGesture = false) =>
     { code, userGesture },
   )
 
-it('Electron: 权限请求与 HTTP 认证被拒绝，下载不执行并提示，JS 对话框与离开确认自动接受（AC-36 的对应部分）', async () => {
+it('Electron: 权限请求与 HTTP 认证被拒绝，下载不执行并提示，JS 对话框与离开确认自动接受', async () => {
   const site = await staticSite()
   const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-restricted-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -288,10 +288,15 @@ it('Electron: 权限请求与 HTTP 认证被拒绝，下载不执行并提示，
   await expect.poll(() => panel.getByRole('alert').count()).toBe(0)
   expect(await readdir(downloads)).toEqual([])
 
-  // 对话框内容被记录（供 Agent 的函数回执使用），桌面日志在退出时刷新。
+  // 对话框被接受并按类型记日志；内容来自网页，不进日志。桌面日志在退出时刷新。
   await launched.dispose()
   const log = await readFile(desktopLogPath(root), 'utf8')
-  for (const message of ['Hello from alert', 'Proceed?', 'Your name?']) expect(log).toContain(message)
+  const accepted = log
+    .split('\n')
+    .filter((line) => line.includes('"page dialog accepted"'))
+    .map((line) => (JSON.parse(line) as { properties: { type: string } }).properties.type)
+  expect(accepted.slice(0, 4)).toEqual(['alert', 'confirm', 'prompt', 'prompt'])
+  for (const message of ['Hello from alert', 'Proceed?', 'Your name?']) expect(log).not.toContain(message)
   expect(log).toContain('page permission denied')
   expect(log).toContain('page download blocked')
 })
@@ -324,7 +329,7 @@ it('Electron: 网页设置的 cookie 在应用重启后仍随请求发送；数�
   expect(site.requests.find((r) => r.path === '/account')?.cookie).toBe('coko_e2e=signed-in')
 })
 
-it('Electron: 设置 → 浏览器 → 清除浏览数据并确认：cookie 与站点存储被清除，已打开的网页重新加载，浏览器页保持原样（AC-37）', async () => {
+it('Electron: 设置 → 浏览器 → 清除浏览数据并确认：cookie 与站点存储被清除，已打开的网页重新加载，浏览器页保持原样', async () => {
   const site = await staticSite()
   const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-clear-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))

@@ -2,8 +2,10 @@
 // 来源：https://github.com/browser-use/browser-use-pi 提交 6a838a9 的 src/ax.ts；许可全文见仓库根目录 THIRD_PARTY_NOTICES.md。
 // Coko 的改动：增加 page.clickAt / typeText / pressKey / scroll（与 bu.* 共用动作后的观察）；经 page.ts 的适配层接到网页容器的调试会话，每个网页一个实例；页面里执行的函数改为表达式字符串（主进程不带 DOM 类型，
 // 打包也不改写它们）；去掉 REPL 专用的打印与提示、上传说明与隐藏的文件输入框、对话框处理（主进程认领时附着的 handleDialogs 负责）；
-// 状态的长度上限由调用方给出；目标不可操作时返回 [skipped] 回执而不是抛错；密码框拒绝输入；id 已失效时抛错并提示重新读取状态。
+// 状态的长度上限由调用方给出；目标不可操作时返回 [skipped] 回执而不是抛错；密码框拒绝输入；id 已失效时抛错并提示重新读取状态；
+// 主机名与顶层网页不同的 iframe 只写一行 [iframe <主机名>]，不读其内容。
 import { setTimeout as delay } from 'node:timers/promises'
+import { browserSite } from '@coko/protocol'
 import type { DebugSession } from '../debug-session.ts'
 import { perceptionPage, type PerceptionPage } from './page.ts'
 
@@ -28,7 +30,7 @@ interface Probe {
   doc: number
 }
 
-/** bu.type 的目标是密码框时给模型的提示（规格界面文案表，BR-35）。 */
+/** bu.type / page.typeText 的目标是密码框时给模型的提示。 */
 export const PASSWORD_FIELD_TEXT = 'This field is a password input. Ask the user to type it in the browser panel.'
 
 /** 交给执行端按错误码报告的失败：密码框、已失效的 id。 */
@@ -64,18 +66,22 @@ const isContextLoss = (e: unknown) =>
   /Execution context was destroyed|Cannot find context|Cannot find default execution context|Inspected target navigated|Target closed|No frame/.test(
     String(e instanceof Error ? e.message : e),
   )
-/** 可操作性校验的失败原因（POINT_JS、KIND_JS 与遮挡）：不执行动作，回执说明原因（BR-33）。 */
+/** 可操作性校验的失败原因（POINT_JS、KIND_JS 与遮挡）：不执行动作，回执说明原因。 */
 const UNACTIONABLE = /^(Target |File input)/
 
-/** 当前焦点所在 input 的 type（穿过 shadow root 与同源 iframe）；焦点不在 input 上时为空串。 */
-const FOCUSED_TYPE_JS = `(() => {
+/**
+ * 当前焦点所在 input 的 type（穿过 shadow root 与同源 iframe）；焦点在读不到内部的 iframe（跨源）上时为 'frame'，不在 input 上时为空串。
+ * 网页容器也在获得焦点的框架里执行它（surface.ts）。
+ */
+export const FOCUSED_TYPE_JS = `(() => {
   let focusedField = document.activeElement;
   for (;;) {
     const inner = focusedField?.shadowRoot?.activeElement ?? focusedField?.contentDocument?.activeElement;
     if (!inner) break;
     focusedField = inner;
   }
-  return focusedField?.tagName === 'INPUT' ? String(focusedField.type).toLowerCase() : '';
+  if (focusedField?.tagName === 'INPUT') return String(focusedField.type).toLowerCase();
+  return focusedField?.tagName === 'IFRAME' || focusedField?.tagName === 'FRAME' ? 'frame' : '';
 })()`
 
 export type KeyModifier = 'Alt' | 'Control' | 'Meta' | 'Shift'
@@ -137,8 +143,8 @@ const CENTER_JS = `function(){const e=this.nodeType===1?this:this.parentElement;
  * checks. CSS-hidden only (no opacity check): styled widgets often keep an opacity-0 native select.
  */
 const KIND_JS = `function(){const e=this.nodeType===1?this:this.parentElement;if(!e||!e.isConnected)throw Error('Target detached');if(e.matches(':disabled')||e.closest('[inert]'))throw Error('Target disabled');if(!e.checkVisibility({checkVisibilityCSS:true}))throw Error('Target hidden');return {tag:e.tagName,type:e.type||''};}`
-/** Comboboxes often move focus to their own overlay input on click: 'moved', or 'password' when that input is a password field. */
-const MOVED_JS = `function(){const e=this.nodeType===1?this:this.parentElement;let a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;const m=!!a&&a!==e&&!e.contains(a)&&(['INPUT','TEXTAREA'].includes(a.tagName)||a.isContentEditable);return m?(a.type==='password'?'password':'moved'):'';}`
+/** Comboboxes often move focus to their own overlay input on click: 'moved'. Password fields are checked separately, wherever the focus went. */
+const MOVED_JS = `function(){const e=this.nodeType===1?this:this.parentElement;let a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;const m=!!a&&a!==e&&!e.contains(a)&&(['INPUT','TEXTAREA'].includes(a.tagName)||a.isContentEditable);return m?'moved':'';}`
 
 /**
  * URL, title, document identity, a counter of DOM mutations (style aside) and form input/change events. Same-origin
@@ -238,8 +244,19 @@ export class PagePerception {
   /** When the last action's settle began, 0 after a failed action. */
   private actedAt = 0
 
-  constructor(debug: DebugSession) {
+  /** 焦点所在 input 的 type：缺省在主框架里求值。 */
+  private readonly focusedType: () => Promise<string>
+  /** 主机名与顶层网页不同的 iframe 的主机名；缺省取自调试会话的框架树。 */
+  private readonly otherFrames: (() => Promise<string[]>) | undefined
+
+  /**
+   * frames 由能看到网页全部框架的调用方传入（网页容器）：跨进程的 iframe 不在调试会话的框架树里。focusedType 同理，读真正获得焦点的框架
+   * （含跨站 iframe）。
+   */
+  constructor(debug: DebugSession, options: { focusedType?: () => Promise<string>; otherFrames?: () => Promise<string[]> } = {}) {
     this.page = perceptionPage(debug)
+    this.focusedType = options.focusedType ?? (() => this.page.evaluate<string>(FOCUSED_TYPE_JS))
+    this.otherFrames = options.otherFrames
     debug.onEvent((method, raw) => {
       if (!method.startsWith('Network.')) return
       const params = raw as { requestId: string; type?: string; errorText?: string }
@@ -300,28 +317,43 @@ export class PagePerception {
     return this.page.evaluate<string>(VISIBLE_TEXT_JS)
   }
 
-  /** AX trees of the main frame and of every same-process child frame (other frames fail and are skipped). */
+  /**
+   * AX trees of the main frame and of every child frame on the top page's host name (other processes fail and are skipped). A frame
+   * on another host name (another site by the site rules) is not read at all: it is listed as `other`, and the frames inside it are skipped.
+   * Frames without a host name of their own (about:blank, srcdoc, data:) hold what their page wrote and count as the page's. With
+   * otherFrames given, the `other` entries come from it (frames in other processes are missing from the debug session's frame tree).
+   */
   private async capture() {
     for (let i = 0; ; i++) {
       try {
         const [{ nodes }, { frameTree }] = await Promise.all([this.page.cdp('Accessibility.getFullAXTree'), this.page.cdp('Page.getFrameTree')])
-        const children: { url: string; id: string }[] = []
         type Tree = { frame: { url: string; id: string }; childFrames?: Tree[] }
+        const top = browserSite((frameTree as Tree).frame.url)
+        const children: { url: string; id: string; other?: string }[] = []
         const walk = (tree: Tree) =>
           tree.childFrames?.forEach((child) => {
+            const site = browserSite(child.frame.url)
+            if (site !== null && site !== top) return void children.push({ url: child.frame.url, id: child.frame.id, other: site })
             children.push({ url: child.frame.url, id: child.frame.id })
             walk(child)
           })
         walk(frameTree)
+        if (this.otherFrames) {
+          const local = children.filter((child) => child.other === undefined)
+          const hosts = await this.otherFrames()
+          children.splice(0, children.length, ...local, ...hosts.map((host) => ({ url: '', id: '', other: host })))
+        }
         const frames = await Promise.all(
-          children.map(({ url, id }) =>
-            this.page.cdp('Accessibility.getFullAXTree', { frameId: id }).then(
-              (r) => ({ url, nodes: r.nodes as AX[] }),
-              () => ({ url, nodes: [] as AX[] }),
-            ),
+          children.map(({ url, id, other }) =>
+            other !== undefined
+              ? { url, nodes: [] as AX[], other }
+              : this.page.cdp('Accessibility.getFullAXTree', { frameId: id }).then(
+                  (r) => ({ url, nodes: r.nodes as AX[] }),
+                  () => ({ url, nodes: [] as AX[] }),
+                ),
           ),
         )
-        return [{ url: '', nodes: nodes as AX[] }, ...frames]
+        return [{ url: '', nodes: nodes as AX[] }, ...frames] as { url: string; nodes: AX[]; other?: string }[]
       } catch (error) {
         if (i >= 20 || !isContextLoss(error)) throw error
         await delay(50)
@@ -342,6 +374,11 @@ export class PagePerception {
     const text: string[] = []
     const flush = () => text.length && lines.push(text.splice(0).join(' '))
     for (const frame of frames) {
+      if (frame.other !== undefined) {
+        flush()
+        lines.push(`[iframe ${frame.other}]`)
+        continue
+      }
       const byId = new Map(frame.nodes.map((n) => [n.nodeId, n]))
       const start = lines.length
       const walk = (n: AX | undefined, inside: string): void => {
@@ -431,7 +468,7 @@ export class PagePerception {
   }
 
   private async onNode<T>(id: number, fn: string, argument?: unknown): Promise<T> {
-    // 跳转或元素删除后，旧文档的 id 解析不到节点（设计“调试会话的生命周期”）。
+    // 跳转或元素删除后，旧文档的 id 解析不到节点。
     const resolved = await this.page.cdp('DOM.resolveNode', { backendNodeId: id }).catch(() => undefined)
     const objectId = resolved?.object?.objectId as string | undefined
     if (!objectId) throw new PerceptionError('invalid-argument', `Element [${id}] is no longer on the page. Call bu.state() again.`)
@@ -509,7 +546,7 @@ export class PagePerception {
     }
   }
 
-  /** 执行一个动作并观察页面之后的变化：`[ok] <label><body 的补充> -> <变化>`（BR-34）。bu.* 与 page.clickAt 等共用。 */
+  /** 执行一个动作并观察页面之后的变化：`[ok] <label><body 的补充> -> <变化>`。bu.* 与 page.clickAt 等共用。 */
   private async observe(label: string, body: () => Promise<string | void>) {
     this.acted = true
     this.actedAt = 0
@@ -524,7 +561,7 @@ export class PagePerception {
   private async change(before: Probe | undefined, after?: Probe) {
     after ??= await this.probe().catch(() => undefined)
     if (!before || !after) return 'page changed'
-    // 跳转只报新网址，不带新页面的内容（BR-34）。
+    // 跳转只报新网址，不带新页面的内容（新页面可能在未被允许的站点上）。
     if (after.doc !== before.doc || after.url !== before.url) {
       const failed = this.failedLoad(after.url)
       return `navigated to ${after.url}${failed ? ` (${failed})` : ''}`
@@ -543,7 +580,7 @@ export class PagePerception {
   async type(id: number, text: string, options: { enter?: boolean } = {}): Promise<string> {
     return this.act('type', id, async () => {
       const kind = await this.onNode<{ tag: string; type: string }>(id, KIND_JS)
-      // 高层输入函数不往密码框里输入（BR-35）：在任何输入事件之前拒绝。
+      // 高层输入函数不往密码框里输入：在任何输入事件之前拒绝。
       if (kind.tag === 'INPUT' && kind.type === 'password') throw new PerceptionError('password-field', PASSWORD_FIELD_TEXT)
       if (kind.tag === 'SELECT') {
         const label = await this.onNode<string>(
@@ -569,12 +606,12 @@ export class PagePerception {
         )
         return ` = ${JSON.stringify(text)}`
       }
-      // 窗口不在前台时只有 CDP 鼠标点击能让后续的文本插入生效（01 号证据）。
+      // 窗口不在前台时只有 CDP 鼠标点击能让后续的文本插入生效（实测）。
       const p = await this.point(id, true)
       await this.page.clickAt(p.x, p.y)
-      const focus = await this.onNode<string>(id, MOVED_JS).catch(() => '')
-      if (focus === 'password') throw new PerceptionError('password-field', PASSWORD_FIELD_TEXT)
-      const moved = focus === 'moved'
+      // 点击后焦点可能落进目标内部的密码框、组件自己的覆盖输入框或 iframe 里：按真正获得焦点的输入框判断。
+      if ((await this.focusedType()) === 'password') throw new PerceptionError('password-field', PASSWORD_FIELD_TEXT)
+      const moved = (await this.onNode<string>(id, MOVED_JS).catch(() => '')) === 'moved'
       if (!moved) await this.page.cdp('DOM.focus', { backendNodeId: id }).catch(() => {})
       const a = { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 }
       await this.page.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...a, commands: ['selectAll'] })
@@ -605,9 +642,9 @@ export class PagePerception {
     return this.observe(`clickAt (${x}, ${y})`, () => this.page.clickAt(x, y))
   }
 
-  /** page.typeText：向当前焦点插入文本；焦点在密码框时不执行（BR-35）。跨站 iframe 里的焦点读不到，按普通输入处理（已知限制）。 */
+  /** page.typeText：向当前焦点插入文本；焦点在密码框时不执行（焦点在哪个框架里由 focusedType 判断）。 */
   async typeText(text: string): Promise<string> {
-    if ((await this.page.evaluate<string>(FOCUSED_TYPE_JS)) === 'password') throw new PerceptionError('password-field', PASSWORD_FIELD_TEXT)
+    if ((await this.focusedType()) === 'password') throw new PerceptionError('password-field', PASSWORD_FIELD_TEXT)
     return this.observe(`typeText ${JSON.stringify(clip(text, 60))}`, async () => void (await this.page.cdp('Input.insertText', { text })))
   }
 

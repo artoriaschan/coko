@@ -1,12 +1,20 @@
 import { getLogger } from '@coko/logging'
-import { browserSite, createRequestTracker, type SidecarBrowserCall, type SidecarToMainMessage } from '@coko/protocol'
-import { ipcMain, session, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { IPC, type BrowserPageRef, type BrowserPageView } from '../../shared/bridge.ts'
+import {
+  BROWSER_PAGE_ID_PATTERN,
+  BROWSER_WINDOW_CLOSED_TEXT,
+  browserSite,
+  createRequestTracker,
+  type SidecarBrowserCall,
+  type SidecarToMainMessage,
+} from '@coko/protocol'
+import { ipcMain, session, webContents, type IpcMainInvokeEvent, type WebContents, type WebFrameMain } from 'electron'
+import { browserPageKey, IPC, type BrowserPageRef, type BrowserPageView } from '../../shared/bridge.ts'
 import { BROWSER_PARTITION } from '../../shared/browser-address.ts'
 import type { SidecarControlChannel } from '../control-channel.ts'
 import { handleDialogs, takePageConsole, takePageDialogs } from '../browser-guest.ts'
 import { guestDebugSession } from './debug-session.ts'
-import { BrowserCallError, createBrowserExecutor, WINDOW_CLOSED_TEXT, type PageHost } from './executor.ts'
+import { BrowserCallError, createBrowserExecutor, type PageHost } from './executor.ts'
+import { FOCUSED_TYPE_JS } from './perception/ax.ts'
 import type { BrowserPages } from './pages.ts'
 
 // 网页列表与渲染层网页容器之间的主进程一侧：renderer 的读取、新建、关闭、加载与认领（IPC），列表变化的推送，网页容器的地址与标题回写，
@@ -14,21 +22,21 @@ import type { BrowserPages } from './pages.ts'
 const log = getLogger(['main', 'browser'])
 /** 日志只记到路径为止：查询串与片段可能带令牌。 */
 const withoutQuery = (url: string) => url.split(/[?#]/, 1)[0]!.slice(0, 200)
-/** 附着之后没有被认领的网页容器在这么久后关闭（设计的限额表）。 */
+/** 附着之后没有被认领的网页容器在这么久后关闭。 */
 const UNCLAIMED_MS = 10_000
 const RECONCILE_TIMEOUT_MS = 10_000
 /** 认领时等待对话框接管就绪的上限；超时照常加载，只是首个网页的 prompt 内容可能报告不出来。 */
 const DIALOGS_READY_MS = 2_000
-/** browser 工具等待网页容器被认领的上限（设计的限额表）。 */
+/** browser 工具等待网页容器被认领的上限。 */
 const CONTAINER_MS = 10_000
-/** 截图的长边上限与 JPEG 质量（设计的限额表）。 */
+/** 截图的长边上限与 JPEG 质量。 */
 const SCREENSHOT_LONG_EDGE = 1568
 const SCREENSHOT_QUALITY = 80
 
 export interface BrowserSurface {
   /** web-contents-created 中类型为 webview 的容器：登记为未认领。 */
   trackGuest(guest: WebContents): void
-  /** 已认领的容器请求开新窗口（已过地址规则）：在同一 Session 新建网页并加载该网址（BR-16）。 */
+  /** 已认领的容器请求开新窗口（已过地址规则）：在同一 Session 新建网页并加载该网址。 */
   openWindow(opener: WebContents, url: string): void
   /** Sidecar 每次就绪后调用：询问列表里的 Session 是否仍存在，删掉不存在的。 */
   reconcile(): void
@@ -51,14 +59,13 @@ export function serveBrowserSurface(options: {
   /** 网页 → 认领的容器；容器销毁时移除。 */
   const containers = new Map<string, WebContents>()
   const owners = new Map<number, { sessionId: string; pageId: string }>()
-  const keyOf = (sessionId: string, pageId: string) => `${sessionId}\n${pageId}`
 
   pages.onChange((sessionId) => {
     const contents = options.mainContents()
     if (contents && !contents.isDestroyed()) contents.send(IPC.browserPages, sessionId, pages.list(sessionId) satisfies readonly BrowserPageView[])
   })
 
-  /** 每个 Session 右栏当前选中的网页（渲染层上报，内存态）：browser 工具的 page 在 Agent 还没操作过网页时指向它（BR-30）。 */
+  /** 每个 Session 右栏当前选中的网页（渲染层上报，内存态）：browser 工具的 page 在 Agent 还没操作过网页时指向它。 */
   const selected = new Map<string, string>()
   /** 把某个 Session 的网页镜像推给 Sidecar（browser 工具读站点、标题与选中项）。 */
   const pushPages = (sessionId: string) => {
@@ -79,7 +86,7 @@ export function serveBrowserSurface(options: {
     return value
   }
   const pageIdOf = (value: unknown) => {
-    if (typeof value !== 'string' || !/^[1-9][0-9]{0,15}$/.test(value)) throw new Error('Invalid page id')
+    if (typeof value !== 'string' || !new RegExp(BROWSER_PAGE_ID_PATTERN).test(value)) throw new Error('Invalid page id')
     return value
   }
 
@@ -135,7 +142,7 @@ export function serveBrowserSurface(options: {
           ? 'not-unclaimed'
           : !page || !page.loaded
             ? 'no-page'
-            : containers.has(keyOf(sessionId, pageId))
+            : containers.has(browserPageKey(sessionId, pageId))
               ? 'already-claimed'
               : undefined
     if (reason !== undefined || !guest || !page) {
@@ -144,7 +151,7 @@ export function serveBrowserSurface(options: {
     }
     clearTimeout(unclaimed.get(guest.id))
     unclaimed.delete(guest.id)
-    const key = keyOf(sessionId, pageId)
+    const key = browserPageKey(sessionId, pageId)
     containers.set(key, guest)
     owners.set(guest.id, { sessionId, pageId })
     // 认领前容器停在的空白页不记为网页的网址：新开的网页在用户输入网址之前没有网址。
@@ -161,7 +168,7 @@ export function serveBrowserSurface(options: {
       if (containers.get(key) === guest) containers.delete(key)
       owners.delete(guest.id)
     })
-    // 调试会话在认领时附着、常驻到网页销毁（设计 D3）；先于加载，首个网页的对话框也经它接受。
+    // 调试会话在认领时附着、常驻到网页销毁，以便所有网页的 JS 对话框都被自动接受；先于加载，首个网页的对话框也经它接受。
     await Promise.race([handleDialogs(guest), new Promise((resolve) => setTimeout(resolve, DIALOGS_READY_MS))])
     const url = pages.get(sessionId, pageId)?.url ?? ''
     if (guest.isDestroyed()) return false
@@ -176,14 +183,14 @@ export function serveBrowserSurface(options: {
   const waiters = new Map<string, Set<(guest: WebContents) => void>>()
   /** browser 工具要操作的网页的容器：未加载的网页先标为已加载，渲染层挂载容器并认领，至多等 CONTAINER_MS。 */
   async function host(sessionId: string, pageId: string, signal: AbortSignal): Promise<PageHost> {
-    const key = keyOf(sessionId, pageId)
+    const key = browserPageKey(sessionId, pageId)
     const ready = containers.get(key)
     const guest =
       ready && !ready.isDestroyed()
         ? ready
         : await new Promise<WebContents>((resolve, reject) => {
             const main = options.mainContents()
-            if (!main) return reject(new BrowserCallError('window-closed', WINDOW_CLOSED_TEXT))
+            if (!main) return reject(new BrowserCallError('window-closed', BROWSER_WINDOW_CLOSED_TEXT))
             const set = waiters.get(key) ?? new Set()
             waiters.set(key, set)
             const done = () => {
@@ -201,7 +208,7 @@ export function serveBrowserSurface(options: {
               reject(error)
             }
             const onAbort = () => fail(new BrowserCallError('internal', 'Cancelled'))
-            const onClosed = () => fail(new BrowserCallError('window-closed', WINDOW_CLOSED_TEXT))
+            const onClosed = () => fail(new BrowserCallError('window-closed', BROWSER_WINDOW_CLOSED_TEXT))
             const timer = setTimeout(() => fail(new BrowserCallError('container-timeout', 'The page did not become ready in time.')), CONTAINER_MS)
             set.add(deliver)
             signal.addEventListener('abort', onAbort, { once: true })
@@ -213,13 +220,36 @@ export function serveBrowserSurface(options: {
       takeDialogs: () => takePageDialogs(guest.id),
       takeConsole: () => takePageConsole(guest.id),
       async capture() {
-        // 网页零尺寸或不在视口时 capturePage 不返回（01 号证据），上限由执行端给出。缩放后只留 1x 的一份位图，尺寸与 JPEG 一致。
+        // 网页零尺寸或不在视口时 capturePage 不返回（实测），上限由执行端给出。缩放后只留 1x 的一份位图，尺寸与 JPEG 一致。
         const image = await guest.capturePage()
         const { width, height } = image.getSize()
         const scale = Math.min(1, SCREENSHOT_LONG_EDGE / Math.max(width, height, 1))
         const scaled = image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'good' })
         const size = scaled.getSize()
         return { data: scaled.toJPEG(SCREENSHOT_QUALITY).toString('base64'), width: size.width, height: size.height }
+      },
+      otherFrameHosts() {
+        const top = browserSite(guest.mainFrame.url)
+        // 只列父框架与顶层网页同主机名（或没有主机名）的 iframe：主机名不同的框架内部嵌套的框架不再列出。
+        const sameHost = (frame: WebFrameMain | null): boolean => {
+          if (!frame || frame === guest.mainFrame) return true
+          const site = browserSite(frame.url)
+          return (site === null || site === top) && sameHost(frame.parent)
+        }
+        return guest.mainFrame.framesInSubtree.flatMap((frame) => {
+          const site = browserSite(frame.url)
+          return frame !== guest.mainFrame && site !== null && site !== top && sameHost(frame.parent) ? [site] : []
+        })
+      },
+      async focusedInputType() {
+        // 跨站 iframe 在另一个渲染进程，网页的调试会话读不到其中的焦点；在网页真正获得焦点的框架里读。
+        const frame = guest.focusedFrame ?? guest.mainFrame
+        const type = String((await frame.executeJavaScript(FOCUSED_TYPE_JS)) ?? '')
+        if (type !== 'frame') return type
+        // 焦点停在跨源 iframe 元素上而 focusedFrame 尚未更新（点击之后的短暂间隔）：任何一个子框架的焦点是密码框都按密码框处理。
+        const others = guest.mainFrame.framesInSubtree.filter((candidate) => candidate !== frame)
+        const types = await Promise.all(others.map((candidate) => candidate.executeJavaScript(FOCUSED_TYPE_JS).catch(() => '')))
+        return types.includes('password') ? 'password' : ''
       },
       get url() {
         return guest.getURL()
@@ -242,7 +272,7 @@ export function serveBrowserSurface(options: {
       },
     }
   }
-  /** 进行中的外层 browser 调用（browser.activity）与其中收到过请求的网页：这些网页的工具栏显示 Agent 操作提示（BR-13）。 */
+  /** 进行中的外层 browser 调用（browser.activity）与其中收到过请求的网页：这些网页的工具栏显示 Agent 操作提示。 */
   const activeCalls = new Map<string, { sessionId: string; pages: Set<string> }>()
   const pushActive = () => {
     const contents = options.mainContents()
@@ -251,13 +281,13 @@ export function serveBrowserSurface(options: {
     const refs: BrowserPageRef[] = []
     for (const call of activeCalls.values())
       for (const pageId of call.pages)
-        if (!seen.has(keyOf(call.sessionId, pageId))) {
-          seen.add(keyOf(call.sessionId, pageId))
+        if (!seen.has(browserPageKey(call.sessionId, pageId))) {
+          seen.add(browserPageKey(call.sessionId, pageId))
           refs.push({ sessionId: call.sessionId, pageId })
         }
     contents.send(IPC.browserAgentActive, refs)
   }
-  /** 请求即将作用于某个网页：记进进行中调用的网页；Agent 在该 Session 第一次使用浏览器时请渲染层展开右栏（BR-14）。 */
+  /** 请求即将作用于某个网页：记进进行中调用的网页；Agent 在该 Session 第一次使用浏览器时请渲染层展开右栏。 */
   const onTarget = (call: SidecarBrowserCall, pageId: string) => {
     const active = activeCalls.get(call.callId)
     if (active && active.sessionId === call.sessionId && !active.pages.has(pageId)) {
@@ -284,7 +314,7 @@ export function serveBrowserSurface(options: {
   const reconciles = createRequestTracker<string[]>({ timeoutMs: RECONCILE_TIMEOUT_MS })
   const forget = (sessionIds: readonly string[], why: string) => {
     const removed = pages.forget(sessionIds)
-    for (const id of removed) for (const [key, guest] of containers) if (key.startsWith(`${id}\n`) && !guest.isDestroyed()) guest.close()
+    for (const id of removed) for (const [key, guest] of containers) if (key.startsWith(browserPageKey(id, '')) && !guest.isDestroyed()) guest.close()
     if (removed.length > 0) log.info('browser sessions forgotten', { sessionIds: removed, why })
   }
   channel.onMessage((message: SidecarToMainMessage) => {

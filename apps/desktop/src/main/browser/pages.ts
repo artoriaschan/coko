@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { getLogger } from '@coko/logging'
+import { BROWSER_PAGE_ID_PATTERN } from '@coko/protocol'
 import { Type, type Static } from 'typebox'
 import { Value } from 'typebox/value'
 
@@ -9,18 +10,18 @@ import { Value } from 'typebox/value'
 // 渲染层的右栏布局只保存 tab 的顺序与选中项；网页的存在、网址与标题以这里为准。网页容器（<webview>）的认领见 surface.ts。
 const log = getLogger(['main', 'browser'])
 
-const StoredPage = Type.Object({ id: Type.String({ pattern: '^[1-9][0-9]*$' }), url: Type.String(), title: Type.String() })
+const StoredPage = Type.Object({ id: Type.String({ pattern: BROWSER_PAGE_ID_PATTERN }), url: Type.String(), title: Type.String() })
 const StoredFile = Type.Object({
   version: Type.Literal(1),
   sessions: Type.Record(
     Type.String({ minLength: 1 }),
-    // agentUsed：Agent 是否已在该 Session 使用过浏览器（BR-14）；缺省为 false。
+    // agentUsed：Agent 是否已在该 Session 使用过浏览器（首次使用时展开右栏，只算一次）；缺省为 false。
     Type.Object({ nextId: Type.Integer({ minimum: 1 }), agentUsed: Type.Optional(Type.Boolean()), pages: Type.Array(StoredPage) }),
   ),
 })
 type StoredFile = Static<typeof StoredFile>
 
-/** 一个网页。loaded 为内存态：渲染层是否应为它挂载网页容器；重启后全部为 false，选中或 Agent 访问时才加载（BR-11）。 */
+/** 一个网页。loaded 为内存态：渲染层是否应为它挂载网页容器；重启后全部为 false，选中或 Agent 访问时才加载。 */
 export interface BrowserPage {
   readonly id: string
   readonly url: string
@@ -49,7 +50,7 @@ export interface BrowserPages {
   activate(sessionId: string, pageId: string): boolean
   /** 网页容器报告的地址与标题。 */
   update(sessionId: string, pageId: string, fields: { url?: string; title?: string }): void
-  /** Agent 在该 Session 使用了浏览器：第一次（跨重启只算一次）返回 true，主进程据此展开右栏（BR-14）。 */
+  /** Agent 在该 Session 使用了浏览器：第一次（跨重启只算一次）返回 true，主进程据此展开右栏。 */
   markAgentUsed(sessionId: string): boolean
   /** Session 永久删除（含子 Session）：返回确实有记录而被删除的 Session id。 */
   forget(sessionIds: readonly string[]): string[]

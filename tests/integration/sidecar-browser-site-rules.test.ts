@@ -14,7 +14,7 @@ const allow = (h: Awaited<ReturnType<typeof setupBrowserSidecar>>, sessionId: st
   h.api.post(apiPaths.sessionApproval(sessionId, requestId), { decision: 'allow', scope })
 
 it(
-  '“本会话总是允许”写入 Session 的 Browser(a.test)：同一 Session 不再询问，另一个 Session 仍询问；“总是允许”写入全局后其他 Session 也不询问（AC-07）',
+  '“本会话总是允许”写入 Session 的 Browser(a.test)：同一 Session 不再询问，另一个 Session 仍询问；“总是允许”写入全局后其他 Session 也不询问',
   { timeout: 120_000 },
   async () => {
     const open = (id: string) => browser(id, "return await tabs.open('https://a.test/')")
@@ -48,7 +48,7 @@ it(
   },
 )
 
-it('主机名精确匹配：有 Browser(a.test) 时 a.test:8080 不询问，www.a.test 与 a.test.evil.test 各询问一次（AC-43）', { timeout: 120_000 }, async () => {
+it('主机名精确匹配：有 Browser(a.test) 时 a.test:8080 不询问，www.a.test 与 a.test.evil.test 各询问一次', { timeout: 120_000 }, async () => {
   const code = ['https://a.test:8080/', 'https://www.a.test/', 'https://a.test.evil.test/'].map((url) => `await tabs.open('${url}')`).join('\n')
   const h = await setupBrowserSidecar([browser('m1', code), reply('done')], { mode: 'default' })
   const rules = [{ behavior: 'allow', tool: 'Browser', content: 'a.test' }]
@@ -67,7 +67,7 @@ it('主机名精确匹配：有 Browser(a.test) 时 a.test:8080 不询问，www.
   expect(resultOf(entries, 'm1')?.isError).toBe(false)
 })
 
-it('拒绝规则在 full-access 下优先：那一步抛错、没有 Approval Request；项目设置里的 Browser 允许规则不生效并有诊断（AC-11）', { timeout: 120_000 }, async () => {
+it('拒绝规则在 full-access 下优先：那一步抛错、没有 Approval Request；项目设置里的 Browser 允许规则不生效并有诊断', { timeout: 120_000 }, async () => {
   const h = await setupBrowserSidecar(
     [
       {
@@ -108,7 +108,7 @@ it('拒绝规则在 full-access 下优先：那一步抛错、没有 Approval Re
 })
 
 it(
-  '各模式：full-access 不询问；read-only 询问用户；auto-review 的 Reviewer 收到站点、函数与脚本全文并代答，放行在本次调用内对该站点复用（AC-10）',
+  '各模式：full-access 不询问；read-only 询问用户；auto-review 的 Reviewer 收到站点、函数与脚本全文并代答，放行在本次调用内对该站点复用',
   { timeout: 120_000 },
   async () => {
     const MARKER = 'COKO_PERMISSION_REVIEW'
@@ -173,6 +173,34 @@ it(
   },
 )
 
+it('函数参数超过 2 KB：Reviewer 只看到截断的展示副本，主进程收到完整参数', { timeout: 120_000 }, async () => {
+  const MARKER = 'COKO_PERMISSION_REVIEW'
+  const reviewed = { match: MARKER, content: JSON.stringify({ decision: 'allow', reason: 'ok' }) }
+  const long = `'${'x'.repeat(5000)}'.length`
+  const code = ["await tabs.get('1')", `return await page.evaluate(${JSON.stringify(long)})`].join('\n')
+  const logs = join(await tempDir('coko-browser-review-args-'), 'details.jsonl')
+  await writeFile(logs, '')
+  const h = await setupBrowserSidecar([reviewed, { match: 'GO', ...browser('l1', code) }, { match: 'GO', ...reply('done') }], {
+    script: { requestDetailsLog: logs },
+  })
+  const sessionId = await h.open('auto-review')
+  h.main.setPages(sessionId, [{ pageId: '1', url: 'https://a.test/', title: 'A' }])
+  await h.send(sessionId, 'GO')
+  const review = (await readFile(logs, 'utf8'))
+    .split('\n')
+    .filter((line) => line.includes(MARKER))
+    .map((line) => {
+      const detail = JSON.parse(line) as { messages: { role: string; content: unknown }[] }
+      return JSON.parse(String(detail.messages.filter((m) => m.role === 'user').at(-1)!.content)) as {
+        actions: { pending_call: { arguments: { args: { truncated?: string; code?: string } } } }
+      }
+    })[0]!
+  const shown = review.actions.pending_call.arguments.args
+  expect(shown.code).toBeUndefined()
+  expect(shown.truncated!.length).toBeLessThanOrEqual(2049)
+  expect(h.main.calls.find((call) => call.fn === 'page.evaluate')?.args).toEqual({ code: long })
+})
+
 it('PermissionRequest Hook 代答的允许与 Reviewer 相同：本次调用内对该站点复用，Hook 只运行一次', { timeout: 120_000 }, async () => {
   const code = ["await tabs.open('https://a.test/')", 'return await page.info()'].join('\n')
   const h = await setupBrowserSidecar([browser('k1', code), reply('done')], { mode: 'default' })
@@ -189,7 +217,7 @@ it('PermissionRequest Hook 代答的允许与 Reviewer 相同：本次调用内�
   expect(textOf(resultOf(entries, 'k1'))).toContain('[return] {"title":"Title of https://a.test/","url":"https://a.test/"}')
 })
 
-it('不拦截页面自身的跳转：点击把网页带到 B 后回执只有 B 的网址，下一次以它为目标的函数出现站点为 B 的请求（AC-09）', { timeout: 120_000 }, async () => {
+it('不拦截页面自身的跳转：点击把网页带到 B 后回执只有 B 的网址，下一次以它为目标的函数出现站点为 B 的请求', { timeout: 120_000 }, async () => {
   const code = ['text(await bu.click(3))', 'return await bu.state()'].join('\n')
   const h = await setupBrowserSidecar([browser('n1', code), reply('done')], { mode: 'default' })
   const rules = [{ behavior: 'allow', tool: 'Browser', content: 'a.test' }]
@@ -210,7 +238,7 @@ it('不拦截页面自身的跳转：点击把网页带到 B 后回执只有 B �
   expect(textOf(result)).not.toContain('Title of https://b.test/landing')
 })
 
-it('tabs.list 不询问：已允许的站点给出标题与网址并标出选中项，未允许的只有主机名（AC-22）', { timeout: 120_000 }, async () => {
+it('tabs.list 不询问：已允许的站点给出标题与网址并标出选中项，未允许的只有主机名', { timeout: 120_000 }, async () => {
   const h = await setupBrowserSidecar([browser('l1', 'return await tabs.list()'), reply('done')], { mode: 'default' })
   const rules = [{ behavior: 'allow', tool: 'Browser', content: 'a.test' }]
   expect((await h.api.put(permissionPaths.permissions, { target: 'global', rules, expectedRevision: 0 })).status).toBe(200)

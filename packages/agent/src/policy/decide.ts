@@ -235,8 +235,15 @@ function restrictiveMatch(content: string, facts: Facts): boolean {
     const target = call.target
     return target !== undefined && [target.resolved, target.real].some((path) => pathMatches(content, path, context.workspace, facts.home))
   }
-  return call.subject === content
+  return subjectMatches(content, facts)
 }
+
+/**
+ * 规则内容与判定对象是否相同。browser 的对象是站点（小写主机名，不带末尾的点）：手写规则的主机名按同样方式规范化后比较，
+ * 否则 Browser(A.test) 一类规则会静默失效。
+ */
+const subjectMatches = (content: string, facts: Facts) =>
+  (facts.category === 'browser' ? content.toLowerCase().replace(/\.$/, '') : content) === facts.call.subject
 
 /** 一个子命令是否被某条带内容的允许规则覆盖。 */
 const commandAllowed = (command: string, allows: readonly PermissionRule[]) =>
@@ -254,7 +261,7 @@ function allowedByRules(allows: readonly PermissionRule[], facts: Facts): boolea
     const target = call.target
     return target !== undefined && allows.some((rule) => pathMatches(rule.content!, target.real, context.workspace, facts.home))
   }
-  return allows.some((rule) => rule.content === call.subject)
+  return allows.some((rule) => subjectMatches(rule.content!, facts))
 }
 
 /** 读取目标在 Workspace 或某个额外读取根之内。 */

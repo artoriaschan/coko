@@ -1,4 +1,5 @@
 import { getLogger } from '@coko/logging'
+import { browserSite, type BrowserDialog } from '@coko/protocol'
 import { session, webContents, type WebContents } from 'electron'
 import { IPC, type BrowserBlockedKind } from '../shared/bridge.ts'
 import { BROWSER_PARTITION, isBlockedUrl } from '../shared/browser-address.ts'
@@ -22,7 +23,7 @@ export function guardWebviewAttach(contents: WebContents): void {
     delete webPreferences.preload
     // 容器只加载经认领（main/browser/surface.ts）之后由主进程给出的网址；未认领的容器停在空白页，10 秒后关闭。
     params.src = 'about:blank'
-    // 后台 Session 的网页照常运行（BR-10、BR-12）：计时器、动画帧不因不可见而节流。
+    // 后台 Session 的网页照常运行：计时器、动画帧不因不可见而节流。
     webPreferences.backgroundThrottling = false
     // Electron 自己的对话框（原生消息框）一律不弹；对话框由 handleDialogs 经调试会话接受。
     webPreferences.disableDialogs = true
@@ -44,26 +45,21 @@ function reportBlocked(guest: WebContents, url: string): void {
   guest.hostWebContents?.send(IPC.browserBlocked, guest.id, 'address' satisfies BrowserBlockedKind)
 }
 
-/** 网页里出现过的 JS 对话框（均已自动接受）。 */
-export interface PageDialog {
-  type: string
-  message: string
-  defaultPrompt?: string
-}
-/** 按网页容器记录的对话框，供 Agent 的函数回执取用；容器销毁时丢弃。 */
-const dialogs = new Map<number, PageDialog[]>()
-/** 每个网页的对话框缓冲上限（设计的限额表），超出时丢最早的。 */
+/** 按网页容器记录的对话框（均已自动接受），供 Agent 的函数回执取用；容器销毁时丢弃。 */
+const dialogs = new Map<number, BrowserDialog[]>()
+/** 每个网页的对话框缓冲上限，超出时丢最早的。 */
 const MAX_DIALOGS = 50
 
 /** 取出并清空这个网页容器记录的对话框。 */
-export function takePageDialogs(webContentsId: number): PageDialog[] {
+export function takePageDialogs(webContentsId: number): BrowserDialog[] {
   const taken = dialogs.get(webContentsId) ?? []
   dialogs.delete(webContentsId)
   return taken
 }
 
-function recordDialog(guest: WebContents, dialog: PageDialog): void {
-  log.info('page dialog accepted', { webContentsId: guest.id, type: dialog.type, message: dialog.message.slice(0, 200) })
+function recordDialog(guest: WebContents, dialog: BrowserDialog): void {
+  // 对话框的内容来自网页，不进日志。
+  log.info('page dialog accepted', { webContentsId: guest.id, type: dialog.type })
   const list = [...(dialogs.get(guest.id) ?? []), dialog].slice(-MAX_DIALOGS)
   dialogs.set(guest.id, list)
 }
@@ -73,7 +69,7 @@ export interface PageConsoleMessage {
   level: string
   text: string
 }
-/** 按网页容器缓冲的 console 输出（设计的限额表：1000 条或 256 KB，单条 4 KB，超出时丢最早的），供 page.console() 取用；容器销毁时丢弃。 */
+/** 按网页容器缓冲的 console 输出（1000 条或 256 KB，单条 4 KB，超出时丢最早的），供 page.console() 取用；容器销毁时丢弃。 */
 const consoles = new Map<number, { entries: PageConsoleMessage[]; bytes: number }>()
 const MAX_CONSOLE_ENTRIES = 1000
 const MAX_CONSOLE_BYTES = 256 * 1024
@@ -95,9 +91,19 @@ function recordConsole(id: number, level: string, message: string): void {
   consoles.set(id, buffer)
 }
 
-/** 页面主世界里 prompt 的替身：Electron 让 prompt 直接抛错，这里改为取默认值，并经调试会话的绑定报告内容。 */
+/**
+ * 页面主世界里 prompt 的替身：Electron 让 prompt 直接抛错，这里改为取默认值，并经调试会话的绑定报告内容。替身在文档的任何脚本之前运行，
+ * 把绑定收进闭包后从全局遮住：页面脚本拿不到绑定，不能绕过 prompt 往 Agent 的回执里写对话框（页面自己调用 prompt 报告的是真实的对话框）。
+ * 绑定已被收走时（重新附着后再次登记的替身在新文档里第二次运行）保留已有的替身。
+ */
 const PROMPT_BINDING = '__cokoPrompt'
-const PROMPT_OVERRIDE = `window.prompt = function prompt(message = '', defaultValue = '') { globalThis.${PROMPT_BINDING}?.(JSON.stringify([String(message), String(defaultValue)])); return String(defaultValue) }`
+const PROMPT_OVERRIDE = `(() => {
+  const report = globalThis.${PROMPT_BINDING};
+  if (typeof report !== 'function') return;
+  // 删掉之后调试会话还会再装一次绑定（实测）：改为不可配置、读出 undefined 的访问器，再装不进去。
+  Object.defineProperty(globalThis, '${PROMPT_BINDING}', { get: () => undefined, set: () => {}, configurable: false });
+  window.prompt = function prompt(message = '', defaultValue = '') { report(JSON.stringify([String(message), String(defaultValue)])); return String(defaultValue) };
+})()`
 
 /**
  * 经网页容器的调试会话接管 JS 对话框（容器被认领时调用，之后常驻附着到网页销毁）：alert、confirm、离开确认一律接受，prompt 取默认值，内容记入 dialogs。
@@ -147,7 +153,7 @@ function listenDialogs(guest: WebContents): void {
         log.warn('page dialog handling failed', { webContentsId: guest.id, message: error.message })
       })
     } else if (method === 'Runtime.bindingCalled' && params.name === PROMPT_BINDING) {
-      // 绑定对页面脚本可见，内容不可信：不是替身发出的两项字符串时按原文记录。
+      // 内容来自网页（prompt 的参数），不可信：不是替身发出的两项字符串时按原文记录。
       let payload: unknown
       try {
         payload = JSON.parse(params.payload)
@@ -167,7 +173,7 @@ function listenDialogs(guest: WebContents): void {
  * file: 由 Chromium 在网页进程里直接拒绝，不到达这里。
  */
 export function hardenBrowserGuest(contents: WebContents, sidecarPort: () => number | undefined, openWindow: (opener: WebContents, url: string) => void): void {
-  // BR-16：新窗口一律不创建；目标是 http(s) 且不指向 Sidecar 端口时，在同一 Session 新开网页，否则提示被拦截。
+  // 新窗口一律不创建；目标是 http(s) 且不指向 Sidecar 端口时，在同一 Session 新开网页，否则提示被拦截。
   contents.setWindowOpenHandler(({ url, disposition }) => {
     if (isBlockedUrl(url, sidecarPort())) reportBlocked(contents, url)
     else {
@@ -207,7 +213,7 @@ export function refuseBrowserFeatures(): void {
 }
 
 /**
- * 设置 → 浏览器 → 清除浏览数据（BR-22）：清除内置浏览器分区的 cookie、站点存储与缓存，之后重新加载该分区的全部网页容器。
+ * 设置 → 浏览器 → 清除浏览数据：清除内置浏览器分区的 cookie、站点存储与缓存，之后重新加载该分区的全部网页容器。
  * 任一步失败返回 false（可能已部分清除，用户可以重试）；无论成败都重新加载，让网页反映清除后的实际状态。
  */
 export async function clearBrowsingData(): Promise<boolean> {
@@ -224,15 +230,24 @@ export async function clearBrowsingData(): Promise<boolean> {
   return true
 }
 
-/** 内置浏览器分区的全部 http(s) 与 WebSocket 请求：指向 Sidecar 监听端口的本机地址一律取消（页面看到 ERR_BLOCKED_BY_CLIENT）。 */
+/**
+ * 内置浏览器分区的全部请求（页面看到 ERR_BLOCKED_BY_CLIENT）：
+ * - http(s) 与 WebSocket 指向 Sidecar 监听的端口时取消；
+ * - 顶层网页没有站点（空白页、加载失败页）时，子框架的请求取消：没有站点的网页上的函数不经站点许可，若能嵌入其他站点的 iframe，
+ *   截图等函数就能不经询问看到那个站点带登录态的内容。
+ */
 export function guardBrowserRequests(sidecarPort: () => number | undefined): void {
   session.fromPartition(BROWSER_PARTITION).webRequest.onBeforeRequest((details, callback) => {
-    const cancel = /^(?:https?|wss?):/i.test(details.url) && isBlockedUrl(details.url.replace(/^ws/i, 'http'), sidecarPort())
-    if (cancel) {
+    const guest = details.webContentsId !== undefined ? webContents.fromId(details.webContentsId) : undefined
+    if (/^(?:https?|wss?):/i.test(details.url) && isBlockedUrl(details.url.replace(/^ws/i, 'http'), sidecarPort())) {
       log.warn('request to sidecar port blocked', { resourceType: details.resourceType, url: withoutQuery(details.url) })
-      const guest = details.resourceType === 'mainFrame' && details.webContentsId !== undefined ? webContents.fromId(details.webContentsId) : undefined
-      if (guest) reportBlocked(guest, details.url)
+      if (guest && details.resourceType === 'mainFrame') reportBlocked(guest, details.url)
+      return callback({ cancel: true })
     }
-    callback({ cancel })
+    if (details.resourceType === 'subFrame' && guest && !guest.isDestroyed() && browserSite(guest.getURL()) === null) {
+      log.warn('subframe on page without site blocked', { webContentsId: guest.id, url: withoutQuery(details.url) })
+      return callback({ cancel: true })
+    }
+    callback({ cancel: false })
   })
 }

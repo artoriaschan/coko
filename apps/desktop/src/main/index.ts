@@ -52,6 +52,11 @@ protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } },
 ])
 
+// 按来源（而不是按 eTLD+1）分配渲染进程，必须在 ready 之前：内置浏览器的站点是完整主机名，同一 eTLD+1 下另一个主机名的 iframe
+// （如 a.example.com 里的 login.example.com）因此在另一个进程里，网页的调试会话（page.cdp、页面感知）够不到它的 DOM 与执行上下文
+// （docs/subsystems/builtin-browser.md#原始-cdp）。
+app.commandLine.appendSwitch('enable-features', 'StrictOriginIsolation')
+
 // 测试与多实例开发用独立的 userData；必须在单实例锁之前设置，锁按 userData 区分。
 const userDataOverride = process.env.COKO_USER_DATA_DIR
 if (userDataOverride !== undefined && userDataOverride !== '') {
@@ -289,7 +294,7 @@ function run(): void {
     return clearBrowsingData()
   })
 
-  // 从本机浏览器导入登录状态（BR-23 至 BR-26）。来源只在测试构建中可由 COKO_TEST_CHROME_* 钩子替换（cookie-import.ts）。
+  // 从本机浏览器导入登录状态。来源只在测试构建中可由 COKO_TEST_CHROME_* 钩子替换（cookie-import.ts）。
   const chromeSource = resolveChromeSource(process.env, { testBuild: TEST_BUILD, home: homedir() })
   // 钥匙串读取模块（native/keychain.c）在 main 进程内加载：授权框里的请求方是 Coko 自身。首次导入时才加载。
   const keychainModule = development ? join(appRoot, 'dist', 'native', 'keychain.node') : join(process.resourcesPath, 'native', 'keychain.node')
@@ -467,6 +472,9 @@ function run(): void {
     if (message.type !== 'notify') return
     notifier.notify(message)
   })
+  // 内置浏览器的地址规则拒绝指向 Sidecar 端口的网址。只按当前就绪的端口：重启换端口后旧端口已无人监听；
+  // Sidecar 开始监听到主进程收到就绪之间无法按端口拦截（已知限制，Sidecar 自己校验 Host 与 cookie）。
+  const sidecarPort = () => (supervisor.state.phase === 'ready' ? supervisor.state.port : undefined)
   // 内置浏览器的网页列表（main/browser/pages.ts）与渲染层网页容器的认领（main/browser/surface.ts）。
   const browserPages = createBrowserPages({ file: join(dataDir, 'browser', 'pages.json') })
   const browserSurface = serveBrowserSurface({
@@ -478,7 +486,7 @@ function run(): void {
     assertMainFrame,
     mainContents: () => (mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow.webContents : undefined),
     channel,
-    sidecarPort: () => (supervisor.state.phase === 'ready' ? supervisor.state.port : undefined),
+    sidecarPort,
   })
   void startup.then((result) => {
     if (result.ok) browserSurface.reconcile()
@@ -563,8 +571,6 @@ function run(): void {
   })
 
   // 网页容器（<webview>）不受主窗口的应用协议限制，改用内置浏览器的地址规则。
-  // ponytail: 只按当前就绪的端口拦截；重启换端口后旧端口已无人监听。
-  const sidecarPort = () => (supervisor.state.phase === 'ready' ? supervisor.state.port : undefined)
   app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() !== 'webview') return hardenWebContents(contents)
     hardenBrowserGuest(contents, sidecarPort, (opener, url) => browserSurface.openWindow(opener, url))

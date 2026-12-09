@@ -7,7 +7,7 @@ import { PagePerception, PerceptionError } from './ax.ts'
 
 const snapshot = async (name: string) => (await readFile(new URL(`../../../../../../tests/fixtures/browser-tool/${name}`, import.meta.url), 'utf8')).trimEnd()
 
-/** 规格 AC-24 的表单：文本框、复选框、下拉框（7 个选项）、禁用按钮、链接。 */
+/** 状态文本用例的表单：文本框、复选框、下拉框（7 个选项）、禁用按钮、链接。 */
 const formNodes = (): FakeAXNode[] => [
   axNode(1, 'RootWebArea', 'Demo', { childIds: ['2', '4', '5', '6', '7', '20', '8'] }),
   axNode(2, 'heading', 'Book a trip', { childIds: ['3'] }),
@@ -31,7 +31,7 @@ const formNodes = (): FakeAXNode[] => [
 const FORM_VISIBLE = 'book a trip pick a city and a date. unavailable next page'
 
 describe('bu.state', () => {
-  it('每个控件一行，带 id、角色、名称、值与状态；标题、网址、标题行与正文片段在前（AC-24）', async () => {
+  it('每个控件一行，带 id、角色、名称、值与状态；标题、网址、标题行与正文片段在前', async () => {
     const fake = createFakeDebugSession({ url: 'https://a.test/form', title: 'Demo', nodes: formNodes(), visible: FORM_VISIBLE })
     expect(await new PagePerception(fake.session).state(20_000)).toBe(await snapshot('state.txt'))
   })
@@ -59,7 +59,30 @@ describe('bu.state', () => {
     )
   })
 
-  it('超过长度上限时保留开头与结尾，中间注明删去了几行（AC-24）', async () => {
+  it('主机名与顶层网页不同的 iframe 只写一行 [iframe <主机名>]，不读其内容，也不读它里面嵌套的框架', async () => {
+    const fake = createFakeDebugSession({
+      url: 'https://a.test/',
+      title: 'Outer',
+      nodes: page(button(21, 'Outer')),
+      frames: [
+        {
+          id: 'sub',
+          url: 'https://login.a.test/form',
+          nodes: page(button(31, 'Secret')),
+          children: [{ id: 'deep', url: 'https://a.test/x', nodes: page(button(41, 'Deep')) }],
+        },
+        { id: 'blank', url: 'about:blank', nodes: page(button(51, 'Blank')) },
+      ],
+    })
+    expect(await new PagePerception(fake.session).state(20_000)).toBe(
+      ['[state] Outer | https://a.test/', '[21] button "Outer"', '[iframe login.a.test]', '--- frame about:blank ---', '[51] button "Blank"', '[/state]'].join(
+        '\n',
+      ),
+    )
+    expect(fake.sent.filter((command) => command.method === 'Accessibility.getFullAXTree').map((command) => command.params?.frameId)).not.toContain('sub')
+  })
+
+  it('超过长度上限时保留开头与结尾，中间注明删去了几行', async () => {
     const links = Array.from({ length: 100 }, (_, index) =>
       axNode(100 + index, 'link', `Item ${String(index).padStart(3, '0')}`, { backendDOMNodeId: 1000 + index, ...axProps(['focusable', true]) }),
     )
@@ -81,7 +104,7 @@ const page = (...controls: FakeAXNode[]) => [axNode(1, 'RootWebArea', 'P', { chi
 const receipts = async () => (await snapshot('receipts.txt')).split('\n')
 
 describe('bu.click 与 bu.type 的回执', () => {
-  it('目标已脱离页面、禁用、不可见、在视口外或被遮挡时不发出点击，回执说明原因，遮挡时写出遮挡者（AC-25）', async () => {
+  it('目标已脱离页面、禁用、不可见、在视口外或被遮挡时不发出点击，回执说明原因，遮挡时写出遮挡者', async () => {
     const fake = createFakeDebugSession({
       nodes: page(button(21, 'Gone'), button(22, 'Off'), button(23, 'Ghost'), button(24, 'Far'), button(25, 'Buy')),
       elements: {
@@ -101,7 +124,7 @@ describe('bu.click 与 bu.type 的回执', () => {
     expect(fake.inputs()).toEqual([])
   })
 
-  it('动作之后：跳转只报新网址，页面有变化，没有变化（AC-26）', async () => {
+  it('动作之后：跳转只报新网址，页面有变化，没有变化', async () => {
     const results: string[] = []
     for (const effect of ['navigate', 'mutate', 'none'] as const) {
       const fake = createFakeDebugSession({ nodes: page(button(26, 'Next', 'link')), effect, navigateTo: 'https://a.test/next' })
@@ -134,7 +157,7 @@ describe('bu.click 与 bu.type 的回执', () => {
     ])
   })
 
-  it('目标是密码框时 bu.type 不发出任何输入事件，以给模型的提示失败（AC-27）', async () => {
+  it('目标是密码框时 bu.type 不发出任何输入事件，以给模型的提示失败', async () => {
     const fake = createFakeDebugSession({
       nodes: page(axNode(5, 'textbox', 'Password', { backendDOMNodeId: 10, ...axProps(['focusable', true]) })),
       elements: { 10: { type: 'password' } },
@@ -144,6 +167,25 @@ describe('bu.click 与 bu.type 的回执', () => {
     const failure = await perception.type(10, 'test-value').catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(PerceptionError)
     expect(failure).toMatchObject({ code: 'password-field', message: 'This field is a password input. Ask the user to type it in the browser panel.' })
+    expect(fake.inputs()).toEqual([])
+  })
+
+  it('bu.type 的目标是外层容器、点击后焦点落进它内部的密码框时同样拒绝，不插入文字', async () => {
+    const fake = createFakeDebugSession({
+      nodes: page(axNode(5, 'group', 'Sign in', { backendDOMNodeId: 10, ...axProps(['focusable', true]) })),
+      elements: { 10: { tag: 'DIV', type: '' } },
+      focused: 'password',
+    })
+    const perception = new PagePerception(fake.session)
+    await perception.state(20_000)
+    await expect(perception.type(10, 'test-value')).rejects.toMatchObject({ code: 'password-field' })
+    expect(fake.inputs().filter((command) => command.method !== 'Input.dispatchMouseEvent')).toEqual([])
+  })
+
+  it('焦点所在框架由调用方读取时（跨站 iframe）按它判断密码框', async () => {
+    const fake = createFakeDebugSession({ nodes: page(), focused: '' })
+    const perception = new PagePerception(fake.session, { focusedType: async () => 'password' })
+    await expect(perception.typeText('test-value')).rejects.toMatchObject({ code: 'password-field' })
     expect(fake.inputs()).toEqual([])
   })
 
