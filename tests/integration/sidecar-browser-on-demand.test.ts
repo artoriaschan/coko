@@ -1,5 +1,5 @@
-// browser 是按需工具（BR-53、BR-55）：真实 Sidecar，browser-main.ts 扮演 main。开关打开时第一次请求不带 browser、目录的 Built-in browser 分组列出它，
-// 经 tool_search 加载后调用并在 Sidecar 重启后仍为已加载（AC-01、AC-02）；开关关闭时直接提供、没有目录（AC-03）。
+// browser 是按需工具：真实 Sidecar，browser-main.ts 扮演 main。开关打开时第一次请求不带 browser、目录的 Built-in browser 分组列出它，
+// 经 tool_search 加载后调用并在 Sidecar 重启后仍为已加载；开关关闭时直接提供、没有目录。
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -29,7 +29,7 @@ const catalogOf = (entries: SessionEntryRecord[]) =>
   })
 
 it(
-  '开关打开：第一次请求没有 browser，目录的 Built-in browser 分组列出它；经工具搜索加载后调用被执行，重启 Sidecar 后仍为已加载（AC-01、AC-02）',
+  '开关打开：第一次请求没有 browser，目录的 Built-in browser 分组列出它；经工具搜索加载后调用被执行，重启 Sidecar 后仍为已加载',
   { timeout: 120_000 },
   async () => {
     const h = await setupBrowserSidecar(
@@ -75,7 +75,7 @@ it(
   },
 )
 
-it('开关关闭：第一次请求直接带 browser 的定义，没有 tool_search 与目录（AC-03）', { timeout: 120_000 }, async () => {
+it('开关关闭：第一次请求直接带 browser 的定义，没有 tool_search 与目录', { timeout: 120_000 }, async () => {
   const h = await setupBrowserSidecar([reply('done')], { toolSearch: false })
   const entries = await h.send(await h.open(), 'hello')
   const [first] = await h.requests()

@@ -1,4 +1,4 @@
-// browser 工具结果的组装（BR-38 至 BR-40）：脚本的 text / console 输出与返回值或错误整体放进 <browser_output> 标记块，块前一句不可信声明；
+// browser 工具结果的组装：脚本的 text / console 输出与返回值或错误整体放进 <browser_output> 标记块，块前一句不可信声明；
 // 超时与中断的说明在块后。块内文本超过 DEFAULT_MAX_LINES / DEFAULT_MAX_BYTES 时保留开头，全文经 untruncatedText 落盘（调度器追加路径）。
 import type { ImageContent } from '@earendil-works/pi-ai'
 import type { CodemodeResult } from '@earendil-works/pi-codemode'

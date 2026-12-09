@@ -1,4 +1,4 @@
-// 读取 macOS Chrome 的 cookie（内置浏览器的导入，BR-23 至 BR-25）：用户配置来自 Local State，域名列表不需要密钥，
+// 读取 macOS Chrome 的 cookie（内置浏览器的导入，docs/subsystems/builtin-browser.md#从-chrome-导入登录状态）：用户配置来自 Local State，域名列表不需要密钥，
 // 解密用钥匙串里 Chrome Safe Storage 的口令（docs/subsystems/builtin-browser.md 的 cookie 导入）。
 // 只读打开 Cookies 库：Chrome 运行时也能读到已落盘的 cookie。
 import { createDecipheriv, createHash, pbkdf2Sync } from 'node:crypto'

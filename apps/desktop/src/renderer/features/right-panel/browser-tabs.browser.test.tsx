@@ -1,4 +1,4 @@
-// 右栏的多个网页 tab（BR-04、BR-16）：同一 Session 可以同时打开多个网页，每个网页一个 tab，标题随页面；
+// 右栏的多个网页 tab：同一 Session 可以同时打开多个网页，每个网页一个 tab，标题随页面；
 // 切换、排序、全屏与展开收起不重新挂载网页容器，关闭即销毁；页面请求的新窗口成为同一 Session 的新 tab。
 // 网页容器与主进程的网页列表用替身（testing/fake-web-page.tsx）；真实 <webview> 与新窗口的主进程处理由 e2e/builtin-browser.e2e.test.ts 覆盖。
 import '../../styles.css'
@@ -139,7 +139,7 @@ it('opens a window the page requests as a new web page tab in the same Session w
   expect(pages[1]!.calls).toEqual(['load https://opened.test/popup'])
 })
 
-it('重启后恢复的网页（BR-11）：tab 标题取自主进程记录，顺序与选中项按右栏布局；未选中的不挂载容器，选中后加载；关闭 tab 即关闭网页', async () => {
+it('重启后恢复的网页：tab 标题取自主进程记录，顺序与选中项按右栏布局；未选中的不挂载容器，选中后加载；关闭 tab 即关闭网页', async () => {
   localStorage.setItem('coko.right-panel.v1.s-1', JSON.stringify({ tabs: ['browser:2', 'browser:1'], active: 'browser:2', expanded: false, mode: 'normal' }))
   const { panel, pages, live, tabTitles, address, host } = await renderApp((fake) => {
     fake.host.restore('s-1', 'https://one.test/', 'One')
@@ -161,7 +161,7 @@ it('重启后恢复的网页（BR-11）：tab 标题取自主进程记录，顺�
   expect((await host.listBrowserPages())['s-1']!.map((record) => record.url)).toEqual(['https://two.test/'])
 })
 
-it('Agent 第一次使用浏览器时展开右栏并选中该网页；之后新开的网页不改变选中项与展开状态；不在主区的 Session 不改变界面（BR-14、AC-34）', async () => {
+it('Agent 第一次使用浏览器时展开右栏并选中该网页；之后新开的网页不改变选中项与展开状态；不在主区的 Session 不改变界面', async () => {
   const { panel, host, tabTitles, saved, fixture } = await renderApp()
   // 右栏收起；Agent 在主区显示的 s-1 新开网页，主进程随后发出首次使用的通知。
   await panel.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
@@ -190,7 +190,7 @@ it('Agent 第一次使用浏览器时展开右栏并选中该网页；之后新�
   expect(fixture.chat.getState().activeSessionId).toBe('s-1')
 })
 
-it('Agent 操作网页期间该网页的工具栏显示提示，不遮挡工具栏控件；操作结束后消失，其他网页不显示（BR-13）', async () => {
+it('Agent 操作网页期间该网页的工具栏显示提示，不遮挡工具栏控件；操作结束后消失，其他网页不显示', async () => {
   const { panel, host, address, openWebPage, pages } = await renderApp()
   await openWebPage('alpha.test')
   pages[0]!.commit('https://alpha.test/', 'Alpha')

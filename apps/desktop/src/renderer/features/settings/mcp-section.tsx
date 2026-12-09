@@ -66,7 +66,7 @@ const DIAGNOSTIC_KEYS: Record<string, MessageKey> = {
 
 /** 预设的本地化名称（按 id）；未知的预设用接口给出的 label。 */
 const PRESET_LABELS: Record<string, MessageKey> = { playwright: 'mcp.browser.presets.playwright' }
-/** 预设名称下方的说明（按 id）：Playwright 与内置浏览器的区别（BR-03）。 */
+/** 预设名称下方的说明（按 id）：Playwright 与内置浏览器的区别。 */
 const PRESET_NOTES: Record<string, MessageKey> = { playwright: 'mcp.browser.notes.playwright' }
 
 /** 名字按服务端的规则比较：不区分大小写，- 等于 _（serverNameKey）。 */

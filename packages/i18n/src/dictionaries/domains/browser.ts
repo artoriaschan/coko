@@ -17,7 +17,7 @@ export const browser = defineDomain(
     downloadBlocked: '内置浏览器不支持下载，可以在系统浏览器中打开这个网页。',
     dismissHint: '关闭提示',
     agentActive: 'Agent 正在操作这个网页',
-    // 对话里 browser 工具卡（BR-13 之外的事后呈现）。
+    // 对话里 browser 工具卡。
     toolCard: {
       title: '浏览器',
       sites: '站点',

@@ -48,7 +48,7 @@ static void execute(napi_env env, void *data) {
   void *bytes = NULL;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-  // 02 号证据实测的接口：拒绝返回 errSecUserCanceled（-128）。
+  // 实测的接口：拒绝返回 errSecUserCanceled（-128）。
   request->status = SecKeychainFindGenericPassword(NULL, (UInt32)strlen(request->service), request->service, (UInt32)strlen(request->account),
                                                    request->account, &length, &bytes, NULL);
   if (request->status == errSecSuccess) {

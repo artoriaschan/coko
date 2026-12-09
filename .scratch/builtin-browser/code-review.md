@@ -119,3 +119,60 @@
 - `tabs.list` 的遮蔽、跨站跳转后的复核、`Page.navigate` 的地址检查和站点判定都正常。
 - cookie 导入只写入内置浏览器分区，日志不记值。
 - 网页容器在附着时强制覆盖了 Node 集成、上下文隔离、沙箱和分区。
+
+## 修复记录（2026-12-09）
+
+分支 `claude/builtin-browser-review-fixes`（基于 `claude/builtin-browser` 的 1c5effc6）。安全类按“先写失败的测试再修”处理；“需实测确认”的两条按安全一侧修并在 E2E 固化。
+
+### Spec
+
+| # | 发现 | 处理 | 测试 |
+| --- | --- | --- | --- |
+| 1 | `page.waitFor` 轮询期间不再判定站点 | 已修：每次求值前复核站点，跳走后以 `site-changed` 回答，Sidecar 按新站点重新判定 | `executor.test.ts`「page.waitFor 每次求值之前复核站点」 |
+| 2 | `Page.captureSnapshot` 不在名单 | 已修：拒绝 `Page.captureSnapshot` 与同类的 `Page.printToPDF`；空白页等无站点网页不能加载子框架（`guardBrowserRequests`），注入的 iframe 不发请求 | `cdp-policy.test.ts`、`executor.test.ts` 名单表；`builtin-browser-cdp.e2e.test.ts`（captureSnapshot 被拒、空白页注入的 iframe 服务端无请求，去掉拦截后用例失败已实测） |
+| 3 | 同进程其他主机名 iframe 可读 | 已修（按裁定收紧）：状态文本只列 `[iframe <主机名>]`（列表由网页容器的 `framesInSubtree` 给出）；main 启用 `StrictOriginIsolation` 按来源分进程；`page.cdp` 指定 `frameId` 时只放行同主机名框架。设计 §7 文字已更正 | `ax.test.ts`「主机名与顶层网页不同的 iframe 只写一行」、`executor.test.ts`「指定 frameId 的命令」；E2E：`a.localhost` 嵌 `b.localhost` 与 `127.0.0.1`，pierce、逐个 `DOM.resolveNode`（1–300）、createIsolatedWorld 都读不到 b |
+| 4 | Sidecar 端口拦截缺口 | 缺口一已修：Sidecar 端口不论主机名一律拒绝。缺口二写入已知限制：主进程只在就绪后知道端口，监听到就绪之间（毫秒级）无法拦截，Sidecar 自校验 Host 与 cookie | `browser-address.test.ts`「Sidecar 端口不论主机名一律拒绝」 |
+| 5 | `Browser` 规则主机名区分大小写 | 已修：browser 类比较前把规则内容小写并去掉末尾的点 | `decide.test.ts` 五种模式 × 规则组合 |
+| 6 | 密码框两处漏洞 | 已修：网页容器在真正获得焦点的框架里读焦点（`webContents.focusedFrame`，焦点停在跨源 iframe 元素上时检查各子框架）；`bu.type` 点击后按真正获得焦点的输入框再判一次 | `ax.test.ts` 两条、`executor.test.ts`「焦点落在跨站 iframe 的密码框里」；E2E 坐标点击进入跨站 iframe 密码框后 `typeText` 被拒 |
+| (b) | `__cokoPrompt` 可被页面伪造 | 已修：替身在文档脚本之前把绑定收进闭包，并用不可配置、读出 undefined 的访问器遮住全局（直接 delete 后调试会话会再装一次，实测）；`Runtime.addBinding` 等进 CDP 名单 | E2E「binding: undefined」且 `prompt` 照常进回执 |
+
+### Standards
+
+| # | 发现 | 处理 |
+| --- | --- | --- |
+| 1 | `.scratch` 外依赖 `BR-xx` 等指代 | 已修：本分支改动过的源码、测试与正式文档里的 `BR-xx`、`AC-xx`、“设计 Dn”“0n 号证据”“测试接缝 n”“设计的限额表”去掉或改为自足说明 / 子系统文档链接（ADR 0030 来源段对设计讨论的历史叙述保留） |
+| 2 | 日志关联字段 `callId` | 已修：主进程执行端、Sidecar 适配层与 `browser script` / `browser site re-judged` 日志改为 `toolCallId` |
+| 3 | 日志写入对话框原文 | 已修：只记类型；E2E 断言日志里没有对话框内容 |
+| 4 | 存储边界（pages.json） | 不迁移（裁定）：ADR 0030 “理由与备选方案”补写与 ADR 0003 的冲突、理由与对账代价；`architecture.md#服务装配与存储边界` 加例外指向 |
+| 5 | 嵌套调用绕开调度器、`timeoutMs: 0` | 不改（裁定）：`agent-runtime.md#工具扩展与覆盖` 记两项豁免，ADR 0030 补理由 |
+| 6 | effect 镜像 tab 标题 | 已修：标题在网页容器事件的处理里写入 store，去掉镜像 effect |
+| 7 | GLOSSARY 实现细节 | 已修：Nested Call 去掉“不占执行槽 / 恢复单位”，Site Permission 去掉权限类与规则语法 |
+| 8 | 测试用真实时间等待 | 已修：计时暂停改由 `packages/agent/src/tools/browser/browser.test.ts` 以假时钟覆盖，集成测试去掉 2 秒 sleep |
+| 坏味 | 跨包重复（`siteOf`/`browserSite`、16 个函数名、对话框与图片类型、窗口关闭文案） | 已修：agent 导出 `browserSite` 与 `BROWSER_FUNCTIONS`，`apps/server/src/adapters/browser-ipc.test.ts` 核对两包一致（两包互不依赖）；`PageDialog` 换成协议的 `BrowserDialog`；窗口关闭文案提到协议 `BROWSER_WINDOW_CLOSED_TEXT` |
+| 坏味 | `browser:` 前缀与组合键 | 已修：`layout-store.ts` 的 `browserTabKey` / `browserPageIdOf`；main 与 renderer 共用 `shared/bridge.ts` 的 `browserPageKey`，去掉 `browserTitleKey` |
+| 坏味 | pageId 正则不一致 | 已修：协议 `BROWSER_PAGE_ID_PATTERN`，`pages.ts`、`surface.ts`、`SidecarBrowserCall` 共用 |
+| 坏味 | 超时重复、错误码不一致 | 已修：`page.cdp` 用 `within`，超时错误码统一为 `timeout`（文档同步） |
+| 坏味 | 仅供嵌套调用过滤 / 注册条件重复 | 已修：`withoutNestedOnly`（`context/index.ts`）与 `browserAvailable`（`context/browser.ts`）各一处 |
+| 坏味 | `sameSite(hostOf(existing))` 三处 | 已修：执行端 `current()` 一处 |
+| 坏味 | 其余（`withoutQuery` 两份、`onPage` 重复、`lastIndexOf` 反解 id、`WebPage` 命名、`browser-guest.ts` 七类职责、`index.ts` 内联导入 IPC、工具卡 details 无 schema、两套 evaluate） | 不做：不在裁定的低成本清单内 |
+
+### integration-followups.md
+
+| 项 | 处理 | 测试 / 位置 |
+| --- | --- | --- |
+| `scripts/desktop-dev-start.test.ts` 缺 `buildNative` | 已修 | 该测试 |
+| 原始 CDP 未知域默认放行 | 已修：只放行已审阅的域 | `cdp-policy.test.ts` |
+| `Page.disable`、`Runtime.disable` 等干扰 | 已修：拒绝 `Page.disable`、`Runtime.disable`、`Runtime.addBinding`、`Runtime.removeBinding`、`Page.removeScriptToEvaluateOnNewDocument` | `cdp-policy.test.ts`、`executor.test.ts` |
+| `browser_function` 参数 2 KB 上限 | 已修：JSON 超过 2 KB 时 Hook、Reviewer 与日志看到 `{ truncated, ref }` 展示副本，执行按 ref 取完整参数 | `sidecar-browser-site-rules.test.ts`「函数参数超过 2 KB」 |
+| 读取类函数完成后再比较站点 | 已修：`page.info`、`bu.state`、`page.snapshot`、`page.screenshot`、`page.console` 完成时复核，变了丢弃结果 | `executor.test.ts`「读取类函数完成时再复核站点」 |
+| cancel 后进行中的 `bu.*` 不中途停止 | 写入已知限制（中止的粒度） | 子系统文档 |
+| 纯计算死循环到 `timeout_ms` 才结束 | 写入已知限制：pi-codemode 在工作线程里没有中断预算，只能到时终止线程 | 子系统文档 |
+| `page.evaluate` 函数表达式求值两次 | 已修：求值一次，结果是函数时 `Runtime.callFunctionOn` 以 arg 调用（到时 `Runtime.terminateExecution`） | `executor.test.ts`「只求值一次」 |
+| `page.snapshot` 没有上限 | 已修：结果超过 1 MB 以 `invalid-argument` 失败 | `executor.test.ts` |
+| 截图前临时恢复显示 | 写入已知限制（布局约束下用不到，恢复显示会抢占右栏） | 子系统文档 |
+| 渲染层重载后工具栏提示要等下一次变化 | 写入已知限制（主进程只推送变化，没有拉取接口） | 子系统文档 |
+| 18→20 截图措辞 | 票 20 已修，未再改 | — |
+
+### 检查
+
+类型检查、lint、`check:docs` 通过；`test:unit` 252 文件 2822 用例通过；浏览器相关集成测试 8 文件 45 用例、renderer 浏览器与相关分区 80 文件 603 用例通过；浏览器相关 E2E（`builtin-browser*`、`right-panel*`、`mcp-browser`）9 文件通过（`builtin-browser.e2e` 的对话框日志断言随日志脱敏改写后重跑通过）。收尾时连同 `skills`、`package-smoke` 共 11 个文件再跑一次：`builtin-browser-sessions` 的重启用例一次等右栏超时（3 个并行 worker 加打包冒烟时），单独重跑通过，此前全量浏览器 E2E 也通过，判为负载下的偶发。

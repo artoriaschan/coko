@@ -59,8 +59,11 @@ describe('isBlockedUrl', () => {
     expect(isBlockedUrl('http://127.0.0.1:3000/', sidecar)).toBe(false)
     expect(isBlockedUrl('http://localhost/', sidecar)).toBe(false)
     expect(isBlockedUrl('https://example.com/', sidecar)).toBe(false)
-    // 端口相同但不是本机。
-    expect(isBlockedUrl(`https://example.com:${sidecar}/`, sidecar)).toBe(false)
+  })
+
+  it('Sidecar 端口不论主机名一律拒绝：域名可能解析到本机（如 127.0.0.1.nip.io、DNS 重绑定）', () => {
+    expect(isBlockedUrl(`http://127.0.0.1.nip.io:${sidecar}/`, sidecar)).toBe(true)
+    expect(isBlockedUrl(`https://example.com:${sidecar}/`, sidecar)).toBe(true)
   })
 
   it('没有 Sidecar 端口时只按协议判断', () => {

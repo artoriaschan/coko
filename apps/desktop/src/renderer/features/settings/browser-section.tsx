@@ -9,8 +9,8 @@ import { SettingsCard } from './settings-page.tsx'
 const clearBrowsingData = async () => (await window.coko?.clearBrowsingData()) ?? false
 
 /**
- * 设置 → 浏览器：从本机浏览器导入登录状态（BR-23，与浏览器页更多菜单打开同一个对话框）；
- * 清除浏览数据（BR-22）：清除内置浏览器分区的 cookie、站点存储和缓存，执行前确认。确认后由 main 清除并重新加载所有网页容器；
+ * 设置 → 浏览器：从本机浏览器导入登录状态（与浏览器页更多菜单打开同一个对话框）；
+ * 清除浏览数据：清除内置浏览器分区的 cookie、站点存储和缓存，执行前确认。确认后由 main 清除并重新加载所有网页容器；
  * 结果以应用级提示给出，失败时提示可能有残留并可重试（清除可重复执行）。
  */
 export function BrowserSection({ clear = clearBrowsingData }: { theme?: Theme; clear?: () => Promise<boolean> }) {

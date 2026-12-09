@@ -579,6 +579,10 @@ describe('权限类 browser（内置浏览器的站点许可）', () => {
     expect(withRules(rule('allow', 'Browser'))).toEqual(['allow', 'allow', 'allow', 'allow', 'allow'])
     expect(withRules(rule('allow', 'Browser', 'b.test'))).toEqual(['ask', 'ask', 'ask', 'ask', 'allow'])
     expect(withRules(rule('allow', 'Browser', 'a.test'), rule('deny', 'Browser', 'a.test'))).toEqual(['deny', 'deny', 'deny', 'deny', 'deny'])
+    // 主机名不分大小写、不计末尾的点：手写的大写或带点规则与小写的站点同样匹配。
+    expect(withRules(rule('deny', 'Browser', 'A.Test'))).toEqual(['deny', 'deny', 'deny', 'deny', 'deny'])
+    expect(withRules(rule('allow', 'Browser', 'A.TEST.'))).toEqual(['allow', 'allow', 'allow', 'allow', 'allow'])
+    expect(withRules(rule('ask', 'Browser', 'A.test'))).toEqual(['ask', 'ask', 'ask', 'ask', 'ask'])
     expect(withRules(rule('allow', 'Browser'), rule('ask', 'Browser', 'a.test'))).toEqual(['ask', 'ask', 'ask', 'ask', 'ask'])
     expect(MODES.map((mode) => decide(fn('a.test'), { ...allIn(mode), planning: true }).behavior)).toEqual(['ask', 'ask', 'ask', 'ask', 'allow'])
     expect(decide(fn('a.test'), { ...allIn('default'), planning: true, rules: [rule('allow', 'Browser', 'a.test')] }).behavior).toBe('allow')

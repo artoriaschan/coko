@@ -1,7 +1,7 @@
 // 内置浏览器的网页归属 Session（docs/subsystems/builtin-browser.md）：真实 Electron、真实 <webview>，网页由测试启动的本机 HTTP 服务提供，
-// 以服务端收到的请求为判据。AC-33 的“页面没有重新加载”部分：切到别的 Session 后网页保持加载、心跳不中断，切回时不重新加载；
+// 以服务端收到的请求为判据。网页保持加载：切到别的 Session 后网页保持加载、心跳不中断，切回时不重新加载；
 // 一个 Session 的右栏看不到其他 Session 的网页；分叉、交接产生的新 Session 没有网页，回退不改变已打开的网页；渲染层重新加载后网页从主进程的列表恢复并重新加载。
-// AC-35：重启后 tab 恢复、顺序与选中项一致，未选中的网页没有请求，选中后加载并带着之前的 cookie；归档后再恢复列表仍在；永久删除后网页容器被销毁，
+// 恢复：重启后 tab 恢复、顺序与选中项一致，未选中的网页没有请求，选中后加载并带着之前的 cookie；归档后再恢复列表仍在；永久删除后网页容器被销毁，
 // pages.json 与右栏布局一并清除。伪造的容器（正确分区、未经浏览器页认领）不加载任何网址，10 秒后被关闭。
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -126,7 +126,7 @@ async function api<T>(page: Page, method: string, route: string, body?: unknown)
 type Entry = { seq: number; kind: string; payload: Record<string, unknown> }
 const entries = async (page: Page, id: string) => (await api<{ entries: Entry[] }>(page, 'GET', `/api/sessions/${id}`)).entries
 
-it('Electron: 切到别的 Session 后网页保持加载、心跳不中断，切回时不重新加载；右栏只显示本 Session 的网页；分叉、交接与回退；渲染层重新加载后恢复（AC-33）', async () => {
+it('Electron: 切到别的 Session 后网页保持加载、心跳不中断，切回时不重新加载；右栏只显示本 Session 的网页；分叉、交接与回退；渲染层重新加载后恢复', async () => {
   const site = await staticSite()
   const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-sessions-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -235,7 +235,7 @@ it('Electron: 切到别的 Session 后网页保持加载、心跳不中断，切
   expect(await readFile(desktopLogPath(root), 'utf8')).toContain('webview unclaimed')
 }, 120_000)
 
-it('Electron: 重启后网页 tab 恢复且未选中的网页没有请求，选中后加载并带 cookie；归档后列表仍在；永久删除后网页、pages.json 与右栏布局一并清除（AC-35）', async () => {
+it('Electron: 重启后网页 tab 恢复且未选中的网页没有请求，选中后加载并带 cookie；归档后列表仍在；永久删除后网页、pages.json 与右栏布局一并清除', async () => {
   const site = await staticSite()
   const root = await mkdtemp(join(tmpdir(), 'coko-builtin-browser-restore-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))

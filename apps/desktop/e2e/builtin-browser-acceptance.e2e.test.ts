@@ -1,7 +1,7 @@
 // 内置浏览器的跨票联合场景（docs/subsystems/builtin-browser.md）：真实 Electron、真实 <webview>、faux 模型，网页由本机 HTTP 服务提供。
 // 一个新会话里经 /browser（按需加载开关保持打开，内置 Skill 让 browser 计为已加载）让 Agent 打开本机表单页、读状态、按 id 输入并提交；
 // 第一次访问站点时出现站点审批卡，允许后脚本从原处继续；脚本随后在第二个网页上等待页面变化，期间用户切到另一个 Session，
-// 原 Session 的脚本照常读到变化且网页没有重新加载（AC-33 的完整场景）；重启后网页列表与登录态还在；清除浏览数据后退出登录。
+// 原 Session 的脚本照常读到变化且网页没有重新加载；重启后网页列表与登录态还在；清除浏览数据后退出登录。
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -122,7 +122,7 @@ it(
     expect(committed.find((entry) => entry.kind === 'tool_load')?.payload).toMatchObject({ names: ['browser'], source: 'skill', skill: 'browser' })
     await card.getByRole('button', { name: /^(允许一次|Allow once)$/ }).click()
 
-    // 脚本从原处继续：表单提交到服务端；随后脚本在第二个网页上等待放行。第一次使用时右栏展开并选中脚本打开的第一个网页（BR-14）。
+    // 脚本从原处继续：表单提交到服务端；随后脚本在第二个网页上等待放行。第一次使用时右栏展开并选中脚本打开的第一个网页。
     await expect.poll(() => site.submissions, { timeout: 30_000 }).toEqual(['name=Ada+Lovelace'])
     await expect.poll(() => site.count('/release'), { timeout: 30_000 }).toBeGreaterThan(3)
     const panel = rightPanel(page)

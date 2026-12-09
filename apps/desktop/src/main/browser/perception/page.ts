@@ -1,7 +1,7 @@
 import type { DebugSession } from '../debug-session.ts'
 
 // 页面感知的适配层：把 ax.ts 用到的 browser-use-pi Page 接口（cdp、evaluate、info、clickAt）接到调试会话上。
-// 搬来的 cdp.ts 的 WebSocket 传输与 approveChromeConnection、page.ts 的多标签页与导航不搬（设计“调试会话接口”）。
+// 搬来的 cdp.ts 的 WebSocket 传输与 approveChromeConnection、page.ts 的多标签页与导航不搬（网页与导航由执行端与网页容器负责）。
 
 /** 页面里求值的单次上限：同步死循环也由 Chromium 在这之后中止。 */
 const EVALUATE_TIMEOUT_MS = 5_000

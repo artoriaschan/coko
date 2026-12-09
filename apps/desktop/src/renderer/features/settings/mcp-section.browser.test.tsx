@@ -335,7 +335,7 @@ for (const theme of ['light', 'dark'] as const) {
 it.each([
   ['en', 'Add browser', 'Browser (Playwright)', "A separate browser that doesn't share sign-ins with the built-in browser. Available in headless runs."],
   ['zh', '添加浏览器', '浏览器（Playwright）', '这是一个独立的浏览器，不使用内置浏览器的登录状态；无界面运行时可用。'],
-] as const)('%s：浏览器预设旁说明它与内置浏览器的区别（BR-03），作为菜单项的描述而不并入名称', async (locale, add, label, note) => {
+] as const)('%s：浏览器预设旁说明它与内置浏览器的区别，作为菜单项的描述而不并入名称', async (locale, add, label, note) => {
   await page.viewport(390, 844)
   const { dialog } = await mountMcp({ enabled: true, servers: [], global: {}, globalRevision: 1, diagnostics: [] }, 'light', locale)
   const trigger = dialog.getByRole('button', { name: add })

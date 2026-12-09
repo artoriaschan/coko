@@ -56,7 +56,7 @@ describe('网页列表', () => {
     await second.flush()
   })
 
-  it('Agent 首次使用浏览器只记一次并跨重启保留；关闭全部网页不清除，永久删除时清除（BR-14）', async () => {
+  it('Agent 首次使用浏览器只记一次并跨重启保留；关闭全部网页不清除，永久删除时清除', async () => {
     const { file } = await dir()
     const first = open(file)
     first.create('s-a', 'http://127.0.0.1/a')

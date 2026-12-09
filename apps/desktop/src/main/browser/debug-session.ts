@@ -2,7 +2,7 @@ import { getLogger } from '@coko/logging'
 import type { WebContents } from 'electron'
 import { handleDialogs } from '../browser-guest.ts'
 
-// 调试会话（测试接缝 2）：页面感知与执行端只依赖这个接口。Electron 实现接到网页容器的进程内调试会话（webContents.debugger），不开远程调试端口。
+// 调试会话：页面感知与执行端只依赖这个接口。Electron 实现接到网页容器的进程内调试会话（webContents.debugger），不开远程调试端口。
 // 会话在容器被认领时附着并常驻（handleDialogs，接管 JS 对话框）；分离之后（渲染进程崩溃、重载换进程等）下一次命令前重新附着。
 const log = getLogger(['main', 'browser'])
 

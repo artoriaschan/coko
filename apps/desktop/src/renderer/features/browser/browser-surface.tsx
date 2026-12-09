@@ -3,9 +3,9 @@ import { useStore } from 'zustand'
 import { BROWSER_PARTITION } from '../../../shared/browser-address.ts'
 import { browserPageKey, browserPagesStore, claimBrowserPage, mountedPagesStore, visibleAnchorStore, type WebPage } from './browser-pages.ts'
 
-// 应用级的网页容器层（.scratch 设计第 1 节 BrowserSurface）：所有 Session 中已加载的网页各有一个 <webview>，以 (sessionId, pageId) 为键，
+// 应用级的网页容器层（docs/subsystems/builtin-browser.md#网页归属与保持加载）：所有 Session 中已加载的网页各有一个 <webview>，以 (sessionId, pageId) 为键，
 // 挂载后不在 DOM 中移动、不卸载，直到主进程把网页删除（在容器之间移动 <webview> 会让它重新加载）。可见的网页按右栏浏览器页占位区域的矩形
-// 覆盖定位；其余网页保持最后一次可见时的尺寸，透明、不接收指针，叠在应用内容之下（不用 display: none、visibility: hidden、零尺寸或移出视口，BR-10）。
+// 覆盖定位；其余网页保持最后一次可见时的尺寸，透明、不接收指针，叠在应用内容之下（不用 display: none、visibility: hidden、零尺寸或移出视口：后台网页照常运行与截图）。
 
 /** 主进程拦下这个容器的一次导航（main/browser-guest.ts）；真实容器由桥的通知转成这个事件，替身直接派发。 */
 export const BLOCKED_EVENT = 'coko-blocked'
@@ -40,7 +40,7 @@ function WebviewSurface({ onPage }: { onPage: (page: WebPage | null) => void }) 
     }
   }, [onPage])
   // allowpopups：不加时 window.open 与 target=_blank 在网页进程内直接失败，到不了主进程；主进程的新窗口处理一律不创建窗口，
-  // 放行的目标改为同一 Session 的新网页（BR-16）。Electron 按属性是否存在判断，React 只写出字符串值。
+  // 放行的目标改为同一 Session 的新网页。Electron 按属性是否存在判断，React 只写出字符串值。
   return <webview ref={node} src="about:blank" partition={BROWSER_PARTITION} {...ALLOW_POPUPS} className="flex min-h-0 flex-1" />
 }
 

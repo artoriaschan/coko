@@ -16,6 +16,7 @@ import {
 import { getLogger, redactSecretsDeep } from '@coko/logging'
 import type { SkillListResponse } from '@coko/protocol'
 import { AppError } from '../errors.ts'
+import { browserAvailable } from './browser.ts'
 import type { ContextContribution, ContextContributionOptions, ContextScope, SourcedCommand } from './types.ts'
 
 const log = getLogger(['application', 'context', 'skills'])
@@ -53,8 +54,8 @@ export interface SkillsContributionOptions extends ContextContributionOptions {
 
 export function skillsContribution(options: SkillsContributionOptions): SkillsContribution {
   const loader = options.loader ?? createSkillLoader()
-  // ponytail: 唯一的内置 Skill 是 browser，内置位置按 browser 工具的注册条件提供（有 main 的 Sidecar 的根 Session）；无界面运行、standalone
-  // 与子 Session 里没有 browser，列出它只会误导模型。今后有不依赖 browser 的内置 Skill 时改为按 Skill 声明的工具判断。
+  // ponytail: 唯一的内置 Skill 是 browser，内置位置按 browser 工具的注册条件（browserAvailable）提供；没有 browser 的作用域里列出它只会误导模型。
+  // 今后有不依赖 browser 的内置 Skill 时改为按 Skill 声明的工具判断。
   const builtin = options.browser ? builtinSkillsDir() : undefined
   // 同一作用域（一个 Run 开始时取值的一次快照）只发现一次；SKILL.md 另按 mtime 缓存。
   const catalogs = new WeakMap<ContextScope, Promise<SkillCatalog>>()
@@ -68,7 +69,7 @@ export function skillsContribution(options: SkillsContributionOptions): SkillsCo
             cwd: scope.cwd,
             cokoHome: scope.cokoHome,
             plugins: scope.plugins.skillRoots,
-            ...(builtin !== undefined && scope.parentSessionId === undefined ? { builtin } : {}),
+            ...(builtin !== undefined && browserAvailable(options.browser, scope) ? { builtin } : {}),
           }),
         )
         const disabled = new Set(scope.config.skills.disabled)

@@ -2,13 +2,14 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { SidecarBrowserCall } from '@coko/protocol'
+import type { BrowserDialog, SidecarBrowserCall } from '@coko/protocol'
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { PageConsoleMessage, PageDialog } from '../browser-guest.ts'
+import type { PageConsoleMessage } from '../browser-guest.ts'
 import { createBrowserExecutor, type PageHost } from './executor.ts'
 import { createBrowserPages } from './pages.ts'
 import type { DebugSession } from './debug-session.ts'
+import { FOCUSED_TYPE_JS } from './perception/ax.ts'
 import { axNode, axProps, createFakeDebugSession } from './testing/fake-debug-session.ts'
 
 const SIDECAR_PORT = 41_234
@@ -17,12 +18,12 @@ const snapshot = async (name: string) => (await readFile(new URL(`../../../../..
 
 /** 网页容器替身的可变部分：对话框与 console 缓冲、截图。 */
 interface FakeHostState {
-  dialogs: PageDialog[]
+  dialogs: BrowserDialog[]
   console: PageConsoleMessage[]
   capture: () => Promise<{ data: string; width: number; height: number }>
 }
 
-async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number; debug?: DebugSession } = {}) {
+async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number; debug?: DebugSession; focusedInputType?: () => Promise<string> } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'coko-browser-exec-'))
   const pages = createBrowserPages({ file: join(root, 'pages.json'), debounceMs: 0 })
   onTestFinished(async () => {
@@ -47,13 +48,18 @@ async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number
       const key = `${sessionId} ${pageId}`
       let host = hosts.get(key)
       if (!host) {
+        const debug = options.debug ?? createFakeDebugSession({ nodes: [] }).session
         host = {
           url: pages.get(sessionId, pageId)?.url ?? '',
           title: '',
-          debug: options.debug ?? createFakeDebugSession({ nodes: [] }).session,
+          debug,
           takeDialogs: () => state.dialogs.splice(0),
           takeConsole: () => state.console.splice(0),
           capture: () => state.capture(),
+          // 缺省同 Electron 实现在主框架里求值：焦点穿过 shadow root 与同源 iframe。
+          otherFrameHosts: () => [],
+          focusedInputType:
+            options.focusedInputType ?? (async () => (await debug.send('Runtime.evaluate', { expression: FOCUSED_TYPE_JS, returnByValue: true })).result.value),
           async load(url) {
             loads.push(`${sessionId} ${pageId} ${url}`)
             host!.url = url
@@ -83,7 +89,7 @@ async function setup(options: { windowOpen?: () => boolean; hostDelayMs?: number
       },
       new AbortController().signal,
     )
-  return { pages, loads, events, targets, run, state }
+  return { pages, loads, events, targets, run, state, hosts }
 }
 
 describe('浏览器请求的执行', () => {
@@ -105,7 +111,7 @@ describe('浏览器请求的执行', () => {
     expect(h.loads).toEqual(['s1 1 https://a.test/', 's1 1 https://a.test/next'])
   })
 
-  it('page.goto 与 tabs.open 受地址限制：file、应用协议、Sidecar 端口的三种本机写法被拒，本机其他端口与 https 通过（AC-29）', async () => {
+  it('page.goto 与 tabs.open 受地址限制：file、应用协议、Sidecar 端口的三种本机写法被拒，本机其他端口与 https 通过', async () => {
     const h = await setup()
     await h.run('s1', 'tabs.open', { url: 'https://a.test/' })
     const blocked = [
@@ -128,7 +134,7 @@ describe('浏览器请求的执行', () => {
     expect(h.loads).toEqual(['s1 1 https://a.test/', 's1 1 http://127.0.0.1:8080/', 's1 1 https://example.com/'])
   })
 
-  it('其他 Session 的网页与不存在的网页：page-not-found，不碰网页容器（AC-41）', async () => {
+  it('其他 Session 的网页与不存在的网页：page-not-found，不碰网页容器', async () => {
     const h = await setup()
     await h.run('s2', 'tabs.open', { url: 'https://other.test/' })
     h.events.length = 0
@@ -150,7 +156,7 @@ describe('浏览器请求的执行', () => {
     expect(await h.run('s1', 'page.info', {}, '1', 'c.test')).toMatchObject({ ok: true, value: { url: 'https://c.test/' } })
   })
 
-  it('应用窗口已关闭时报错并说明原因，不新建网页（BR-10）', async () => {
+  it('应用窗口已关闭时报错并说明原因，不新建网页', async () => {
     const h = await setup({ windowOpen: () => false })
     expect(await h.run('s1', 'tabs.open', { url: 'https://a.test/' })).toEqual({
       ok: false,
@@ -159,7 +165,7 @@ describe('浏览器请求的执行', () => {
     expect(h.pages.list('s1')).toEqual([])
   })
 
-  it('同一 Session 的请求串行执行：前一个结束之后才开始下一个；不同 Session 互不等待（BR-31）', async () => {
+  it('同一 Session 的请求串行执行：前一个结束之后才开始下一个；不同 Session 互不等待', async () => {
     const h = await setup({ hostDelayMs: 30 })
     await Promise.all([h.run('s1', 'tabs.open', { url: 'https://a.test/' }), h.run('s2', 'tabs.open', { url: 'https://b.test/' })])
     h.events.length = 0
@@ -214,8 +220,8 @@ describe('页面感知函数的执行', () => {
   })
 })
 
-describe('page.cdp 与拒绝名单（BR-48、AC-28）', () => {
-  // 名单在测试里独立写出（规格 BR-48 与设计的条目表），不从实现导入。
+describe('page.cdp 与拒绝名单', () => {
+  // 名单在测试里独立写出（docs/subsystems/builtin-browser.md#原始-cdp 的条目表），不从实现导入。
   const DENIED_DOMAINS = [
     // 调试器与浏览器级控制
     'Target',
@@ -271,6 +277,8 @@ describe('page.cdp 与拒绝名单（BR-48、AC-28）', () => {
     'Audits.getEncodedResponse',
     'Page.getResourceContent',
     'Page.searchInResource',
+    'Page.captureSnapshot',
+    'Page.printToPDF',
     'Page.getNavigationHistory',
     'Page.navigateToHistoryEntry',
     'Page.addScriptToEvaluateOnNewDocument',
@@ -278,6 +286,11 @@ describe('page.cdp 与拒绝名单（BR-48、AC-28）', () => {
     'Page.setDownloadBehavior',
     'Page.waitForDebugger',
     'Page.close',
+    'Page.disable',
+    'Runtime.disable',
+    'Runtime.addBinding',
+    'Runtime.removeBinding',
+    'Page.removeScriptToEvaluateOnNewDocument',
     'DOM.setFileInputFiles',
     'DOM.getFileInfo',
   ]
@@ -293,7 +306,7 @@ describe('page.cdp 与拒绝名单（BR-48、AC-28）', () => {
     return h
   }
 
-  it('名单外的命令发到该网页的调试会话并返回结果（AC-39 的 page.cdp）', async () => {
+  it('名单外的命令发到该网页的调试会话并返回结果', async () => {
     const fake = createFakeDebugSession({ nodes: [axNode(1, 'RootWebArea', 'A')] })
     const h = await open(fake.session)
     expect(await h.run('s1', 'page.cdp', { method: 'Accessibility.getFullAXTree' }, '1', 'a.test')).toEqual({
@@ -305,6 +318,27 @@ describe('page.cdp 与拒绝名单（BR-48、AC-28）', () => {
       value: { result: { value: { url: 'https://a.test/' } } },
     })
     expect(fake.sent.map((command) => command.method)).toEqual(['Accessibility.getFullAXTree', 'Runtime.evaluate'])
+  })
+
+  it('指定 frameId 的命令只能发往与顶层网页主机名相同的框架；其他主机名或不认识的框架以 cdp-denied 失败，不发出', async () => {
+    const fake = createFakeDebugSession({
+      url: 'https://a.test/',
+      nodes: [],
+      frames: [
+        { id: 'same', url: 'https://a.test/inner', nodes: [] },
+        { id: 'blank', url: 'about:blank', nodes: [] },
+        { id: 'sub', url: 'https://b.a.test/login', nodes: [] },
+      ],
+    })
+    const h = await open(fake.session)
+    for (const frameId of ['same', 'blank'])
+      expect(await h.run('s1', 'page.cdp', { method: 'Page.createIsolatedWorld', params: { frameId } }, '1', 'a.test')).toMatchObject({ ok: true })
+    for (const frameId of ['sub', 'nope'])
+      expect(await h.run('s1', 'page.cdp', { method: 'Page.createIsolatedWorld', params: { frameId } }, '1', 'a.test')).toEqual({
+        ok: false,
+        error: { code: 'cdp-denied', message: 'page.cdp: Page.createIsolatedWorld can only target frames on a.test.' },
+      })
+    expect(fake.sent.filter((command) => command.method === 'Page.createIsolatedWorld').map((command) => command.params?.frameId)).toEqual(['same', 'blank'])
   })
 
   it('名单里的命令不到达调试会话，函数以 cdp-denied 失败并说明不可用；Sidecar 已放行（任何模式与允许规则）也一样', async () => {
@@ -352,7 +386,7 @@ describe('page.cdp 与拒绝名单（BR-48、AC-28）', () => {
     ])
   })
 
-  it('经 page.cdp 的导航受地址限制：file、应用协议与 Sidecar 端口被拒且不到达调试会话；其他网址照常发出（AC-28 的导航部分）', async () => {
+  it('经 page.cdp 的导航受地址限制：file、应用协议与 Sidecar 端口被拒且不到达调试会话；其他网址照常发出', async () => {
     const fake = createFakeDebugSession({ nodes: [] })
     const h = await open(fake.session)
     for (const url of ['file:///etc/hosts', 'coko-app://app/', `http://127.0.0.1:${SIDECAR_PORT}/api`, `http://localhost:${SIDECAR_PORT}/`])
@@ -398,7 +432,7 @@ describe('page.cdp 与拒绝名单（BR-48、AC-28）', () => {
     onTestFinished(() => void vi.useRealTimers())
     const hung = h.run('s1', 'page.cdp', { method: 'Runtime.evaluate', params: { expression: 'debugger' } }, '1', 'a.test')
     await vi.advanceTimersByTimeAsync(10_000)
-    expect(await hung).toEqual({ ok: false, error: { code: 'internal', message: 'page.cdp: Runtime.evaluate did not answer within 10 s.' } })
+    expect(await hung).toEqual({ ok: false, error: { code: 'timeout', message: 'page.cdp: Runtime.evaluate did not answer within 10 s.' } })
     expect(await h.run('s1', 'page.cdp', { method: 'Page.captureScreenshot' }, '1', 'a.test')).toEqual({
       ok: false,
       error: { code: 'invalid-argument', message: 'page.cdp: the result of Page.captureScreenshot is larger than 1 MB.' },
@@ -414,13 +448,22 @@ describe('其余页面函数的执行', () => {
     return h
   }
 
-  it('page.typeText 在焦点是密码框时以 password-field 失败，不发出任何输入事件（AC-27 的 page.typeText 部分）', async () => {
+  it('page.typeText 在焦点是密码框时以 password-field 失败，不发出任何输入事件', async () => {
     const fake = page({ nodes: [], focused: 'password' })
     const h = await opened(fake)
     expect(await h.run('s1', 'page.typeText', { text: 'hunter2' }, '1')).toEqual({
       ok: false,
       error: { code: 'password-field', message: 'This field is a password input. Ask the user to type it in the browser panel.' },
     })
+    expect(fake.inputs()).toEqual([])
+  })
+
+  it('焦点落在跨站 iframe 的密码框里时 page.typeText 同样拒绝：密码框判断取自网页容器里真正获得焦点的框架', async () => {
+    // 主框架只看得到 iframe 元素本身，跨站 iframe 里的焦点由网页容器在获得焦点的框架里读出。
+    const fake = page({ nodes: [], focused: '' })
+    const h = await setup({ debug: fake.session, focusedInputType: async () => 'password' })
+    await h.run('s1', 'tabs.open', { url: 'https://a.test/' })
+    expect(await h.run('s1', 'page.typeText', { text: 'hunter2' }, '1')).toMatchObject({ ok: false, error: { code: 'password-field' } })
     expect(fake.inputs()).toEqual([])
   })
 
@@ -452,24 +495,18 @@ describe('其余页面函数的执行', () => {
     expect(fake.inputs()[6]!.params).not.toHaveProperty('text')
   })
 
-  it('page.evaluate 返回页面里的值；函数表达式以 arg 调用；页面抛错与同步死循环分别报告', async () => {
-    const expressions: string[] = []
+  it('page.evaluate 返回页面里的值；页面抛错与同步死循环分别报告', async () => {
     const fake = page({
       nodes: [],
       evaluate(params) {
         const expression = String(params.expression)
-        expressions.push(expression)
         if (expression === 'document.title') return { result: { type: 'string', value: 'Demo' } }
-        if (expression === '(sel) => sel') return { result: { type: 'function', value: {} } }
-        if (expression.startsWith('(\n(sel) => sel\n)')) return { result: { type: 'string', value: 'h1' } }
         if (expression === 'boom()') return { exceptionDetails: { text: 'Uncaught', exception: { description: 'ReferenceError: boom is not defined' } } }
         return { exceptionDetails: { text: 'Uncaught', exception: { description: 'Error: Execution was terminated' } } }
       },
     })
     const h = await opened(fake)
     expect(await h.run('s1', 'page.evaluate', { code: 'document.title' }, '1')).toEqual({ ok: true, value: 'Demo' })
-    expect(await h.run('s1', 'page.evaluate', { code: '(sel) => sel', arg: 'h1' }, '1')).toEqual({ ok: true, value: 'h1' })
-    expect(expressions.at(-1)).toBe('(\n(sel) => sel\n)("h1")')
     expect(await h.run('s1', 'page.evaluate', { code: 'boom()' }, '1')).toEqual({
       ok: false,
       error: { code: 'invalid-argument', message: 'page.evaluate: ReferenceError: boom is not defined' },
@@ -509,6 +546,75 @@ describe('其余页面函数的执行', () => {
     })
   })
 
+  it('page.waitFor 每次求值之前复核站点：网页跳到别的站点后不再在它上面执行条件代码，以 site-changed 回答', async () => {
+    let polls = 0
+    const fake = page({ nodes: [], evaluate: () => ({ result: { type: 'boolean', value: (++polls, false) } }) })
+    const h = await opened(fake)
+    const send = fake.session.send
+    fake.session.send = async (method, params) => {
+      const result = await send(method, params)
+      // 第一次求值之后网页自己跳到 b.test。
+      if (method === 'Runtime.evaluate') h.hosts.get('s1 1')!.url = 'https://b.test/'
+      return result
+    }
+    expect(await h.run('s1', 'page.waitFor', { code: 'ready', timeoutMs: 2000 }, '1', 'a.test')).toEqual({
+      ok: false,
+      error: { code: 'site-changed', message: 'The page is now on b.test, not a.test.', site: 'b.test' },
+    })
+    expect(polls).toBe(1)
+  })
+
+  it('读取类函数完成时再复核站点：执行期间网页跳到别的站点则丢弃结果，以 site-changed 回答', async () => {
+    const fake = page({ nodes: [axNode(1, 'RootWebArea', 'Secret on b.test')] })
+    const h = await opened(fake)
+    const send = fake.session.send
+    fake.session.send = async (method, params) => {
+      if (method === 'Accessibility.getFullAXTree') h.hosts.get('s1 1')!.url = 'https://b.test/'
+      return send(method, params)
+    }
+    expect(await h.run('s1', 'page.snapshot', {}, '1', 'a.test')).toEqual({
+      ok: false,
+      error: { code: 'site-changed', message: 'The page is now on b.test, not a.test.', site: 'b.test' },
+    })
+    h.hosts.get('s1 1')!.url = 'https://a.test/'
+    h.state.capture = async () => {
+      h.hosts.get('s1 1')!.url = 'https://b.test/'
+      return { data: 'BBBB', width: 800, height: 600 }
+    }
+    expect(await h.run('s1', 'page.screenshot', {}, '1', 'a.test')).toMatchObject({ ok: false, error: { code: 'site-changed', site: 'b.test' } })
+  })
+
+  it('page.snapshot 的结果超过 1 MB 时以 invalid-argument 失败', async () => {
+    const big = Array.from({ length: 12_000 }, (_, index) => axNode(index + 2, 'button', 'x'.repeat(100), { backendDOMNodeId: index + 2 }))
+    const h = await opened(page({ nodes: [axNode(1, 'RootWebArea', 'Big'), ...big] }))
+    expect(await h.run('s1', 'page.snapshot', {}, '1')).toEqual({
+      ok: false,
+      error: { code: 'invalid-argument', message: 'page.snapshot: the result is larger than 1 MB; use bu.state() or page.evaluate to read less.' },
+    })
+  })
+
+  it('page.evaluate 的结果是函数时只求值一次：以 arg 调用页面里已求出的函数', async () => {
+    const expressions: string[] = []
+    const calls: Record<string, unknown>[] = []
+    const fake = page({
+      nodes: [],
+      evaluate(params) {
+        expressions.push(String(params.expression))
+        return { result: { type: 'function', objectId: 'fn-1' } }
+      },
+    })
+    const send = fake.session.send
+    fake.session.send = async (method, params) => {
+      if (method !== 'Runtime.callFunctionOn') return send(method, params)
+      calls.push(params as Record<string, unknown>)
+      return { result: { type: 'string', value: 'h1' } }
+    }
+    const h = await opened(fake)
+    expect(await h.run('s1', 'page.evaluate', { code: '(sel) => sel', arg: 'h1' }, '1')).toEqual({ ok: true, value: 'h1' })
+    expect(expressions).toEqual(['(sel) => sel'])
+    expect(calls).toMatchObject([{ objectId: 'fn-1', arguments: [{ value: 'h1' }], returnByValue: true }])
+  })
+
   it('page.snapshot 返回可访问性节点的精简列表：略过被忽略的节点，深度按可见祖先计', async () => {
     const fake = page({
       nodes: [
@@ -542,7 +648,7 @@ describe('其余页面函数的执行', () => {
     expect(await pending).toEqual({ ok: false, error: { code: 'timeout', message: 'page.screenshot: the page did not render a frame within 5 s.' } })
   })
 
-  it('page.console 返回上次读取以来的 console 输出并清空；函数执行期间的对话框进入该次结果，之前的不交给模型（BR-19）', async () => {
+  it('page.console 返回上次读取以来的 console 输出并清空；函数执行期间的对话框进入该次结果，之前的不交给模型', async () => {
     const fake = page({
       nodes: [],
       evaluate: () => (h.state.dialogs.push({ type: 'confirm', message: 'Delete?' }), { result: { type: 'boolean', value: true } }),

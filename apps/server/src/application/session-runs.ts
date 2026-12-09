@@ -45,6 +45,7 @@ import type { SessionEntry as StoredEntry, Session as StoredSession, SessionStor
 import type { SessionCheckpoints } from './checkpoints.ts'
 import {
   availableTools,
+  withoutNestedOnly,
   onDemandCatalog,
   type ContributedTool,
   dynamicHooks,
@@ -108,7 +109,7 @@ function launch(runtime: AgentRuntime, request: RunRequest, pending: PendingInpu
   }
 }
 
-/** 随内置 Skill 加载的工具（BR-56）里本 Run 目录中尚未加载的；开关关闭、工具未注册（子 Session、无界面）或已加载时为空。 */
+/** 随内置 Skill 加载的工具里本 Run 目录中尚未加载的；开关关闭、工具未注册（子 Session、无界面）或已加载时为空。 */
 function skillLoadNames(runContext: Pick<RunContext, 'catalog' | 'loadedNames'>, names: readonly string[]): string[] {
   return names.filter((name) => runContext.catalog.some((tool) => tool.name === name) && !runContext.loadedNames.has(name))
 }
@@ -366,14 +367,14 @@ export class SessionRuns {
     const search = catalog.length
       ? createToolSearch({
           catalog,
-          regularNames: available
-            .filter((tool) => !deferred.has(tool.name) && !contributed.some((item) => item.nestedOnly && item.tool === tool))
+          regularNames: withoutNestedOnly(available, contributed)
+            .filter((tool) => !deferred.has(tool.name))
             .map((tool) => tool.name),
           loadedNames: () => runContext.loadedNames,
           onLoad: (toolCallId, names) => runContext.pendingLoads.set(toolCallId, { toolCallId, names, source: 'search' }),
         })
       : undefined
-    // skill 工具加载了声明随它加载工具的内置 Skill 时，结果之后提交 tool_load（source skill，带该调用的 id；BR-56）。
+    // skill 工具加载了声明随它加载工具的内置 Skill 时，结果之后提交 tool_load（source skill，带该调用的 id）。
     const withSkillLoads = (item: ContributedTool): ContributedTool => {
       if (item.tool.name !== SKILL_TOOL_NAME) return item
       const tool = item.tool

@@ -15,7 +15,7 @@ const SYSTEM_SENTENCE =
 const snapshot = async (name: string) => (await readFile(new URL(`../fixtures/browser-tool/${name}`, import.meta.url), 'utf8')).trimEnd()
 const setup = setupBrowserSidecar
 
-it('脚本新开网页并读取标题与网址：请求经控制通道，结果在不可信标记块内，系统提示有对应的一句（AC-18、AC-42 的 tabs.open）', { timeout: 120_000 }, async () => {
+it('脚本新开网页并读取标题与网址：请求经控制通道，结果在不可信标记块内，系统提示有对应的一句', { timeout: 120_000 }, async () => {
   const code = ["const tab = await tabs.open('https://a.test/start')", "text('opened ' + tab.id)", 'return await page.info()'].join('\n')
   const h = await setup([browser('b1', code), reply('done')])
   const sessionId = await h.open()
@@ -38,7 +38,7 @@ it('脚本新开网页并读取标题与网址：请求经控制通道，结果�
     dropped: 0,
     ended: 'ok',
   })
-  // 主进程据 browser.activity 显示与清除操作提示（BR-13）：开始在第一个请求之前，结束在最后一个请求之后。
+  // 主进程据 browser.activity 显示与清除操作提示：开始在第一个请求之前，结束在最后一个请求之后。
   expect(h.main.activity).toEqual([
     { sessionId, callId: 'b1', active: true, calls: 0 },
     { sessionId, callId: 'b1', active: false, calls: 2 },
@@ -51,70 +51,66 @@ it('脚本新开网页并读取标题与网址：请求经控制通道，结果�
   expect(Object.keys((definition!.parameters as { properties: object }).properties)).toEqual(['code', 'timeout_ms'])
 })
 
-it(
-  '只在有 main 的根 Session 提供：子代理的 Run、standalone Sidecar 与无界面运行的请求、目录与 Skill 索引里都没有 browser（AC-04）',
-  { timeout: 120_000 },
-  async () => {
-    // 内置 Skill browser 随 browser 的注册条件提供：这些请求的 <available_skills> 里同样没有它。
-    const mentions = (request: unknown) => /"browser"|"browser_function"|Built-in browser|<name>browser<\/name>/.test(JSON.stringify(request))
-    // 根 Session：browser 在请求里，browser_function 不提供给模型；子代理的请求里两者都没有。
-    const h = await setup([
-      {
-        match: 'PARENT',
-        content: [{ type: 'toolCall', name: 'agent', id: 'a1', arguments: { description: 'look', prompt: 'CHILD look', subagent_type: 'explore' } }],
-      },
-      { match: 'CHILD', content: 'child done' },
-      { match: 'PARENT', content: 'parent done' },
-    ])
-    await h.send(await h.open(), 'PARENT go')
-    const requests = await h.requests()
-    const lastUser = (request: { role: string; content?: unknown }[]) => JSON.stringify(request.filter((m) => m.role === 'user').at(-1))
-    const parent = requests.filter((request) => lastUser(request).includes('PARENT'))
-    const child = requests.filter((request) => lastUser(request).includes('CHILD') && !lastUser(request).includes('PARENT'))
-    expect(parent.length).toBeGreaterThan(0)
-    expect(child.length).toBeGreaterThan(0)
-    expect(JSON.stringify(parent[0])).toContain('"name":"browser"')
-    expect(JSON.stringify(parent[0])).not.toContain('browser_function')
-    for (const request of child) expect(mentions(request)).toBe(false)
+it('只在有 main 的根 Session 提供：子代理的 Run、standalone Sidecar 与无界面运行的请求、目录与 Skill 索引里都没有 browser', { timeout: 120_000 }, async () => {
+  // 内置 Skill browser 随 browser 的注册条件提供：这些请求的 <available_skills> 里同样没有它。
+  const mentions = (request: unknown) => /"browser"|"browser_function"|Built-in browser|<name>browser<\/name>/.test(JSON.stringify(request))
+  // 根 Session：browser 在请求里，browser_function 不提供给模型；子代理的请求里两者都没有。
+  const h = await setup([
+    {
+      match: 'PARENT',
+      content: [{ type: 'toolCall', name: 'agent', id: 'a1', arguments: { description: 'look', prompt: 'CHILD look', subagent_type: 'explore' } }],
+    },
+    { match: 'CHILD', content: 'child done' },
+    { match: 'PARENT', content: 'parent done' },
+  ])
+  await h.send(await h.open(), 'PARENT go')
+  const requests = await h.requests()
+  const lastUser = (request: { role: string; content?: unknown }[]) => JSON.stringify(request.filter((m) => m.role === 'user').at(-1))
+  const parent = requests.filter((request) => lastUser(request).includes('PARENT'))
+  const child = requests.filter((request) => lastUser(request).includes('CHILD') && !lastUser(request).includes('PARENT'))
+  expect(parent.length).toBeGreaterThan(0)
+  expect(child.length).toBeGreaterThan(0)
+  expect(JSON.stringify(parent[0])).toContain('"name":"browser"')
+  expect(JSON.stringify(parent[0])).not.toContain('browser_function')
+  for (const request of child) expect(mentions(request)).toBe(false)
 
-    // standalone（没有 main 的 Sidecar）：按需加载打开（缺省）时目录里同样没有。
-    const root = await tempDir()
-    const requestLog = join(root, 'requests.jsonl')
-    await writeFile(requestLog, '')
-    const standalone = await startSidecar({
-      dirs: await sidecarDirs(),
-      ipc: false,
-      env: { COKO_FAUX_SCRIPT: await fauxScript(root, { requestLog, responses: [reply('ok')] }) },
-    })
-    const cookie = await exchange(standalone)
-    const api = client(standalone, cookie)
-    const stream = await connect(standalone, cookie)
-    const workspaceId = (await api.post(API_ROUTES.workspaces, { path: root })).body.id as string
-    const sessionId = (await api.post(API_ROUTES.sessions, { workspaceId })).body.id as string
-    stream.send({ type: 'subscribe', sessionId, afterSeq: 0 })
-    await stream.waitFor((m) => m.type === 'subscribed' && m.sessionId === sessionId)
-    expect((await api.post(apiPaths.sessionMessages(sessionId), { text: 'hello' })).status).toBe(202)
-    await stream.waitFor(() => stream.entries(sessionId).some((entry) => entry.kind === 'run_end'), 60_000)
-    const sent = (await readFile(requestLog, 'utf8')).split('\n').filter(Boolean)
-    expect(sent.length).toBe(1)
-    expect(mentions(JSON.parse(sent[0]!))).toBe(false)
+  // standalone（没有 main 的 Sidecar）：按需加载打开（缺省）时目录里同样没有。
+  const root = await tempDir()
+  const requestLog = join(root, 'requests.jsonl')
+  await writeFile(requestLog, '')
+  const standalone = await startSidecar({
+    dirs: await sidecarDirs(),
+    ipc: false,
+    env: { COKO_FAUX_SCRIPT: await fauxScript(root, { requestLog, responses: [reply('ok')] }) },
+  })
+  const cookie = await exchange(standalone)
+  const api = client(standalone, cookie)
+  const stream = await connect(standalone, cookie)
+  const workspaceId = (await api.post(API_ROUTES.workspaces, { path: root })).body.id as string
+  const sessionId = (await api.post(API_ROUTES.sessions, { workspaceId })).body.id as string
+  stream.send({ type: 'subscribe', sessionId, afterSeq: 0 })
+  await stream.waitFor((m) => m.type === 'subscribed' && m.sessionId === sessionId)
+  expect((await api.post(apiPaths.sessionMessages(sessionId), { text: 'hello' })).status).toBe(202)
+  await stream.waitFor(() => stream.entries(sessionId).some((entry) => entry.kind === 'run_end'), 60_000)
+  const sent = (await readFile(requestLog, 'utf8')).split('\n').filter(Boolean)
+  expect(sent.length).toBe(1)
+  expect(mentions(JSON.parse(sent[0]!))).toBe(false)
 
-    // 无界面运行。
-    const headlessRoot = await tempDir()
-    const headlessLog = join(headlessRoot, 'requests.jsonl')
-    await writeFile(headlessLog, '')
-    const dirs = await sidecarDirs()
-    const out = await runHeadless(dirs, baseArgs(dirs, '--workspace', headlessRoot, '--prompt', 'hello'), {
-      COKO_FAUX_SCRIPT: await fauxScript(headlessRoot, { requestLog: headlessLog, responses: [reply('ok')] }),
-    })
-    expect(out.code).toBe(0)
-    const headlessSent = (await readFile(headlessLog, 'utf8')).split('\n').filter(Boolean)
-    expect(headlessSent.length).toBe(1)
-    expect(mentions(JSON.parse(headlessSent[0]!))).toBe(false)
-  },
-)
+  // 无界面运行。
+  const headlessRoot = await tempDir()
+  const headlessLog = join(headlessRoot, 'requests.jsonl')
+  await writeFile(headlessLog, '')
+  const dirs = await sidecarDirs()
+  const out = await runHeadless(dirs, baseArgs(dirs, '--workspace', headlessRoot, '--prompt', 'hello'), {
+    COKO_FAUX_SCRIPT: await fauxScript(headlessRoot, { requestLog: headlessLog, responses: [reply('ok')] }),
+  })
+  expect(out.code).toBe(0)
+  const headlessSent = (await readFile(headlessLog, 'utf8')).split('\n').filter(Boolean)
+  expect(headlessSent.length).toBe(1)
+  expect(mentions(JSON.parse(headlessSent[0]!))).toBe(false)
+})
 
-it('脚本没有 require、fetch、process，报错带脚本行号；两次调用之间变量不保留（AC-12、AC-13）', { timeout: 120_000 }, async () => {
+it('脚本没有 require、fetch、process，报错带脚本行号；两次调用之间变量不保留', { timeout: 120_000 }, async () => {
   const h = await setup([
     browser('e1', "text('probe ' + [typeof require, typeof fetch, typeof process, typeof setTimeout].join(','))\nglobalThis.kept = 1\nrequire('fs')"),
     browser('e2', 'return typeof kept'),
@@ -128,7 +124,7 @@ it('脚本没有 require、fetch、process，报错带脚本行号；两次调�
   expect(h.main.calls).toEqual([])
 })
 
-it('tabs.list 只列出本 Session 的网页并标出右栏选中的；用其他 Session 的网页 id 调 tabs.get 抛错且不发请求（AC-41）', { timeout: 120_000 }, async () => {
+it('tabs.list 只列出本 Session 的网页并标出右栏选中的；用其他 Session 的网页 id 调 tabs.get 抛错且不发请求', { timeout: 120_000 }, async () => {
   const code = [
     'text(JSON.stringify(await tabs.list()))',
     "try { await tabs.get('9') } catch (e) { text('get: ' + e.message) }",
@@ -161,7 +157,7 @@ it('tabs.list 只列出本 Session 的网页并标出右栏选中的；用其他
   expect(h.main.calls.map((call) => [call.sessionId, call.fn, call.pageId])).toEqual([[mine, 'page.info', '2']])
 })
 
-it('page 先指向右栏选中的网页，Agent 操作过之后指向它；没有网页时 page.info 提示先打开，tabs.open 正常（AC-42）', { timeout: 120_000 }, async () => {
+it('page 先指向右栏选中的网页，Agent 操作过之后指向它；没有网页时 page.info 提示先打开，tabs.open 正常', { timeout: 120_000 }, async () => {
   const on = (match: string, response: object) => ({ ...response, match })
   const h = await setup([
     on('GO', browser('p1', 'return await page.info()')),
@@ -206,7 +202,7 @@ it('page 先指向右栏选中的网页，Agent 操作过之后指向它；没�
   )
 })
 
-it('bu.state / bu.click / bu.type 作用于 page 指向的网页，参数原样交给主进程，回执作为返回值（BR-29 的 bu.*）', { timeout: 120_000 }, async () => {
+it('bu.state / bu.click / bu.type 作用于 page 指向的网页，参数原样交给主进程，回执作为返回值', { timeout: 120_000 }, async () => {
   const code = ['text(await bu.state())', 'text(await bu.click(10))', "return await bu.type(11, 'Ada', { enter: true })"].join('\n')
   const h = await setup([browser('u1', code), reply('done')])
   const sessionId = await h.open()
@@ -220,7 +216,7 @@ it('bu.state / bu.click / bu.type 作用于 page 指向的网页，参数原样�
   expect(textOf(resultOf(entries, 'u1'))).toContain(['bu.state on 3', 'bu.click on 3', '[return] "bu.type on 3"'].join('\n'))
 })
 
-it('一次调用里 6 次 page.screenshot：模型收到 4 张图并有说明，脚本拿到序号与尺寸（AC-16 的截图部分）', { timeout: 120_000 }, async () => {
+it('一次调用里 6 次 page.screenshot：模型收到 4 张图并有说明，脚本拿到序号与尺寸', { timeout: 120_000 }, async () => {
   const code = 'const shots = []\nfor (let i = 0; i < 6; i++) shots.push(await page.screenshot())\nreturn shots'
   const h = await setup([browser('s1', code), reply('done')], { script: { input: ['text', 'image'] } })
   const sessionId = await h.open()
@@ -237,7 +233,7 @@ it('一次调用里 6 次 page.screenshot：模型收到 4 张图并有说明，
   expect(JSON.stringify(last).match(/"type":"image"/g)).toHaveLength(4)
 })
 
-it('当前模型不支持图片输入：page.screenshot 抛错并说明原因、不发请求，同一脚本里的 bu.state 正常（AC-17）', { timeout: 120_000 }, async () => {
+it('当前模型不支持图片输入：page.screenshot 抛错并说明原因、不发请求，同一脚本里的 bu.state 正常', { timeout: 120_000 }, async () => {
   const code = 'try {\n  await page.screenshot()\n} catch (error) {\n  text(error.message)\n}\nreturn await bu.state()'
   const h = await setup([browser('n1', code), reply('done')])
   const sessionId = await h.open()
@@ -255,46 +251,42 @@ it('当前模型不支持图片输入：page.screenshot 抛错并说明原因、
   )
 })
 
-it(
-  '其余页面函数的参数原样到达主进程；page.evaluate 传函数对象时抛错且不发请求；脚本运行期间的对话框写进回执（BR-29、BR-32、BR-19）',
-  { timeout: 120_000 },
-  async () => {
-    const code = [
-      'try {',
-      '  await page.evaluate(() => document.title)',
-      '} catch (error) {',
-      '  text(error.message)',
-      '}',
-      "text(await page.evaluate('(sel) => document.querySelector(sel).textContent', 'h1'))",
-      `await page.waitFor('document.readyState === "complete"', { timeoutMs: 2000 })`,
-      'await page.snapshot()',
-      'await page.clickAt(10, 20)',
-      "await page.typeText('hi')",
-      "await page.pressKey('Tab', ['Shift'])",
-      'await page.scroll(5, 6, 300)',
-      'await page.console()',
-      `return await page.evaluate('confirm("Delete the draft?")')`,
-    ].join('\n')
-    const h = await setup([browser('f1', code), reply('done')])
-    const sessionId = await h.open()
-    h.main.setPages(sessionId, [{ pageId: '4', url: 'https://a.test/', title: 'A' }], '4')
-    const entries = await h.send(sessionId, 'use the page')
-    expect(h.main.calls.map(({ fn, pageId, args }) => ({ fn, pageId, args }))).toEqual([
-      { fn: 'page.evaluate', pageId: '4', args: { code: '(sel) => document.querySelector(sel).textContent', arg: 'h1' } },
-      { fn: 'page.waitFor', pageId: '4', args: { code: 'document.readyState === "complete"', timeoutMs: 2000 } },
-      { fn: 'page.snapshot', pageId: '4', args: {} },
-      { fn: 'page.clickAt', pageId: '4', args: { x: 10, y: 20 } },
-      { fn: 'page.typeText', pageId: '4', args: { text: 'hi' } },
-      { fn: 'page.pressKey', pageId: '4', args: { key: 'Tab', modifiers: ['Shift'] } },
-      { fn: 'page.scroll', pageId: '4', args: { x: 5, y: 6, dy: 300 } },
-      { fn: 'page.console', pageId: '4', args: {} },
-      { fn: 'page.evaluate', pageId: '4', args: { code: 'confirm("Delete the draft?")' } },
-    ])
-    expect(textOf(resultOf(entries, 'f1'))).toBe(await snapshot('evaluate-and-dialog.txt'))
-  },
-)
+it('其余页面函数的参数原样到达主进程；page.evaluate 传函数对象时抛错且不发请求；脚本运行期间的对话框写进回执', { timeout: 120_000 }, async () => {
+  const code = [
+    'try {',
+    '  await page.evaluate(() => document.title)',
+    '} catch (error) {',
+    '  text(error.message)',
+    '}',
+    "text(await page.evaluate('(sel) => document.querySelector(sel).textContent', 'h1'))",
+    `await page.waitFor('document.readyState === "complete"', { timeoutMs: 2000 })`,
+    'await page.snapshot()',
+    'await page.clickAt(10, 20)',
+    "await page.typeText('hi')",
+    "await page.pressKey('Tab', ['Shift'])",
+    'await page.scroll(5, 6, 300)',
+    'await page.console()',
+    `return await page.evaluate('confirm("Delete the draft?")')`,
+  ].join('\n')
+  const h = await setup([browser('f1', code), reply('done')])
+  const sessionId = await h.open()
+  h.main.setPages(sessionId, [{ pageId: '4', url: 'https://a.test/', title: 'A' }], '4')
+  const entries = await h.send(sessionId, 'use the page')
+  expect(h.main.calls.map(({ fn, pageId, args }) => ({ fn, pageId, args }))).toEqual([
+    { fn: 'page.evaluate', pageId: '4', args: { code: '(sel) => document.querySelector(sel).textContent', arg: 'h1' } },
+    { fn: 'page.waitFor', pageId: '4', args: { code: 'document.readyState === "complete"', timeoutMs: 2000 } },
+    { fn: 'page.snapshot', pageId: '4', args: {} },
+    { fn: 'page.clickAt', pageId: '4', args: { x: 10, y: 20 } },
+    { fn: 'page.typeText', pageId: '4', args: { text: 'hi' } },
+    { fn: 'page.pressKey', pageId: '4', args: { key: 'Tab', modifiers: ['Shift'] } },
+    { fn: 'page.scroll', pageId: '4', args: { x: 5, y: 6, dy: 300 } },
+    { fn: 'page.console', pageId: '4', args: {} },
+    { fn: 'page.evaluate', pageId: '4', args: { code: 'confirm("Delete the draft?")' } },
+  ])
+  expect(textOf(resultOf(entries, 'f1'))).toBe(await snapshot('evaluate-and-dialog.txt'))
+})
 
-it('同一 Run 并行发起的两次调用：主进程收到的请求不交叠（AC-19）', { timeout: 120_000 }, async () => {
+it('同一 Run 并行发起的两次调用：主进程收到的请求不交叠', { timeout: 120_000 }, async () => {
   const code = (site: string) => `await tabs.open('https://${site}/')\nawait page.info()\nawait page.info()`
   const h = await setup([{ content: [...browser('c1', code('one.test')).content, ...browser('c2', code('two.test')).content] }, reply('done')], { delayMs: 80 })
   await h.send(await h.open(), 'two at once')
@@ -305,7 +297,7 @@ it('同一 Run 并行发起的两次调用：主进程收到的请求不交叠�
   expect([order.slice(0, 3), order.slice(3)].map((ids) => new Set(ids).size)).toEqual([1, 1])
 })
 
-it('纯计算的死循环与等待一个不返回的浏览器请求都以超时结束并保留已有输出；挂起的请求被取消（AC-14 的前两种）', { timeout: 120_000 }, async () => {
+it('纯计算的死循环与等待一个不返回的浏览器请求都以超时结束并保留已有输出；挂起的请求被取消', { timeout: 120_000 }, async () => {
   const h = await setup([
     browser('t1', "text('spinning')\nwhile (true) {}", { timeout_ms: 1000 }),
     browser('t2', "text('waiting')\nawait page.info()\ntext('never')", { timeout_ms: 1500 }),
@@ -325,7 +317,7 @@ it('纯计算的死循环与等待一个不返回的浏览器请求都以超时�
   await expect.poll(() => h.main.cancels).toEqual([h.main.calls[0]!.requestId])
 })
 
-it('用户中断 Run 时脚本立即终止，不再发出新的浏览器请求（AC-15）', { timeout: 120_000 }, async () => {
+it('用户中断 Run 时脚本立即终止，不再发出新的浏览器请求', { timeout: 120_000 }, async () => {
   const h = await setup([browser('i1', "text('started')\nawait page.info()\nawait tabs.open('https://later.test/')"), reply('never')])
   const sessionId = await h.open()
   h.main.setPages(sessionId, [{ pageId: '1', url: 'https://a.test/', title: 'A' }], '1')
@@ -347,7 +339,7 @@ it('用户中断 Run 时脚本立即终止，不再发出新的浏览器请求�
   ])
 })
 
-it('文本输出超过上限时保留开头并截断，全文落盘且路径在结果末尾；返回值仍在块内末尾（AC-16 的文本部分）', { timeout: 120_000 }, async () => {
+it('文本输出超过上限时保留开头并截断，全文落盘且路径在结果末尾；返回值仍在块内末尾', { timeout: 120_000 }, async () => {
   const h = await setup([browser('o1', "for (let i = 0; i < 3000; i++) text('line ' + i)\nreturn 'end'"), reply('done')])
   const entries = await h.send(await h.open(), 'flood')
   const text = textOf(resultOf(entries, 'o1'))!
@@ -361,7 +353,7 @@ it('文本输出超过上限时保留开头并截断，全文落盘且路径在�
   expect(full.endsWith('line 2999\n[return] "end"')).toBe(true)
 })
 
-it('调用进行中 Sidecar 退出：重启后该调用有执行记录并进入 Outcome Confirmation（AC-23）', { timeout: 120_000 }, async () => {
+it('调用进行中 Sidecar 退出：重启后该调用有执行记录并进入 Outcome Confirmation', { timeout: 120_000 }, async () => {
   const h = await setup([browser('r1', 'await page.info()')])
   const sessionId = await h.open()
   h.main.setPages(sessionId, [{ pageId: '1', url: 'https://a.test/', title: 'A' }], '1')

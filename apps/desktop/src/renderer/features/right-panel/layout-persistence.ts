@@ -5,7 +5,7 @@ import type { RightPanelLayout, RightPanelPageKind, RightPanelTabKey } from './l
 export const RIGHT_PANEL_LAYOUT_PREFIX = 'coko.right-panel.v1.'
 /** 默认可用页面；开发者页由偏好装配按开关另外启用。 */
 export const RIGHT_PANEL_PAGE_KINDS: readonly RightPanelPageKind[] = ['start', 'plan', 'jobs', 'agents', 'schedules', 'team', 'artifacts', 'browser']
-/** 允许多个实例的页面种类；未列出的种类单实例，tab 标识就是种类本身。浏览器页每个网页一个 tab（BR-04）。 */
+/** 允许多个实例的页面种类；未列出的种类单实例，tab 标识就是种类本身。浏览器页每个网页一个 tab。 */
 export const RIGHT_PANEL_MULTI_INSTANCE_KINDS: readonly RightPanelPageKind[] = ['browser']
 export const INITIAL_RIGHT_PANEL_LAYOUT: RightPanelLayout = { tabs: [], active: null, expanded: false, mode: 'normal' }
 

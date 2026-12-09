@@ -8,24 +8,26 @@ import { Type } from 'typebox'
 import type { CokoTool, ToolExecutionContext } from '../types.ts'
 import { BROWSER_MAX_IMAGES, formatBrowserResult, type BrowserEnding } from './output.ts'
 
-/** 经主进程执行的浏览器函数。 */
-export type BrowserFunctionName =
-  | 'tabs.open'
-  | 'page.goto'
-  | 'page.info'
-  | 'bu.state'
-  | 'bu.click'
-  | 'bu.type'
-  | 'page.cdp'
-  | 'page.evaluate'
-  | 'page.waitFor'
-  | 'page.snapshot'
-  | 'page.clickAt'
-  | 'page.typeText'
-  | 'page.pressKey'
-  | 'page.scroll'
-  | 'page.screenshot'
-  | 'page.console'
+/** 经主进程执行的浏览器函数（与控制通道协议 @coko/protocol 的 BrowserFunction 一致，由 Sidecar 的同步测试核对）。 */
+export const BROWSER_FUNCTIONS = [
+  'tabs.open',
+  'page.goto',
+  'page.info',
+  'bu.state',
+  'bu.click',
+  'bu.type',
+  'page.cdp',
+  'page.evaluate',
+  'page.waitFor',
+  'page.snapshot',
+  'page.clickAt',
+  'page.typeText',
+  'page.pressKey',
+  'page.scroll',
+  'page.screenshot',
+  'page.console',
+] as const
+export type BrowserFunctionName = (typeof BROWSER_FUNCTIONS)[number]
 
 /** 主进程对一次浏览器函数的回答：交给脚本的值、截图（不经脚本）与执行期间网页弹出的对话框（已自动接受）。 */
 export interface BrowserCallAnswer {
@@ -58,7 +60,7 @@ export interface BrowserPort {
     },
     signal?: AbortSignal,
   ): Promise<BrowserCallAnswer>
-  /** 一次外层调用开始与结束（主进程据此显示与清除 Agent 操作提示，BR-13）。 */
+  /** 一次外层调用开始与结束（主进程据此显示与清除 Agent 操作提示）。 */
   activity(request: { sessionId: string; callId: string; active: boolean }): void
 }
 
@@ -77,14 +79,14 @@ export interface BrowserToolsOptions {
   sessionId: string
   /** 每个 Session 的 page 指针（内存态，跨 Run 保留），由宿主持有。 */
   pointers: Map<string, string>
-  /** 当前模型是否接受图片输入；不接受时 page.screenshot() 不发请求、直接抛错（BR-36）。 */
+  /** 当前模型是否接受图片输入；不接受时 page.screenshot() 不发请求、直接抛错。 */
   images: boolean
   /** 打包后的 QuickJS wasm 与工作线程入口；省略时用依赖包自带的（源码运行）。 */
   sandbox?: { wasmPath: string; workerUrl: URL }
   /** 每次调用结束时的诊断日志（不含脚本与页面内容）。 */
-  log?: (fields: { callId: string; calls: number; images: number; ended: BrowserEnding; durationMs: number; judgingMs: number }) => void
+  log?: (fields: { toolCallId: string; calls: number; images: number; ended: BrowserEnding; durationMs: number; judgingMs: number }) => void
   /** 主进程报告站点变化、按新站点重新判定时的诊断日志。 */
-  siteRejudged?: (fields: { callId: string; fn: string; from: string | null; to: string | null }) => void
+  siteRejudged?: (fields: { toolCallId: string; fn: string; from: string | null; to: string | null }) => void
 }
 
 /** 缺省与最长的单次调用时限。 */
@@ -97,11 +99,13 @@ export const BROWSER_FUNCTION_TOOL = 'browser_function'
 
 /** 站点在判定与执行之间变化时，同一个函数至多重新判定的次数。 */
 const SITE_RETRIES = 3
+/** 嵌套调用参数里给 Hook、Reviewer 与日志看的函数参数（args）的 JSON 上限；执行用完整的参数。 */
+const SHOWN_ARGS_MAX = 2048
 
 export const NO_PAGE_TEXT = 'No page is open in this session. Call tabs.open(url) first.'
-/** 模型不接受图片时 page.screenshot() 的报错（BR-36）。 */
+/** 模型不接受图片时 page.screenshot() 的报错。 */
 export const NO_IMAGE_INPUT_TEXT = 'The current model does not accept images, so page.screenshot() is unavailable.'
-/** page.evaluate / page.waitFor 只接受代码字符串（BR-32）：函数经 JSON 往返后不复存在。 */
+/** page.evaluate / page.waitFor 只接受代码字符串：函数经 JSON 往返后不复存在。 */
 const codeOnly = (fn: string) =>
   `${fn} takes JavaScript source as a string, not a function: write page.evaluate('document.title') or page.evaluate('(sel) => document.querySelector(sel).textContent', 'h1').`
 
@@ -143,12 +147,20 @@ const functionParameters = Type.Object({
   page: Type.Optional(Type.String()),
   /** 判定时目标网页所在的站点（导航类函数也是当前网页的站点），主进程据此复核。 */
   expectedSite: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  /**
+   * 函数参数。JSON 超过 2 KB 时为展示副本 { truncated: <截断的 JSON 文本>, ref }：PreToolUse Hook、Reviewer 与日志只看到它，执行取 ref
+   * 对应的完整参数（只在宿主内存里）。
+   */
   args: Type.Record(Type.String(), Type.Unknown()),
   /** 外层脚本全文：PreToolUse Hook 与 Reviewer 看到触发它的脚本。 */
   script: Type.String(),
 })
 
-const siteOf = (url: string): string | null => {
+/**
+ * 网页的站点：主机名（小写，去掉末尾的点，IPv6 带方括号，不含端口）；非 http(s) 网址为 null。与 @coko/protocol 的 browserSite 一致
+ * （主进程据后者复核 expectedSite），由 Sidecar 的同步测试核对。
+ */
+export function browserSite(url: string): string | null {
   try {
     const parsed = new URL(url)
     return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.hostname.toLowerCase().replace(/\.$/, '') || null : null
@@ -156,6 +168,7 @@ const siteOf = (url: string): string | null => {
     return null
   }
 }
+
 const textOf = (content: readonly { type: string; text?: string }[]) => content.map((block) => block.text ?? '').join('\n')
 
 /** 经主进程执行一次浏览器函数（嵌套调用）：page 为目标网页，target 为导航类函数目标网址的站点。 */
@@ -173,6 +186,19 @@ export function createBrowserTools(options: BrowserToolsOptions): {
 } {
   const { port, sessionId, pointers } = options
   const active = new Map<string, ActiveCall>()
+  /** 参数超过展示上限的进行中嵌套调用：ref → 完整的函数参数（嵌套调用的参数里只有展示副本）。 */
+  const oversized = new Map<number, Record<string, unknown>>()
+  let sequence = 0
+  /** 给 Hook、Reviewer 与日志看的函数参数：不超过 SHOWN_ARGS_MAX 时原样；否则登记完整参数，给出截断的 JSON 文本与 ref。 */
+  const shownArgs = (args: Record<string, unknown>): { shown: Record<string, unknown>; release: () => void } => {
+    const json = JSON.stringify(args) ?? ''
+    if (json.length <= SHOWN_ARGS_MAX) return { shown: args, release: () => {} }
+    const ref = ++sequence
+    oversized.set(ref, args)
+    return { shown: { truncated: `${json.slice(0, SHOWN_ARGS_MAX)}…`, ref }, release: () => oversized.delete(ref) }
+  }
+  /** 执行用的完整参数：展示副本按 ref 取回。 */
+  const fullArgs = (args: Record<string, unknown>) => (typeof args.ref === 'number' && 'truncated' in args ? oversized.get(args.ref) : args)
 
   const browserFunction: CokoTool<typeof functionParameters> = {
     name: BROWSER_FUNCTION_TOOL,
@@ -182,9 +208,11 @@ export function createBrowserTools(options: BrowserToolsOptions): {
     effect: 'side-effect',
     permissionSubject: (args) => args.site ?? undefined,
     async execute(toolCallId, args, signal) {
+      // 嵌套调用的 id 为 <外层 id>.<序号>（运行时的 runNested）。
       const callId = toolCallId.slice(0, toolCallId.lastIndexOf('.'))
       const call = active.get(callId)
-      if (!call) throw new Error(`${BROWSER_FUNCTION_TOOL} only runs inside a browser script`)
+      const full = fullArgs(args.args)
+      if (!call || !full) throw new Error(`${BROWSER_FUNCTION_TOOL} only runs inside a browser script`)
       let answer: BrowserCallAnswer
       try {
         answer = await port.call(
@@ -194,7 +222,7 @@ export function createBrowserTools(options: BrowserToolsOptions): {
             fn: args.function as BrowserFunctionName,
             ...(args.page ? { pageId: args.page } : {}),
             ...(args.expectedSite !== undefined ? { expectedSite: args.expectedSite } : {}),
-            args: args.args,
+            args: full,
             deadlineMs: Math.floor(call.remainingMs()),
           },
           signal,
@@ -214,7 +242,7 @@ export function createBrowserTools(options: BrowserToolsOptions): {
     description: DESCRIPTION,
     parameters: browserParameters,
     effect: 'side-effect',
-    // 自管时限：判定阶段（Hook、审批）不计时，统一超时会把它算进去。
+    // 自管时限：判定阶段（Hook、审批）不计时，统一超时会把它算进去（豁免见 docs/tech-stack/agent-runtime.md#工具扩展与覆盖）。
     timeoutMs: 0,
     async execute(toolCallId, { code, timeout_ms }, signal, _onUpdate, context) {
       if (!context?.runNested) throw new Error('The browser tool needs the agent runtime')
@@ -225,7 +253,7 @@ export function createBrowserTools(options: BrowserToolsOptions): {
       const scriptSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
       /** 工具卡用的操作记录：函数、作用的网页与判定时的站点。 */
       const calls: { fn: string; pageId?: string; site: string | null; ok: boolean }[] = []
-      /** 截图与对话框不经脚本：按到达顺序收在宿主一侧，结果组装时放进结果（BR-38、BR-19）。 */
+      /** 截图与对话框不经脚本：按到达顺序收在宿主一侧，结果组装时放进结果。 */
       const screenshots: ImageContent[] = []
       const notes: string[] = []
       active.set(toolCallId, { remainingMs: timer.remainingMs })
@@ -235,17 +263,18 @@ export function createBrowserTools(options: BrowserToolsOptions): {
         let current = page?.site ?? null
         for (let attempt = 0; ; attempt++) {
           const site = target === undefined ? current : target
+          const { shown, release } = shownArgs(args)
           const outcome = await context.runNested!(
             {
               name: BROWSER_FUNCTION_TOOL,
-              args: { function: fn, site, ...(page ? { page: page.pageId, expectedSite: current } : {}), args, script: code },
+              args: { function: fn, site, ...(page ? { page: page.pageId, expectedSite: current } : {}), args: shown, script: code },
             },
             { signal: scriptSignal, onJudging: timer.judging, label: fn },
-          )
+          ).finally(release)
           const details = outcome.details as (BrowserCallAnswer & { siteChanged?: string | null }) | undefined
           const changed = outcome.isError ? undefined : details?.siteChanged
           if (changed !== undefined && attempt < SITE_RETRIES) {
-            options.siteRejudged?.({ callId: toolCallId, fn, from: current, to: changed })
+            options.siteRejudged?.({ toolCallId, fn, from: current, to: changed })
             current = changed
             continue
           }
@@ -286,7 +315,7 @@ export function createBrowserTools(options: BrowserToolsOptions): {
               : 'error'
         const formatted = formatBrowserResult(result, ended, limitMs, { screenshots, notes })
         options.log?.({
-          callId: toolCallId,
+          toolCallId,
           calls: calls.length,
           images: formatted.images,
           ended,
@@ -316,7 +345,7 @@ function browserGlobals(input: {
 }): CodemodeTool[] {
   const { sessionId, port, pointers, context, nested } = input
   const mirror = () => port.pages(sessionId)
-  /** page 指向的网页（BR-30）：上一次操作的网页，否则右栏选中的网页；都没有时报错。 */
+  /** page 指向的网页：上一次操作的网页，否则右栏选中的网页；都没有时报错。 */
   const target = () => {
     const { pages, selected } = mirror()
     const pointer = pointers.get(sessionId)
@@ -345,7 +374,7 @@ function browserGlobals(input: {
       const { pages, selected } = mirror()
       return Promise.all(
         pages.map(async (page) => {
-          // 预判不允许的站点只给主机名，不暴露标题与网址（BR-47）；没有权限判定的运行时视为允许。
+          // 预判不允许的站点只给主机名，不暴露标题与网址；没有权限判定的运行时视为允许。
           const allowed = page.site === null || !context.judge || (await context.judge(BROWSER_FUNCTION_TOOL, page.site)) === 'allow'
           return { id: page.pageId, site: page.site, ...(allowed ? { title: page.title, url: page.url } : {}), selected: page.pageId === selected }
         }),
@@ -359,14 +388,14 @@ function browserGlobals(input: {
     }),
     global('tabs.open', async ([value]) => {
       const address = url('tabs.open', value)
-      const opened = (await nested('tabs.open', undefined, { url: address }, siteOf(address))) as { id: string }
+      const opened = (await nested('tabs.open', undefined, { url: address }, browserSite(address))) as { id: string }
       pointers.set(sessionId, opened.id)
       return opened
     }),
     global('page.goto', async ([value]) => {
       const address = url('page.goto', value)
       const page = target()
-      const result = await nested('page.goto', page, { url: address }, siteOf(address))
+      const result = await nested('page.goto', page, { url: address }, browserSite(address))
       pointers.set(sessionId, page.pageId)
       return result
     }),
@@ -380,7 +409,7 @@ function browserGlobals(input: {
     // Page.navigate 与 page.goto 一样按目标网址的站点判定；其余命令按当前网页的站点。拒绝名单与地址限制在主进程。
     global('page.cdp', async ([method, params]) => {
       const page = target()
-      const navigation = method === 'Page.navigate' ? siteOf(String((params as { url?: unknown } | undefined)?.url)) : undefined
+      const navigation = method === 'Page.navigate' ? browserSite(String((params as { url?: unknown } | undefined)?.url)) : undefined
       const result = await nested('page.cdp', page, { method, ...(params === undefined ? {} : { params }) }, navigation)
       pointers.set(sessionId, page.pageId)
       return result
