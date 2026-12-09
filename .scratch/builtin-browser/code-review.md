@@ -175,4 +175,4 @@
 
 ### 检查
 
-类型检查、lint、`check:docs` 通过；`test:unit` 252 文件 2822 用例通过；浏览器相关集成测试 8 文件 45 用例、renderer 浏览器与相关分区 80 文件 603 用例通过；浏览器相关 E2E（`builtin-browser*`、`right-panel*`、`mcp-browser`）9 文件通过（`builtin-browser.e2e` 的对话框日志断言随日志脱敏改写后重跑通过）。
+类型检查、lint、`check:docs` 通过；`test:unit` 252 文件 2822 用例通过；浏览器相关集成测试 8 文件 45 用例、renderer 浏览器与相关分区 80 文件 603 用例通过；浏览器相关 E2E（`builtin-browser*`、`right-panel*`、`mcp-browser`）9 文件通过（`builtin-browser.e2e` 的对话框日志断言随日志脱敏改写后重跑通过）。收尾时连同 `skills`、`package-smoke` 共 11 个文件再跑一次：`builtin-browser-sessions` 的重启用例一次等右栏超时（3 个并行 worker 加打包冒烟时），单独重跑通过，此前全量浏览器 E2E 也通过，判为负载下的偶发。
